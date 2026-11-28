@@ -309,3 +309,5 @@ What remains are follow-ups, not conditions of the merge:
 - O5 to O7 belong to the screens of 017-B and 017-C.
 - O1, O2 and the rest of O3 are small interface follow-ups.
 - Journey 19 needs the investigation described in 10.3.
+
+PR 23 merged into `main` as `b368874` on 2026-11-28 on the owner's approval (D-108), a merge commit of `7c7b5b5` and `ceb09cd` whose tree equals `ceb09cd`; GitHub marked pull request 17 merged as well.
