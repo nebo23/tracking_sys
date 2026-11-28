@@ -19,6 +19,7 @@ import { useForgetWhatWasLeft } from '../tenant';
 import { useSignOut } from '../useSignOut';
 
 import { AccountMenu } from './AccountMenu';
+import { BrandMark, BrandWordmark, useAgencyBrand } from './AgencyBrand';
 import {
   type Destination,
   type DestinationGroup,
@@ -77,6 +78,8 @@ export function Shell() {
   // billing (O7). Nothing stops; only new clients, people, connections and links are refused.
   const billing = useQuery({ ...billingQuery(agencyId), enabled: billingEnabled && !closingAgency && isManager(access?.role), retry: false });
   const onHold = billing.data?.standing === 'hold';
+  // A client viewer sees the agency's own name and logo in place of Connect's (D8).
+  const brand = useAgencyBrand(agencyId, access?.role === 'client_viewer' && !closingAgency);
 
   const pathname = useLocation({ select: (location) => location.pathname });
   const [problem, setProblem] = useState<ErrorMessage | null>(null);
@@ -142,8 +145,8 @@ export function Shell() {
 
       <aside className="l-sidebar" aria-label={intl.formatMessage({ id: 'shell.sidebar' })}>
         {/* The start page is no page of its own: the logo never marks itself as the current page. */}
-        <Link className="c-logo" to="/" activeOptions={{ exact: true }} activeProps={{}}>
-          <Logo />
+        <Link className={brand ? 'c-logo a-brand' : 'c-logo'} to="/" activeOptions={{ exact: true }} activeProps={{}}>
+          {brand ? <BrandWordmark brand={brand} /> : <Logo />}
         </Link>
         {access ? <Switcher current={access} clientId={clientId} /> : null}
         <nav className="c-nav u-grow" aria-label={intl.formatMessage({ id: 'shell.nav.primary' })}>
@@ -173,7 +176,7 @@ export function Shell() {
       <div className="l-main">
         <header className="l-topbar">
           <Link className="a-phone" to="/" activeOptions={{ exact: true }} activeProps={{}}>
-            <Logo variant="mark" height={28} />
+            {brand ? <BrandMark brand={brand} /> : <Logo variant="mark" height={28} />}
           </Link>
           <div className="a-phone u-grow">{access ? <Switcher current={access} clientId={clientId} compact /> : null}</div>
           <nav className="c-crumbs a-desktop" aria-label={intl.formatMessage({ id: 'shell.breadcrumb' })}>

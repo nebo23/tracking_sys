@@ -450,6 +450,27 @@ body {
   text-align: start;
 }
 
+/* ---------------------------------------------------- The agency's brand -- */
+/* A client viewer sees the agency's name and logo in place of Connect's, in Connect's colours (D8). */
+/* The brand's name is the link's own text; like Connect's logo, it is not underlined. */
+.a-brand {
+  text-decoration: none;
+}
+.a-brand__name {
+  overflow: hidden;
+  font-weight: 600;
+  font-size: calc(var(--type-title-sm-size) + var(--script-size-bump));
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.a-brand__mark {
+  display: block;
+  block-size: 28px;
+  inline-size: auto;
+  max-inline-size: 96px;
+  object-fit: contain;
+}
+
 /* ------------------------------------------------------ Agency settings -- */
 /* The accent color: a swatch to pick it and its text beside it (018-F). */
 .a-color {

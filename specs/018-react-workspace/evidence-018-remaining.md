@@ -74,3 +74,17 @@ Round approved by D-111 on 2026-11-28: decisions D1 to D12 of the [entry review 
 | `npm test` | 39 files, 662 tests passed. |
 | Journey 26, privacy on the real API | Passed in Chromium and Firefox: the menu entry, the retention table, an unknown email that erases nothing, the person erased by their synthetic email with their objection, then gone from People, and Website tracking listing the erasure with the objection and "identity records". Its axe checks of the page, in light, dark, Arabic and at 390 pixels, and of the open dialog, found 0 findings of any severity. |
 | Journeys 06, 13, 18 and 25 | Passed in Chromium and Firefox with the new menu entry and the erasure words. |
+
+## P5. The agency's brand for client viewers
+**Built.**
+- **Name and logo (D8).** A client viewer sees, in the sidebar, the agency's logo beside the display name of its branding profile, which names the link, and on a phone the logo alone in the top bar, named by the agency, or the name's initials when the profile has no logo. Connect's colours stay, so contrast and states keep their approved values. The logo is read with the session, as the settings page reads it, and drawn from a local address that is revoked with the file. Without a branding profile the viewer sees Connect's logo, and the agency's own members always do; their pages do not read the profile.
+- The PNG builder of the settings journey moved to the journeys' support folder, where the brand journey uses it too.
+
+**Regressions.** Two of the four new unit tests fail at `abb44b7`, the commit before P5, and pass after it: the agency's name and logo for a client viewer, and the initials when the profile has no logo. The other two keep Connect's logo for a viewer without a profile and for the agency's own members, and pass at both commits. The run used a scratch worktree, removed afterwards.
+
+| Check | Result |
+|---|---|
+| `npm run typecheck`, `npm run lint` | No error, no finding. |
+| `npm test` | 40 files, 666 tests passed. |
+| Journey 27, the brand on the real API | Passed in Chromium and Firefox: the owner saves the profile and a 48 by 32 PNG logo; the client viewer's sidebar names the agency with that logo, at its own proportions, and no Connect logo; on a phone the logo alone names the link; the owner keeps Connect's logo. Its axe checks, in light, dark, Arabic and at 390 pixels, found 0 findings of any severity. |
+| Journey 22 | Passed in Chromium and Firefox with the moved PNG builder. |
