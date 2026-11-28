@@ -97,6 +97,10 @@ const sample = {
   path: '/ramadan-box',
   part: 'Campaign ramadan-2026',
   received: '22 Nov, 08:00',
+  example: 'name@example.com',
+  what: 'identity records, events',
+  kind: 'Email address',
+  tracking: (text: ReactNode[]) => text,
   terms: (text: ReactNode[]) => text,
   privacy: (text: ReactNode[]) => text,
 };

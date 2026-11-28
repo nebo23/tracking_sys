@@ -2,6 +2,7 @@ import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 
 import { api, call } from './client';
 import { clientKey } from './clients';
+import type { components } from './schema';
 
 // A person's journey (006, 007-C; D6 of the entry review of the remaining screens). The API
 // answers these reads without a declared shape, so the types below follow its read model
@@ -178,3 +179,46 @@ export function personLabel(personId: string): string {
   const code = personId.replace(/-/g, '').slice(0, 8).toUpperCase();
   return `${code.slice(0, 4)}-${code.slice(4)}`;
 }
+
+// Erasing an identified person (006; D7 of the entry review of the remaining screens). Owners and
+// Admins only. The API compares a pseudonym of the value it is given with the ones it keeps; the
+// value itself is never stored, and an identifier that matches no one is refused as unknown.
+
+export const erasureKinds = ['email', 'phone', 'customer_ref'] as const;
+export type ErasureKind = (typeof erasureKinds)[number];
+
+export type PersonErasure = components['schemas']['PersonErasureResponse'];
+
+export type ErasureTarget = { subject_id: string } | { identifier: { kind: ErasureKind; value: string } };
+
+export function erasePerson(agencyId: string, clientId: string, target: ErasureTarget, objected: boolean): Promise<PersonErasure> {
+  return call(api.POST('/agencies/{agency_id}/clients/{client_id}/identity/erasures', { params: { path: path(agencyId, clientId) }, body: { ...target, objected } }));
+}
+
+/** Settles a request that waits: the person it concerns, or what becomes of the events it held back. */
+export function resolveErasure(
+  agencyId: string,
+  clientId: string,
+  requestId: string,
+  decision: { subject_id: string } | { unresolved_events: 'erase' | 'retain' },
+): Promise<PersonErasure> {
+  return call(
+    api.POST('/agencies/{agency_id}/clients/{client_id}/identity/erasures/{request_id}/resolution', {
+      params: { path: { ...path(agencyId, clientId), request_id: requestId } },
+      body: decision,
+    }),
+  );
+}
+
+/** What waits for an Owner or Admin: contested identifiers with the people they may belong to, and erasures. */
+export interface IdentityReview {
+  contested_keys: Array<{ key_id: string; kind: string; reason: string | null; candidates: string[] }>;
+  erasure_requests: Array<{ id: string; status: string; targets: Record<string, string> }>;
+}
+
+export const identityReviewQuery = (agencyId: string, clientId: string) =>
+  queryOptions({
+    queryKey: [...peopleKey(agencyId, clientId), 'review'],
+    queryFn: async () =>
+      (await call(api.GET('/agencies/{agency_id}/clients/{client_id}/identity/review', { params: { path: path(agencyId, clientId) } }))) as IdentityReview,
+  });

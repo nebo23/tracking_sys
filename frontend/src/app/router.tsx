@@ -64,6 +64,7 @@ const PersonPage = lazyRouteComponent(() => import('@/features/attribution/Perso
 const SettingsPage = lazyRouteComponent(() => import('@/features/settings/SettingsPage'), 'SettingsPage');
 const BillingPage = lazyRouteComponent(() => import('@/features/billing/BillingPage'), 'BillingPage');
 const ReportsPage = lazyRouteComponent(() => import('@/features/reports/ReportsPage'), 'ReportsPage');
+const PrivacyPage = lazyRouteComponent(() => import('@/features/privacy/PrivacyPage'), 'PrivacyPage');
 const ExportPage = lazyRouteComponent(() => import('@/features/reports/ExportPage'), 'ExportPage');
 
 interface RouterContext {
@@ -396,6 +397,15 @@ const personRoute = createRoute({
   component: PersonPage,
 });
 
+// Privacy and data (B12; D7 of the entry review of the remaining screens): erasing an identified
+// person and what Connect keeps, for Owners and Admins only. Not the legal page at /privacy.
+const clientPrivacyRoute = createRoute({
+  getParentRoute: () => clientRoute,
+  path: 'privacy',
+  loader: managersOnly,
+  component: PrivacyPage,
+});
+
 // Reports (E03 to E08; 016-C): exports and schedules, for every member who may read the client.
 const reportsRoute = createRoute({
   getParentRoute: () => clientRoute,
@@ -534,6 +544,7 @@ const routeTree = rootRoute.addChildren([
         trackingRoute,
         integrationsRoute,
         connectionsRoute,
+        clientPrivacyRoute,
       ]),
     ]),
   ]),

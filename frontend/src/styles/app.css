@@ -425,6 +425,31 @@ body {
   font-size: calc(var(--type-body-sm-size) + var(--script-size-bump));
 }
 
+/* ------------------------------------------------------ Privacy and data -- */
+/* An erasure that waits for a decision, one under the other in its card (B12). */
+.a-waiting {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-block-start: var(--space-5);
+  border-block-start: 1px solid var(--border-subtle);
+}
+.a-waiting:first-child {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+.a-waiting__title {
+  margin: 0;
+  font-size: calc(var(--type-body-size) + var(--script-size-bump));
+  font-weight: 600;
+}
+.a-waiting__caption {
+  padding-block-end: var(--space-3);
+  color: var(--text-secondary);
+  font-size: calc(var(--type-body-sm-size) + var(--script-size-bump));
+  text-align: start;
+}
+
 /* ------------------------------------------------------ Agency settings -- */
 /* The accent color: a swatch to pick it and its text beside it (018-F). */
 .a-color {

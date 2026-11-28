@@ -261,10 +261,12 @@ async function collected<T>(publicKey: string, path: string, body: unknown, stat
  * through the link, and sends a trusted lead signal from the shop's server. One attribution pass
  * credits the lead to the campaign. Every value is synthetic.
  */
-export function withCreditedLead(owner: Who, agencyId: string, clientId: string, code = 'ramadan-2026'): Promise<{ linkId: string }> {
+export function withCreditedLead(owner: Who, agencyId: string, clientId: string, code = 'ramadan-2026'): Promise<{ linkId: string; email: string }> {
   return as(owner, async (signed) => {
     const client = `/agencies/${agencyId}/clients/${clientId}`;
     const stamp = Date.now().toString(36);
+    // The visitor's verified email, synthetic; the privacy journey erases the person by it.
+    const email = `buyer-${stamp}@example.test`;
     await made(signed, `POST ${client}/link-destination-origins`, { origin: shop, query_names: [] }, 201, 'The site');
     const campaign = await made<{ id: string }>(signed, `POST ${client}/link-campaigns`, { public_code: code, label: 'Ramadan 2026' }, 201, 'The campaign');
     const link = await made<{ id: string }>(signed, `POST ${client}/managed-links`, { slug: `ramadan-${stamp}`, destination: `${shop}/ramadan-box`, campaign_id: campaign.id }, 201, 'The link');
@@ -304,7 +306,7 @@ export function withCreditedLead(owner: Who, agencyId: string, clientId: string,
       'identity-assertions',
       {
         assertion_id: randomUUID(),
-        identifiers: [{ kind: 'email', value: `buyer-${stamp}@example.test`, method: 'email_code', verified_at: new Date(Date.now() - 5_000).toISOString() }],
+        identifiers: [{ kind: 'email', value: email, method: 'email_code', verified_at: new Date(Date.now() - 5_000).toISOString() }],
         handoff: handoff.code,
         challenge,
       },
@@ -313,6 +315,6 @@ export function withCreditedLead(owner: Who, agencyId: string, clientId: string,
     // The visitor is known before the visit, as in the attribution tests of the backend.
     await collected(key, 'events', event('page_view', { url: `${shop}/ramadan-box` }, { link_id: link.id }), 202, 'The page view');
     await ingest('events', event('lead_signal', { action: 'consultation_request' }), 'The lead signal');
-    return { linkId: link.id };
+    return { linkId: link.id, email };
   });
 }

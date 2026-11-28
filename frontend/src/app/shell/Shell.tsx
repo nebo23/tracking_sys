@@ -85,7 +85,7 @@ export function Shell() {
   if (!session) return null;
 
   let groups: DestinationGroup[] = [{ key: 'start', items: [firstAgencyDestination] }];
-  if (access) groups = clientId ? clientGroups(access.agency_id, clientId) : closingAgency ? [] : agencyGroups(access.agency_id, access.role, billingEnabled);
+  if (access) groups = clientId ? clientGroups(access.agency_id, clientId, isManager(access.role)) : closingAgency ? [] : agencyGroups(access.agency_id, access.role, billingEnabled);
   const level = groups.flatMap((group) => group.items);
   // On a phone the way back to the list of clients is a tab of its own. Five tabs share the width:
   // inside a client the rest of its menu is under More (D5); at the agency level, when there are

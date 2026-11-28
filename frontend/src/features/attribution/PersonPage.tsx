@@ -1,9 +1,11 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { FormattedMessage, useIntl } from 'react-intl';
 
+import { describeError, type ErrorMessage } from '@/api/errors';
 import {
+  erasePerson,
   journeyQuery,
   minorAmount,
   personLabel,
@@ -11,14 +13,17 @@ import {
   personRevenueQuery,
   type JourneyEntry,
   type JourneyEventType,
+  type PersonErasure,
   type PersonKey,
   type PersonProfile,
 } from '@/api/identity';
 import { useClient } from '@/app/tenant';
 import { Badge } from '@/components/Badge';
+import { Checkbox } from '@/components/Choice';
+import { FormDialog } from '@/components/FormDialog';
 import { Icon, type IconName } from '@/components/Icon';
 import { ListNone, QueryStates } from '@/components/ListStates';
-import { Notice } from '@/components/Notice';
+import { ErrorNotice, Notice } from '@/components/Notice';
 import { PageHeading, usePageTitle } from '@/components/PageHeading';
 import { TableScroll } from '@/components/TableScroll';
 import { Day, Moment } from '@/components/Time';
@@ -27,6 +32,7 @@ import { cx } from '@/lib/cx';
 
 import { Card } from '../analyze/parts';
 import { money } from '../analyze/shared';
+import { afterErasure, ErasureOutcome } from '../privacy/PrivacyPage';
 import { FlagNotes, Sentences, StageBadge, identityRefused, touchParts } from './people';
 
 const route = getRouteApi('/workspace/agencies/$agencyId/clients/$clientId/attribution/people/$personId');
@@ -47,9 +53,12 @@ const events: Record<JourneyEventType, { icon: IconName; title: MessageId }> = {
  */
 export function PersonPage() {
   usePageTitle('people.page.title');
-  const { agencyId, clientId } = useClient();
+  const { agencyId, clientId, manager } = useClient();
   const { personId } = route.useParams();
-  const person = useQuery(personQuery(agencyId, clientId, personId));
+  // Once the person is erased, nothing of them is read again.
+  const [erased, setErased] = useState<PersonErasure | null>(null);
+  const [erasing, setErasing] = useState(false);
+  const person = useQuery({ ...personQuery(agencyId, clientId, personId), enabled: erased === null });
   const back = (
     <Link className="c-btn c-btn--secondary" to="/agencies/$agencyId/clients/$clientId/attribution" params={{ agencyId, clientId }} search={{ tab: 'people' }}>
       <Icon name="arrow-left" size="sm" mirror />
@@ -72,8 +81,38 @@ export function PersonPage() {
             <FormattedMessage id="people.page.lead" />
           </p>
         </div>
-        <div className="l-cluster">{back}</div>
+        <div className="l-cluster">
+          {back}
+          {manager && profile && !erased ? (
+            <button type="button" className="c-btn c-btn--danger-quiet" onClick={() => setErasing(true)}>
+              <Icon name="trash-2" size="sm" />
+              <FormattedMessage id="people.erase.open" />
+            </button>
+          ) : null}
+        </div>
       </div>
+      {erasing && profile ? (
+        <EraseDialog
+          agencyId={agencyId}
+          clientId={clientId}
+          personId={profile.id}
+          onErased={(erasure) => {
+            setErased(erasure);
+            setErasing(false);
+          }}
+          onClose={() => setErasing(false)}
+        />
+      ) : null}
+      {erased ? <Erased agencyId={agencyId} clientId={clientId} erasure={erased} /> : null}
+      {erased ? null : <PersonState agencyId={agencyId} clientId={clientId} personId={personId} person={person} />}
+    </>
+  );
+}
+
+function PersonState({ agencyId, clientId, personId, person }: { agencyId: string; clientId: string; personId: string; person: UseQueryResult<PersonProfile> }) {
+  const profile = person.data;
+  return (
+    <>
       {!profile && person.isError && identityRefused(person.error) ? (
         <ListNone>
           <FormattedMessage id="people.refused" />
@@ -81,6 +120,61 @@ export function PersonPage() {
       ) : null}
       {!profile && !(person.isError && identityRefused(person.error)) ? <QueryStates query={person} /> : null}
       {profile ? <Profile agencyId={agencyId} clientId={clientId} personId={personId} profile={profile} /> : null}
+    </>
+  );
+}
+
+/** Erases the person at their request (D7), after saying what goes; it cannot be undone. */
+function EraseDialog({ agencyId, clientId, personId, onErased, onClose }: { agencyId: string; clientId: string; personId: string; onErased: (erasure: PersonErasure) => void; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const [objected, setObjected] = useState(false);
+  const [problem, setProblem] = useState<ErrorMessage | null>(null);
+  const erase = useMutation({
+    mutationFn: () => erasePerson(agencyId, clientId, { subject_id: personId }, objected),
+    async onSuccess(erasure) {
+      onErased(erasure);
+      await afterErasure(queryClient, agencyId, clientId);
+    },
+    onMutate: () => setProblem(null),
+    onError: (failure) => setProblem(describeError(failure)),
+  });
+  return (
+    <FormDialog
+      isOpen
+      alert
+      tone="danger"
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={<FormattedMessage id="people.erase.title" values={{ label: personLabel(personId) }} />}
+      submitLabel={<FormattedMessage id="privacy.erase.submit" />}
+      busy={erase.isPending}
+      onSubmit={() => erase.mutate()}
+    >
+      <p>
+        <FormattedMessage id="privacy.erase.text" />
+      </p>
+      <ErrorNotice message={problem} />
+      <Checkbox id="erase-this-person-objected" checked={objected} onChange={setObjected}>
+        <FormattedMessage id="privacy.erase.objected" />
+      </Checkbox>
+    </FormDialog>
+  );
+}
+
+/** What is left of the page once the person is erased: the outcome, and where a waiting request is settled. */
+function Erased({ agencyId, clientId, erasure }: { agencyId: string; clientId: string; erasure: PersonErasure }) {
+  const waits = erasure.status === 'on_hold' || erasure.status === 'paused_for_clarification';
+  return (
+    <>
+      <ErasureOutcome erasure={erasure} />
+      {waits ? (
+        <p>
+          <Link to="/agencies/$agencyId/clients/$clientId/privacy" params={{ agencyId, clientId }}>
+            <FormattedMessage id="people.erase.privacy" />
+          </Link>
+        </p>
+      ) : null}
     </>
   );
 }
