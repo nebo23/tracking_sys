@@ -1,5 +1,7 @@
 # Plan: 021-growth-backlog
-Status: Draft. This plan does not authorize implementation or dependency selection.
+Status: D-112 selects the linked program after the current frontend. Detailed slice designs and dependency selection remain pending.
+
+Use the [post-frontend program](post-frontend-program.md) as the current selected inventory and proposed delivery sequence. Complete the active Spec 018 round before new feature implementation. The original generic review steps below remain applicable to each slice; they do not revoke the owner's capability selection.
 
 ## Expected outcome
 Preserve the remaining source features and all 16 ideas; document each item's hypothesis, value, feasibility, data requirements, and cost before creating a separate specification.
@@ -9,14 +11,14 @@ Preserve the remaining source features and all 16 ideas; document each item's hy
 - Map agency/client authorization across every relevant resource, job, cache, and export.
 - Identify data classes, consent, retention, and field provenance before migrations.
 - Define success, error, retry, limits, backfill, and disconnection behavior where applicable.
-- Distinguish confirmed decisions from proposals and resolve: An explicit owner decision for each feature.
+- Distinguish the D-112 capability selection from the pending concrete contract, privacy, dependency, access and cost decisions for each slice.
 
 ## Proposed review slices
 1. Review contracts, schema proposals, synthetic fixtures, and approved acceptance cases.
 2. Implement the smallest approved end-to-end slice with appropriate observability.
 3. Verify failure, permission, and recovery behavior; update documentation and review evidence.
 
-Prepare small, reviewable local changes. Complete the approved specification and relevant checks, then obtain owner review and upload approval before pushing or creating/updating a PR (D-012).
+Prepare small, reviewable changes and publish verified work under D-051. PR creation, merge, live provider use beyond existing account-specific authority, native rollout and deployment follow their applicable explicit decisions. Do not reinterpret the selected scope as permission to perform all of these operations.
 
 ## Validation
 - [ ] Every deferred item retains traceability and status; scope does not grow without an owner decision.
