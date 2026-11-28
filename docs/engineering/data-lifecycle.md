@@ -56,7 +56,7 @@ Security events, audit events, invitations, service credentials, and unverified 
 ## Running it
 Docker (disposable or local stack): `.env.docker` holds `TRACKING_LIFECYCLE_PASSWORD`; a fresh database volume creates the role during initialization. Run `docker compose --env-file .env.docker -f infra/docker/compose.yaml --profile lifecycle run --rm lifecycle`. An existing volume created before D-024 has no lifecycle role, so its migration to 0005 stops with a message before granting anything. Recreating the volume is not required: add the role in place as the container's PostgreSQL administrator, with the attributes, password variable, and schema usage that `infra/docker/postgres/init-roles.sh` gives it, then rerun the reviewed migrations. This preserves the volume and its data.
 
-Native tracking_sys (owner-approved rollout step; not performed as of the last verified native status on 2026-11-04):
+Native tracking_sys (owner-approved rollout step). It had not been performed as of the last verified native status on 2026-11-04, and D-110 approves it on 2026-11-29 for the owner's real accounts ([local live guide](local-live.md)):
 1. In pgAdmin, run [infra/postgres/lifecycle-role.sql](../../infra/postgres/lifecycle-role.sql) on tracking_sys, then set the role's password.
 2. Add `TRACKING_LIFECYCLE_PASSWORD` to the ignored `.env`.
 3. Apply the reviewed migrations with the migrator role, check readiness, and only then run `python -m app.lifecycle` from `backend`.

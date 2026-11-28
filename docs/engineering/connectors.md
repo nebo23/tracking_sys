@@ -108,7 +108,7 @@ D-055 adds `instagram`, the adapter for the Instagram API with Instagram Login (
 | Tokens | No PKCE and no revocation endpoint; the long-lived token refreshes itself through `ig_refresh_token`. |
 | Signed requests | Verified with the app secret and accepted for 24 hours after Meta signed them. |
 
-Meta redirects only to an HTTPS redirect URI registered on the app, so a browser connect through `/connectors/oauth/callback` needs the API hosted at such an address (020), where the deauthorize and data deletion URLs are registered as well. Until App Review, Advanced Access and Business Verification (010-D), Meta's development mode lets only people with a role on the app authorize it, and live use stays with owner-authorized test accounts. The tests use the in-memory `backend/tests/instagram_graph.py`; nothing in the suite contacts Meta.
+Meta redirects only to an HTTPS redirect URI registered on the app, so a browser connect through `/connectors/oauth/callback` needs the API hosted at such an address (020), where the deauthorize and data deletion URLs are registered as well. Until App Review, Advanced Access and Business Verification (010-D), Meta's development mode lets only people with a role on the app authorize it, and live use stays with owner-authorized test accounts. D-110 adds the owner's own professional account on the owner's workstation. There the local relay `https://localhost/connectors/oauth/callback` (`python -m app.callback_relay`) forwards Meta's redirect to the loopback callback; see the [local live guide](local-live.md). The tests use the in-memory `backend/tests/instagram_graph.py`; nothing in the suite contacts Meta.
 
 ## YouTube providers (011-A and 011-C)
 D-058 and D-060 add two providers:
@@ -146,10 +146,10 @@ Both follow:
 - **Adapter switched off or rules past their review date.** While `TRACKING_CONNECTOR_YOUTUBE_ENABLED` is false (the kill switch), or while either provider rule is past its review date (2027-11-18), the registry has no `youtube` provider. Its connections are then neither synced nor checked, and the grace purge skips them. Run the operator purge within 30 days of switching the adapter off (P-1 III.D.2), and renew the rule review before 2027-11-18.
 - **Rejected client.** While Google rejects the connector's client (`connector_client_rejected` in the log), connections keep their data without a working authorization check. Within 30 days (P-1), either repair the client, for example by aligning `TRACKING_YOUTUBE_CLIENT_SECRET` with the console after a secret rotation, or run the operator purge.
 
-Google accepts the loopback callback, so a browser connect through `/connectors/oauth/callback` works locally. While the Google Cloud project is in Testing:
+Google accepts the loopback callback, so a browser connect through `/connectors/oauth/callback` works locally. Google also accepts the relay address of D-110. While the Google Cloud project is in Testing:
 - only its test users can authorize;
 - refresh tokens last 7 days;
-- live use stays with the owner's test channels until 011-D.
+- live use stays with the owner's test channels and, under D-110, the owner's own channel on the owner's workstation ([local live guide](local-live.md)) until 011-D.
 
 The tests use the in-memory `backend/tests/youtube_api.py` and the synthetic adapter; nothing in the suite contacts Google.
 
