@@ -82,6 +82,8 @@ const byCode: Record<string, MessageId> = {
   source_unavailable: 'analyze.error.source_unavailable',
   unsupported_currency: 'analyze.error.unsupported_currency',
   unsupported_declaration: 'analyze.error.unsupported_declaration',
+  // 006 and 007-C: a person's stage needs the client's published sales, which are being brought up to date.
+  ledger_projection_unavailable: 'people.error.ledger',
   // 017-A: a sign-in or registration without the current agreement versions.
   agreement_required: 'agreement.changed.title',
   // Google sign-in. The same codes arrive in the address of the completion page.

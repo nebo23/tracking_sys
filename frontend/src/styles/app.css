@@ -415,6 +415,16 @@ body {
   padding: 0;
 }
 
+/* ---------------------------------------------------------------- People -- */
+/* What the API says beside a person's stage, one sentence a line (C11). */
+.a-notes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-secondary);
+  font-size: calc(var(--type-body-sm-size) + var(--script-size-bump));
+}
+
 /* ------------------------------------------------------ Agency settings -- */
 /* The accent color: a swatch to pick it and its text beside it (018-F). */
 .a-color {

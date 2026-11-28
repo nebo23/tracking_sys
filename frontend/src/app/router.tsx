@@ -15,6 +15,7 @@ import { useEffect } from 'react';
 import { agenciesQuery, type AgencyAccess } from '@/api/agencies';
 import { clientQuery } from '@/api/clients';
 import { isApiError } from '@/api/errors';
+import { personQuery } from '@/api/identity';
 import { exportQuery } from '@/api/reportDelivery';
 import { sessionQuery } from '@/api/session';
 import { AcceptInvitationPage } from '@/features/auth/AcceptInvitationPage';
@@ -59,6 +60,7 @@ const ContentPage = lazyRouteComponent(() => import('@/features/analyze/ContentP
 const RevenuePage = lazyRouteComponent(() => import('@/features/analyze/RevenuePage'), 'RevenuePage');
 const AdSpendPage = lazyRouteComponent(() => import('@/features/analyze/AdSpendPage'), 'AdSpendPage');
 const AttributionPage = lazyRouteComponent(() => import('@/features/attribution/AttributionPage'), 'AttributionPage');
+const PersonPage = lazyRouteComponent(() => import('@/features/attribution/PersonPage'), 'PersonPage');
 const SettingsPage = lazyRouteComponent(() => import('@/features/settings/SettingsPage'), 'SettingsPage');
 const BillingPage = lazyRouteComponent(() => import('@/features/billing/BillingPage'), 'BillingPage');
 const ReportsPage = lazyRouteComponent(() => import('@/features/reports/ReportsPage'), 'ReportsPage');
@@ -377,6 +379,23 @@ const attributionRoute = createRoute({
   component: AttributionPage,
 });
 
+// One person's journey (C11; D6 of the entry review of the remaining screens). As for an export,
+// an address is not permission: a person the reader may not see answers as an unknown one does.
+const personRoute = createRoute({
+  getParentRoute: () => clientRoute,
+  path: 'attribution/people/$personId',
+  loader: async ({ context, params }) => {
+    if (!isIdentifier(params.personId)) throw notFound();
+    try {
+      await context.queryClient.ensureQueryData(personQuery(params.agencyId, params.clientId, params.personId));
+    } catch (error) {
+      if (isApiError(error) && (error.status === 403 || error.status === 404 || error.status === 422)) throw notFound();
+      throw error;
+    }
+  },
+  component: PersonPage,
+});
+
 // Reports (E03 to E08; 016-C): exports and schedules, for every member who may read the client.
 const reportsRoute = createRoute({
   getParentRoute: () => clientRoute,
@@ -508,6 +527,7 @@ const routeTree = rootRoute.addChildren([
         revenueRoute,
         adSpendRoute,
         attributionRoute,
+        personRoute,
         reportsRoute,
         exportRoute,
         linksRoute,

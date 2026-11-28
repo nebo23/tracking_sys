@@ -93,6 +93,10 @@ const sample = {
   header: 'X-Tracking-Signature',
   field: 'ts_subject',
   code: 'TEST123',
+  label: 'A3F2-C91D',
+  path: '/ramadan-box',
+  part: 'Campaign ramadan-2026',
+  received: '22 Nov, 08:00',
   terms: (text: ReactNode[]) => text,
   privacy: (text: ReactNode[]) => text,
 };

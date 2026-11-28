@@ -1,3 +1,4 @@
+import { personStages, type PersonStage } from '@/api/identity';
 import type { SpendLevel } from '@/api/reports';
 import { isIdentifier } from '@/lib/identifier';
 
@@ -29,8 +30,11 @@ export function analyzeSearch(search: Record<string, unknown>): AnalyzeSearch {
   };
 }
 
-/** The tabs of the Attribution page (D6 of the completion entry review); the first is the default. */
-export const attributionTabs = ['credit', 'funnel', 'roas'] as const;
+/**
+ * The tabs of the Attribution page (D6 of the completion entry review); the first is the default.
+ * People is the journey of one person (D6 of the entry review of the remaining screens).
+ */
+export const attributionTabs = ['credit', 'funnel', 'roas', 'people'] as const;
 export type AttributionTab = (typeof attributionTabs)[number];
 
 export const attributionGroups = ['campaign', 'content', 'link', 'recipient'] as const;
@@ -41,6 +45,8 @@ export interface AttributionSearch extends AnalyzeSearch {
   tab?: AttributionTab;
   model?: string;
   group?: AttributionGroupChoice;
+  /** The stage the People tab is filtered by. */
+  stage?: PersonStage;
 }
 
 export function attributionSearch(search: Record<string, unknown>): AttributionSearch {
@@ -49,5 +55,6 @@ export function attributionSearch(search: Record<string, unknown>): AttributionS
     tab: attributionTabs.find((tab) => tab !== 'credit' && tab === search.tab),
     model: isIdentifier(search.model) ? search.model : undefined,
     group: attributionGroups.find((group) => group !== 'campaign' && group === search.group),
+    stage: personStages.find((stage) => stage === search.stage),
   };
 }

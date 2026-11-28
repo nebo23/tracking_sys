@@ -14,6 +14,7 @@ import { AnalyzeHead, chosenConnection, financeRefused, reportScope, useSpendCon
 import { CreditTab } from './CreditTab';
 import { FunnelTab } from './FunnelTab';
 import { ModelChoice, orderedVersions } from './parts';
+import { PeopleTab } from './PeopleTab';
 import { RoasTab } from './RoasTab';
 
 const route = getRouteApi('/workspace/agencies/$agencyId/clients/$clientId/attribution');
@@ -21,7 +22,8 @@ const route = getRouteApi('/workspace/agencies/$agencyId/clients/$clientId/attri
 /**
  * Attribution (C08 to C10, D6 of the completion entry review): credit, funnel and return on ad
  * spend under one model of the client, each tab and choice kept in the address. Credit is an
- * allocation under that model, not proof of cause.
+ * allocation under that model, not proof of cause. People (C11) lists the client's identified
+ * people, whose journeys are read without a model or days.
  */
 export function AttributionPage() {
   usePageTitle('attribution.title');
@@ -31,6 +33,7 @@ export function AttributionPage() {
   const navigate = route.useNavigate();
   const { range, scope } = reportScope(agencyId, clientId, search);
   const tab: AttributionTab = search.tab ?? 'credit';
+  const people = tab === 'people';
   const group: AttributionGroupChoice = search.group ?? 'campaign';
   const funnelGroup: FunnelGroup = group === 'recipient' ? 'campaign' : group;
   const level: SpendLevel = search.level ?? 'campaign';
@@ -47,8 +50,9 @@ export function AttributionPage() {
   const roasRefused = roas.isError && financeRefused(roas.error);
 
   const modelParameter: Record<string, string> = version ? { model_version: version.id } : {};
-  const csv: { family: ReportFamily; parameters: Record<string, string> } | null =
-    tab === 'credit'
+  const csv: { family: ReportFamily; parameters: Record<string, string> } | null = people
+    ? null
+    : tab === 'credit'
       ? { family: 'attribution', parameters: { view: 'groups', group_by: group, ...modelParameter } }
       : tab === 'funnel'
         ? { family: 'funnel', parameters: { group_by: funnelGroup, ...modelParameter } }
@@ -63,6 +67,7 @@ export function AttributionPage() {
         lead={<FormattedMessage id="attribution.lead" />}
         range={range}
         compare={scope.compare}
+        ranged={!people}
         onRange={(next) => change({ from: next.from, to: next.to })}
         onCompare={(compare) => change({ compare: compare || undefined })}
         csv={csv && version ? { scope, ...csv, name: `${csv.family}-${range.from}-${range.to}.csv` } : null}
@@ -76,13 +81,17 @@ export function AttributionPage() {
           ))}
         </TabList>
         <div className="l-stack a-tabpanels">
-          <QueryStates query={models} />
-          {models.data && versions.length === 0 ? (
-            <p className="u-secondary">
-              <FormattedMessage id="attribution.model.none" />
-            </p>
-          ) : null}
-          <ModelChoice versions={versions} chosen={version} onChange={(id) => change({ model: id === versions[0]?.id ? undefined : id })} />
+          {people ? null : (
+            <>
+              <QueryStates query={models} />
+              {models.data && versions.length === 0 ? (
+                <p className="u-secondary">
+                  <FormattedMessage id="attribution.model.none" />
+                </p>
+              ) : null}
+              <ModelChoice versions={versions} chosen={version} onChange={(id) => change({ model: id === versions[0]?.id ? undefined : id })} />
+            </>
+          )}
           <TabPanel id="credit" className="l-stack">
             <CreditTab scope={scope} version={version} group={group} onGroup={(next) => change({ group: next === 'campaign' ? undefined : next })} />
           </TabPanel>
@@ -97,6 +106,9 @@ export function AttributionPage() {
               level={level}
               onChange={(next) => change({ ...(next.connection ? { connection: next.connection } : {}), ...(next.level ? { level: next.level === 'campaign' ? undefined : next.level } : {}) })}
             />
+          </TabPanel>
+          <TabPanel id="people" className="l-stack">
+            <PeopleTab agencyId={agencyId} clientId={clientId} stage={search.stage} onStage={(stage) => change({ stage })} />
           </TabPanel>
         </div>
       </Tabs>
