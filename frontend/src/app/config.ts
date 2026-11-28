@@ -1,6 +1,8 @@
 // Build-time settings. See .env.example; nothing here is secret.
 export const apiOrigin = (import.meta.env.VITE_API_ORIGIN ?? 'http://127.0.0.1:8000').replace(/\/+$/, '');
 export const googleSignInEnabled = import.meta.env.VITE_GOOGLE_SIGN_IN === 'true';
+// The API's billing (017-C) is switched on: the Billing page and the hold notice are shown (D-111).
+export const billingEnabled = import.meta.env.VITE_BILLING === 'true';
 // Development and the browser journeys only: lists the stand-in providers, which contact nobody.
 export const syntheticProvidersEnabled = import.meta.env.VITE_SYNTHETIC_PROVIDERS === 'true';
 // The origin of the short links that are not on a custom domain: a platform host of the API

@@ -47,12 +47,13 @@ npm run dev
 
 The development server listens on `http://127.0.0.1:5173`, an origin the API already allows. It expects the API on `http://127.0.0.1:8000`; start it as the [local environment guide](../docs/engineering/local-environment.md) describes. That API uses the database of its own configuration, so accounts created this way are rows in that database: use synthetic people only, and read codes and links from its captured mail as the [authentication guide](../docs/engineering/authentication.md) describes.
 
-Five settings exist, all public because they are compiled into the bundle that every visitor downloads. Copy `.env.example` to `.env.local` to change them:
+Six settings exist, all public because they are compiled into the bundle that every visitor downloads. Copy `.env.example` to `.env.local` to change them:
 
 | Setting | Meaning |
 |---|---|
 | `VITE_API_ORIGIN` | Origin of the API. The API must list this application's origin among its allowed origins. |
 | `VITE_GOOGLE_SIGN_IN` | `true` shows the Google sign-in controls. The API must have Google sign-in enabled as well. |
+| `VITE_BILLING` | `true` shows Billing to Owners and Admins, with the hold notice. The API must have billing (017-C) enabled as well; Paddle.js is then loaded from Paddle on the Billing page only (D-111). |
 | `VITE_SYNTHETIC_PROVIDERS` | `true` lists the stand-in providers when connecting an account. For local development against an API that has `TRACKING_CONNECTOR_SYNTHETIC_STATE` set, and for the journeys. Never in a build for real users. |
 | `VITE_SHORT_LINK_ORIGIN` | Origin of the short links that are not on a custom domain: one of the API's `TRACKING_LINK_PLATFORM_HOSTS`, with its scheme. Leave it out to use `VITE_API_ORIGIN`. |
 | `VITE_SUPPORT_EMAIL` | The address that "Trouble signing in? Contact us" on the sign-in page writes to. Without it the line is not shown (D-109). |

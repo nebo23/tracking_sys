@@ -4,15 +4,17 @@ import { useState } from 'react';
 import { FormattedMessage, useIntl } from 'react-intl';
 
 import { agencyQuery } from '@/api/agencies';
+import { billingQuery } from '@/api/billing';
 import { clientQuery } from '@/api/clients';
 import type { ErrorMessage } from '@/api/errors';
 import { sessionQuery } from '@/api/session';
 import { Icon } from '@/components/Icon';
 import { Logo } from '@/components/Logo';
 import { Main } from '@/components/Main';
-import { ErrorNotice } from '@/components/Notice';
+import { ErrorNotice, Notice } from '@/components/Notice';
 
-import { useCurrentAgency, useTenantAddress } from '../agency';
+import { isManager, useCurrentAgency, useTenantAddress } from '../agency';
+import { billingEnabled } from '../config';
 import { useForgetWhatWasLeft } from '../tenant';
 import { useSignOut } from '../useSignOut';
 
@@ -71,6 +73,10 @@ export function Shell() {
   const closingPage = closingAgency && address.agencyId === access.agency_id;
   const agency = useQuery({ ...agencyQuery(agencyId), enabled: mayNameAgency });
   const client = useQuery({ ...clientQuery(agencyId, clientId ?? ''), enabled: clientId !== undefined });
+  // An agency on hold (017-C) says so on every page to its Owners and Admins, who may read its
+  // billing (O7). Nothing stops; only new clients, people, connections and links are refused.
+  const billing = useQuery({ ...billingQuery(agencyId), enabled: billingEnabled && !closingAgency && isManager(access?.role), retry: false });
+  const onHold = billing.data?.standing === 'hold';
 
   const pathname = useLocation({ select: (location) => location.pathname });
   const [problem, setProblem] = useState<ErrorMessage | null>(null);
@@ -79,7 +85,7 @@ export function Shell() {
   if (!session) return null;
 
   let groups: DestinationGroup[] = [{ key: 'start', items: [firstAgencyDestination] }];
-  if (access) groups = clientId ? clientGroups(access.agency_id, clientId) : closingAgency ? [] : agencyGroups(access.agency_id, access.role);
+  if (access) groups = clientId ? clientGroups(access.agency_id, clientId) : closingAgency ? [] : agencyGroups(access.agency_id, access.role, billingEnabled);
   const level = groups.flatMap((group) => group.items);
   // On a phone the way back to the list of clients is a tab of its own. Five tabs share the width:
   // inside a client the rest of its menu is under More (D5); at the agency level, when there are
@@ -204,6 +210,14 @@ export function Shell() {
 
         <Main className="l-page a-shell__page" id="main" tabIndex={-1}>
           <ErrorNotice message={problem} />
+          {onHold && access ? (
+            <Notice tone="warning">
+              <FormattedMessage id="billing.holdNotice" />{' '}
+              <Link to="/agencies/$agencyId/billing" params={{ agencyId: access.agency_id }}>
+                <FormattedMessage id="billing.holdNotice.link" />
+              </Link>
+            </Notice>
+          ) : null}
           <Outlet />
         </Main>
 

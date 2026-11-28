@@ -441,6 +441,13 @@ describe('closing the agency', () => {
     expect(server.sent(`GET /agencies/${agency.id}/clients`)).toHaveLength(0);
   });
 
+  it('shows no Billing while the build has it switched off (D-111)', async () => {
+    fakeApi(world({}));
+    openApp(`/agencies/${agency.id}/clients`);
+    await screen.findByRole('heading', { name: 'Clients', level: 1 });
+    expect(screen.queryByRole('link', { name: 'Billing' })).not.toBeInTheDocument();
+  });
+
   it('says when the closure is no longer open', async () => {
     fakeApi(
       world({

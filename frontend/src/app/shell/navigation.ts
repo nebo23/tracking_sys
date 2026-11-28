@@ -60,7 +60,7 @@ export const clientsDestination = (agencyId: string): Destination => ({
  * people who manage the agency its team, keys and audit log; and Agency settings for everyone
  * but client viewers (D7). Destinations of later slices are absent, not disabled.
  */
-export function agencyGroups(agencyId: string, role: Role): DestinationGroup[] {
+export function agencyGroups(agencyId: string, role: Role, billing = false): DestinationGroup[] {
   const groups: DestinationGroup[] = [{ key: 'start', items: [clientsDestination(agencyId)] }];
   const items: Destination[] = [];
   if (isManager(role)) {
@@ -94,6 +94,15 @@ export function agencyGroups(agencyId: string, role: Role): DestinationGroup[] {
       label: 'shell.nav.settings',
       shortLabel: 'shell.nav.settings.short',
       link: linkOptions({ to: '/agencies/$agencyId/settings', params: { agencyId } }),
+    });
+  }
+  // Billing (017-C) for Owners and Admins, while the build has it switched on (D-111).
+  if (billing && isManager(role)) {
+    items.push({
+      key: 'billing',
+      icon: 'credit-card',
+      label: 'shell.nav.billing',
+      link: linkOptions({ to: '/agencies/$agencyId/billing', params: { agencyId } }),
     });
   }
   if (items.length > 0) groups.push({ key: 'agency', label: 'shell.nav.group.agency', items });

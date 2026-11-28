@@ -42,9 +42,19 @@ export interface StackOptions {
    * or copies them. Only choosing Google in the browser contacts Google.
    */
   google?: boolean;
+  /**
+   * Billing (017-C) with synthetic Paddle keys in Paddle's formats, made for one run. The API then
+   * answers the billing reads; every route that would call Paddle is answered in the browser by the
+   * journey that uses it, so nothing reaches Paddle.
+   */
+  billing?: boolean;
 }
 
 const hex = (bytes: number) => randomBytes(bytes).toString('hex');
+const lower = 'abcdefghijklmnopqrstuvwxyz0123456789';
+const mixed = `${lower}ABCDEFGHIJKLMNOPQRSTUVWXYZ`;
+/** Random characters of one alphabet, for a synthetic key in a provider's format. */
+const pick = (alphabet: string, length: number) => Array.from(randomBytes(length), (byte) => alphabet[byte % alphabet.length]).join('');
 
 /** The interpreter of the project's virtual environment (D-011), or the one named by the caller. */
 function findPython(): string {
@@ -92,6 +102,15 @@ function newBackendEnvironment(options: StackOptions): BackendEnvironment {
     // Mail is captured as files. Nothing is sent to a real mailbox and no provider is contacted.
     TRACKING_MAIL_MODE: 'local',
     TRACKING_MAIL_DIRECTORY: mailDirectory,
+    TRACKING_BILLING_ENABLED: options.billing ? 'true' : 'false',
+    ...(options.billing
+      ? {
+          TRACKING_BILLING_PADDLE_ENVIRONMENT: 'sandbox',
+          TRACKING_BILLING_PADDLE_API_KEY: `pdl_sdbx_apikey_${pick(lower, 26)}_${pick(mixed, 22)}_${pick(mixed, 3)}`,
+          TRACKING_BILLING_PADDLE_WEBHOOK_SECRET: `pdl_ntfset_${pick(mixed, 32)}`,
+          TRACKING_BILLING_PADDLE_CLIENT_TOKEN: `test_${pick(mixed, 27)}`,
+        }
+      : {}),
     TRACKING_GOOGLE_SIGN_IN_ENABLED: options.google ? 'true' : 'false',
     // With Google on, Google returns the browser to this API, which then opens the application's
     // completion page. Both addresses are set here, whatever the .env says.
@@ -221,6 +240,7 @@ assert (s.database_host, s.database_port, s.database_name) == expected, "runtime
 assert (m.database_host, m.database_port, m.database_name) == expected, "migration database"
 assert s.environment == "development" and s.mail_mode == "local", "mail"
 assert s.google_sign_in_enabled == ${options.google ? 'True' : 'False'}, "google"
+assert s.billing_enabled == ${options.billing ? 'True' : 'False'} and s.billing_paddle_environment == "sandbox", "billing"
 if s.google_sign_in_enabled:
     assert s.google_redirect_uri == "${stack.apiOrigin}/auth/google/callback", "google callback"
     assert s.google_completion_url == "${stack.webOrigin}/auth/google/complete", "google return"
@@ -268,6 +288,7 @@ export async function startStack(announce: (line: string) => void = () => {}, op
     throw new Error('The settings check did not confirm the disposable database.');
   }
   if (options.google) announce(`Google sign-in is on: Google returns the browser to ${stack.apiOrigin}/auth/google/callback`);
+  if (options.billing) announce('Billing is on, with synthetic Paddle keys that never reach Paddle');
 
   announce(`Starting a disposable PostgreSQL on 127.0.0.1:${stack.databasePort}`);
   compose(env, ['down', '--volumes', '--remove-orphans'], 'Removing an earlier disposable database');
@@ -306,6 +327,7 @@ export async function startStack(announce: (line: string) => void = () => {}, op
         ...neutralEnvironment(),
         VITE_API_ORIGIN: stack.apiOrigin,
         VITE_GOOGLE_SIGN_IN: options.google ? 'true' : 'false',
+        VITE_BILLING: options.billing ? 'true' : 'false',
         VITE_SYNTHETIC_PROVIDERS: 'true',
       },
     };
@@ -431,12 +453,48 @@ export function makeScheduleDue(python: string, backendEnvironment: BackendEnvir
   if (changed !== '1') throw new Error(`No active schedule ${scheduleId} was made due.`);
 }
 
-/** Runs one pass of the report worker (016-C): due schedules are built and their recipients told. */
 /** Runs one pass of the offboarding worker, which builds the copies of closing agencies (017-B). */
 export function runOffboardingWorker(python: string, backendEnvironment: BackendEnvironment): string {
   return run(python, ['-m', 'app.offboarding_worker'], { cwd: backendRoot, env: { ...neutralEnvironment(), ...backendEnvironment } }, 'The offboarding worker');
 }
 
+// The operator registers prices with Paddle's own IDs (python -m app.agency_billing), which reads
+// each price from Paddle. The journeys register two made-up prices of the development plan in the
+// disposable database instead, once per run, so that no call reaches Paddle.
+const billingPrices = `
+import secrets
+import string
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from app.config import Settings
+from app.database import create_database_engine
+from app.models.billing import BillingPrice
+from app.models.saas import SaasPlan
+engine = create_database_engine(Settings())
+alphabet = string.ascii_lowercase + string.digits
+try:
+    with Session(engine) as session:
+        plan = session.scalar(select(SaasPlan).where(SaasPlan.key == "development"))
+        for interval, cents in (("month", 4900), ("year", 49000)):
+            offered = select(BillingPrice).where(
+                BillingPrice.plan_id == plan.id, BillingPrice.billing_interval == interval, BillingPrice.offered.is_(True)
+            )
+            if session.scalar(offered) is None:
+                made_up = "pri_" + "".join(secrets.choice(alphabet) for _ in range(26))
+                session.add(BillingPrice(plan_id=plan.id, provider="paddle", provider_price_id=made_up, currency="USD", amount_cents=cents, billing_interval=interval))
+        session.commit()
+finally:
+    engine.dispose()
+print("prices-ok")
+`;
+
+/** Offers a monthly and a yearly price of the development plan, unless they are offered already. */
+export function offerBillingPrices(python: string, backendEnvironment: BackendEnvironment): void {
+  const done = run(python, ['-c', billingPrices], { cwd: backendRoot, env: { ...neutralEnvironment(), ...backendEnvironment } }, 'Offering the prices');
+  if (!done.includes('prices-ok')) throw new Error('The prices were not offered.');
+}
+
+/** Runs one pass of the report worker (016-C): due schedules are built and their recipients told. */
 export function runReportWorker(python: string, backendEnvironment: BackendEnvironment): string {
   return run(python, ['-m', 'app.report_worker'], { cwd: backendRoot, env: { ...neutralEnvironment(), ...backendEnvironment } }, 'The report worker');
 }

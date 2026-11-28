@@ -35,6 +35,7 @@ import { isIdentifier } from '@/lib/identifier';
 import { captureLinkToken, heldLinkToken } from '@/lib/linkToken';
 
 import { agencyChoice, currentAccess, isManager } from './agency';
+import { billingEnabled } from './config';
 import { ErrorPage, LegalPage, NotFoundPage, PendingPage } from './pages';
 import { signInNotices, type SignInNotice } from './sessionLifecycle';
 
@@ -59,6 +60,7 @@ const RevenuePage = lazyRouteComponent(() => import('@/features/analyze/RevenueP
 const AdSpendPage = lazyRouteComponent(() => import('@/features/analyze/AdSpendPage'), 'AdSpendPage');
 const AttributionPage = lazyRouteComponent(() => import('@/features/attribution/AttributionPage'), 'AttributionPage');
 const SettingsPage = lazyRouteComponent(() => import('@/features/settings/SettingsPage'), 'SettingsPage');
+const BillingPage = lazyRouteComponent(() => import('@/features/billing/BillingPage'), 'BillingPage');
 const ReportsPage = lazyRouteComponent(() => import('@/features/reports/ReportsPage'), 'ReportsPage');
 const ExportPage = lazyRouteComponent(() => import('@/features/reports/ExportPage'), 'ExportPage');
 
@@ -308,6 +310,18 @@ const settingsRoute = createRoute({
   component: SettingsPage,
 });
 
+// Billing (017-C; D4 of the entry review of the remaining screens): Owners act and Admins read, while
+// the build has billing switched on. The billing emails link here (O5).
+const billingRoute = createRoute({
+  getParentRoute: () => agencyRoute,
+  path: 'billing',
+  loader: (match) => {
+    if (!billingEnabled) throw notFound();
+    managersOnly(match);
+  },
+  component: BillingPage,
+});
+
 // ------------------------------------------------------------- A client --
 const clientRoute = createRoute({
   getParentRoute: () => agencyRoute,
@@ -487,6 +501,7 @@ const routeTree = rootRoute.addChildren([
       keysRoute,
       auditRoute,
       settingsRoute,
+      billingRoute,
       clientRoute.addChildren([
         clientIndexRoute,
         contentRoute,

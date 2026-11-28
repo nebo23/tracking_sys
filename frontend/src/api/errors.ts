@@ -118,6 +118,8 @@ export function describeError(error: unknown, overrides: Partial<Record<string, 
   // A named plan limit says more than any screen's own sentence for the code.
   if (error.code === 'plan_limit_reached' && error.planLimit) {
     const { limit, value, used } = error.planLimit;
+    // A limit of none is what the hold of 017-C sets: the sentence names it (O7).
+    if (value === 0) return { id: 'error.plan_limit_reached.none' };
     return { id: `error.plan_limit_reached.${limit}`, values: { value, used } };
   }
   const override = overrides[error.code];

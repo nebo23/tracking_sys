@@ -64,6 +64,11 @@ describe('a plan limit', () => {
     }
     expect(describeError(new ApiError(409, 'plan_limit_reached')).id).toBe('error.plan_limit_reached');
   });
+
+  it('names the hold when the plan allows none, as 017-C sets it (O7)', () => {
+    const none = { limit: 'clients' as const, value: 0, used: 3 };
+    expect(describeError(new ApiError(409, 'plan_limit_reached', null, none)).id).toBe('error.plan_limit_reached.none');
+  });
 });
 
 describe('the error table', () => {

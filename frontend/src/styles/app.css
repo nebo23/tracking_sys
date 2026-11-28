@@ -465,6 +465,26 @@ body {
   flex-direction: column;
 }
 
+/* -------------------------------------------------------------- Billing -- */
+/* The plans on offer side by side, wrapping on narrow screens (017-C). */
+.a-plans {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.a-plans__item {
+  padding: var(--space-6);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+}
+.a-plans__limits {
+  margin: 0;
+  padding-inline-start: var(--space-6);
+}
+
 /* -------------------------------------------------------------- Reports -- */
 /* The download and the menu of a row sit together at its end. */
 .a-row-actions {
