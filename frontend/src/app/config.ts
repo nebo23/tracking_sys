@@ -6,3 +6,6 @@ export const syntheticProvidersEnabled = import.meta.env.VITE_SYNTHETIC_PROVIDER
 // The origin of the short links that are not on a custom domain: a platform host of the API
 // (its link_platform_hosts setting). No operation names it, so the build does; by default the API.
 export const shortLinkOrigin = (import.meta.env.VITE_SHORT_LINK_ORIGIN ?? apiOrigin).replace(/\/+$/, '');
+// The address that "Contact us" on the sign-in page writes to (D-109); without one the line is not shown.
+const support = (import.meta.env.VITE_SUPPORT_EMAIL ?? '').trim();
+export const supportEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(support) ? support : '';

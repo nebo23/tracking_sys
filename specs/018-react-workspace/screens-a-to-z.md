@@ -14,7 +14,7 @@ The pictures of built screens were changed in four ways, and only these: keys, c
 ## 2. The screens
 | Code | Screen | State | Source |
 |---|---|---|---|
-| A01 | Sign in | Built | `/sign-in` |
+| A01 | Sign in | Built; changed by D-109 | `/sign-in` |
 | A02 | Sign in, with what is missing | Built | `/sign-in`, sent empty |
 | A03 | Sign in, the terms changed | Built | `/sign-in`, answered `agreement_required` (017-A) |
 | A04 | Sign in, Arabic | Built | `/sign-in` |
@@ -63,3 +63,5 @@ The pictures of built screens were changed in four ways, and only these: keys, c
 On 2026-11-28 every board was rendered again with IBM Plex at its own size, at the owner's request: the sign-in layout of A01 to A10 and F04 stopped at about 644 of its 900 pixels, because its height is a share of a parent that has none on a board. Those eleven boards now fill their height and show the redrawn sign-in picture (the Arabic one mirrored); no other board leaves space at the bottom. The ten new reference pages were rendered at 1440 pixels and checked at 390, 768, 1024 and 1440 pixels, light and dark, for horizontal overflow and console errors, with none found; five were reviewed as screenshots. The built screens are the application as its journeys and accessibility scans checked it ([018-D evidence](evidence-018d.md)). The canvas itself was not rendered or checked after the upload.
 
 On 2026-11-28, after P5, the drawings of A03, B13 to B15, C01 to C10 and E03 to E08 on the canvas were replaced by captures of the running application, with made-up data, in the same states the drawings showed. The boards B01, B03, G01 and G04, whose client links led to the drawn overview, now lead to the captured one. Those captures showed four display defects of the application, which were corrected the same day (section 5 of the [completion evidence](evidence-018-completion.md)); the boards above, and D09 to D12 and G03, were then captured again from the corrected application.
+
+D-109 (2026-11-28) changed the sign-in screen: Google first when it is enabled, "Or with email", the centred lines under the form, a brand side that stays in view while the form scrolls, and the light theme by default. The canvas pictures of the screens before sign-in (A01 to A10) still show the earlier layout until they are captured again.

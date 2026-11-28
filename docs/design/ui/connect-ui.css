@@ -1757,8 +1757,11 @@ button.c-search {
   inset-block-start: var(--space-7);
   inset-inline-end: var(--space-8);
 }
+/* The brand side stays in view while the form scrolls, and fits the window (D-109). */
 .l-auth__brand {
-  position: relative;
+  position: sticky;
+  inset-block-start: 0;
+  block-size: 100dvh;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -1775,14 +1778,21 @@ button.c-search {
 [dir="rtl"] .l-auth__brand {
   --l-auth-glow: 78%;
 }
-/* The picture runs to the end edge of the brand side, where the people come in from. */
+/* The picture gives way first, so the logo, the statement, the points and the note always
+   show. It runs to the end edge of the brand side, where the people come in from. */
+.l-auth__brand > .l-stack {
+  flex: 1 1 auto;
+  min-block-size: 0;
+}
 .l-auth__picture {
+  flex: 1 1 0;
+  min-block-size: 0;
   margin-inline-end: calc(-1 * var(--space-11));
 }
 .l-auth__art {
   display: block;
   inline-size: 100%;
-  block-size: auto;
+  block-size: 100%;
 }
 /* In Arabic the magnet stands at the start of the line too, and pulls toward it. */
 [dir="rtl"] .l-auth__art {
@@ -2010,6 +2020,10 @@ button.c-search {
   50% {
     scale: 1.06;
   }
+}
+/* The lines under the form, to create an account or to ask for help, are centred (D-109). */
+.l-auth__foot {
+  text-align: center;
 }
 .l-auth__form {
   display: flex;

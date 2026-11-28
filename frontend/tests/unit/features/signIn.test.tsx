@@ -18,6 +18,9 @@ describe('the sign-in screen', () => {
     expect(await screen.findByRole('heading', { name: 'Sign in', level: 1 })).toBeInTheDocument();
     expect(agreementBox()).not.toBeChecked();
     expect(screen.queryByRole('button', { name: 'Sign in with Google' })).not.toBeInTheDocument();
+    // Without a support address in the build, there is no line that writes to one (D-109).
+    expect(screen.queryByText('Trouble signing in?', { exact: false })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Create an agency account' }).closest('p')).toHaveClass('l-auth__foot');
     expect(document.title).toBe('Sign in · Connect');
   });
 

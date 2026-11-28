@@ -6,7 +6,7 @@ import { FormattedMessage } from 'react-intl';
 import { currentAgreements, forgetAgreements, googleStartAddress, isAgreementRequired } from '@/api/agreements';
 import { describeError, isApiError, type ErrorMessage } from '@/api/errors';
 import { signIn } from '@/api/session';
-import { apiOrigin, googleSignInEnabled } from '@/app/config';
+import { apiOrigin, googleSignInEnabled, supportEmail } from '@/app/config';
 import { beginSession } from '@/app/sessionLifecycle';
 import { AgreementBox } from '@/components/AgreementBox';
 import { Field, PasswordField } from '@/components/Field';
@@ -163,7 +163,7 @@ export function SignInPage() {
               <FormattedMessage id="signIn.google" />
             </button>
             <div className="c-divider">
-              <FormattedMessage id="common.or" />
+              <FormattedMessage id="signIn.orEmail" />
             </div>
           </>
         ) : null}
@@ -210,12 +210,20 @@ export function SignInPage() {
         </SubmitButton>
       </form>
 
-      <p className="u-secondary">
+      <p className="u-secondary l-auth__foot">
         <FormattedMessage id="signIn.new" />{' '}
         <Link to="/register">
           <FormattedMessage id="signIn.create" />
         </Link>
       </p>
+      {supportEmail ? (
+        <p className="u-secondary l-auth__foot l-auth__contact">
+          <FormattedMessage id="signIn.trouble" />{' '}
+          <a href={`mailto:${supportEmail}`}>
+            <FormattedMessage id="signIn.contact" />
+          </a>
+        </p>
+      ) : null}
     </>
   );
 }

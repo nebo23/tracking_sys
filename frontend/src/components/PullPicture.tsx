@@ -61,7 +61,7 @@ function Traveller() {
 
 export function PullPicture({ label }: { label: string }) {
   return (
-    <svg className="l-auth__art c-pull" viewBox="0 0 640 440" role="img" aria-label={label}>
+    <svg className="l-auth__art c-pull" viewBox="0 0 640 440" preserveAspectRatio="xMinYMid meet" role="img" aria-label={label}>
       <defs>
         <linearGradient id="c-pull-steel" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#ffffff" />

@@ -40,9 +40,11 @@ function initialLanguage(): Language {
   return navigator.language.toLowerCase().startsWith('ar') ? 'ar' : 'en';
 }
 
+// Every screen opens in the light theme until the person chooses; matching the device is one of
+// the choices (D-109).
 function initialTheme(): ThemeChoice {
   const stored = read(THEME_KEY);
-  return stored === 'light' || stored === 'dark' ? stored : 'system';
+  return stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'light';
 }
 
 let state: Preferences = { language: initialLanguage(), theme: initialTheme() };

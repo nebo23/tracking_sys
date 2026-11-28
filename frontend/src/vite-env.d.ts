@@ -10,6 +10,8 @@ interface ImportMetaEnv {
   readonly VITE_SYNTHETIC_PROVIDERS?: string;
   /** Origin of the short links without a custom domain, for example https://go.connect.example. Defaults to the API. */
   readonly VITE_SHORT_LINK_ORIGIN?: string;
+  /** The address that "Contact us" on the sign-in page writes to. The line is hidden without it. */
+  readonly VITE_SUPPORT_EMAIL?: string;
 }
 
 interface ImportMeta {

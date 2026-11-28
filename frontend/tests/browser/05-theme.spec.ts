@@ -15,7 +15,7 @@ test('the dark theme is chosen from the account menu and remembered', async ({ p
   const person = await registered(newPerson(testInfo));
   await withAgency(person, 'Lumen Studio');
   await enterWorkspace(page, person);
-  expect(await theme(page)).toBeNull();
+  expect(await theme(page)).toBe('light');
   expect(await lightness(page)).toBeGreaterThan(0.8);
   const logo = page.getByRole('complementary').getByRole('img', { name: 'Connect' });
   const darkInk = await logo.getAttribute('src');
@@ -41,16 +41,20 @@ test('the dark theme is chosen from the account menu and remembered', async ({ p
 test.describe('a device set to dark', () => {
   test.use({ colorScheme: 'dark' });
 
-  test('gets the dark theme without choosing it, and can choose light', async ({ page }, testInfo) => {
+  test('still opens in light, from the sign-in page on, and follows the device once asked to (D-109)', async ({ page }, testInfo) => {
+    await page.goto('/sign-in');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    expect(await lightness(page)).toBeGreaterThan(0.8);
+
     const person = await registered(newPerson(testInfo));
     await withAgency(person, 'Lumen Studio');
     await enterWorkspace(page, person);
-    expect(await theme(page)).toBeNull();
-    expect(await lightness(page)).toBeLessThan(0.2);
+    expect(await theme(page)).toBe('light');
+    expect(await lightness(page)).toBeGreaterThan(0.8);
 
     await accountMenu(page, person).click();
-    await page.getByRole('menuitemradio', { name: 'Light' }).click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-    expect(await lightness(page)).toBeGreaterThan(0.8);
+    await page.getByRole('menuitemradio', { name: 'Match the device' }).click();
+    await expect.poll(() => theme(page)).toBeNull();
+    expect(await lightness(page)).toBeLessThan(0.2);
   });
 });
