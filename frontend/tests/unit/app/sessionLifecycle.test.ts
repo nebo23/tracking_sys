@@ -174,8 +174,8 @@ describe('moving to another agency', () => {
 
   it('works in the chosen agency while the person belongs to it, otherwise in the first', () => {
     const agencies = [
-      { agency_id: agency.id, role: 'owner' as const, status: 'active' as const },
-      { agency_id: otherAgency, role: 'analyst' as const, status: 'active' as const },
+      { agency_id: agency.id, role: 'owner' as const, status: 'active' as const, membership_id: 'm1' },
+      { agency_id: otherAgency, role: 'analyst' as const, status: 'active' as const, membership_id: 'm2' },
     ];
     expect(currentAccess(agencies, otherAgency)?.agency_id).toBe(otherAgency);
     expect(currentAccess(agencies, 'an-agency-the-person-left')?.agency_id).toBe(agency.id);
@@ -185,8 +185,8 @@ describe('moving to another agency', () => {
 
   it('starts in an agency that is not closing, unless the person chose the closing one', () => {
     const agencies = [
-      { agency_id: agency.id, role: 'owner' as const, status: 'closing' as const },
-      { agency_id: otherAgency, role: 'analyst' as const, status: 'active' as const },
+      { agency_id: agency.id, role: 'owner' as const, status: 'closing' as const, membership_id: 'm1' },
+      { agency_id: otherAgency, role: 'analyst' as const, status: 'active' as const, membership_id: 'm2' },
     ];
     expect(currentAccess(agencies, null)?.agency_id).toBe(otherAgency);
     expect(currentAccess(agencies, agency.id)?.agency_id).toBe(agency.id);

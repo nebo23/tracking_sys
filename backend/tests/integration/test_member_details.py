@@ -47,6 +47,15 @@ def test_managers_see_each_member_by_name_with_their_client_grants(authenticated
         assert members[str(w.viewer)]["role"] == "client_viewer"
 
 
+def test_the_agency_list_names_each_callers_own_membership(authenticated_world):
+    # D-111 (O1 of the 018 merge review): an interface offers Revoke on the exports a person
+    # saved, which needs the person's own membership; every role reads its own and no other.
+    w = authenticated_world
+    for name in ("owner_a", "admin", "analyst", "viewer"):
+        listed = {item["agency_id"]: item for item in w.signed_in(name).get("/agencies").json()}
+        assert listed[str(w.a)]["membership_id"] == str(getattr(w, name)), name
+
+
 def test_a_grant_change_shows_in_the_list_of_members(authenticated_world):
     w = authenticated_world
     owner = w.signed_in("owner_a")

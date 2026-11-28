@@ -432,6 +432,11 @@ export function makeScheduleDue(python: string, backendEnvironment: BackendEnvir
 }
 
 /** Runs one pass of the report worker (016-C): due schedules are built and their recipients told. */
+/** Runs one pass of the offboarding worker, which builds the copies of closing agencies (017-B). */
+export function runOffboardingWorker(python: string, backendEnvironment: BackendEnvironment): string {
+  return run(python, ['-m', 'app.offboarding_worker'], { cwd: backendRoot, env: { ...neutralEnvironment(), ...backendEnvironment } }, 'The offboarding worker');
+}
+
 export function runReportWorker(python: string, backendEnvironment: BackendEnvironment): string {
   return run(python, ['-m', 'app.report_worker'], { cwd: backendRoot, env: { ...neutralEnvironment(), ...backendEnvironment } }, 'The report worker');
 }

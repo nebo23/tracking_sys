@@ -88,9 +88,10 @@ def test_registration_verification_and_authenticated_agency_flow(api, db):
     agency = api.client.post("/agencies", json={"name": "Synthetic Agency"})
     assert agency.status_code == 201
     aid = agency.json()["id"]
-    # 017-A (D8) adds the agency's status to the list.
+    # 017-A (D8) adds the agency's status to the list, and D-111 the caller's own membership.
+    mine = api.client.get(f"/agencies/{aid}/members").json()[0]["id"]
     assert api.client.get("/agencies").json() == [
-        {"agency_id": aid, "role": "owner", "status": "active"}
+        {"agency_id": aid, "role": "owner", "status": "active", "membership_id": mine}
     ]
     client = api.client.post(f"/agencies/{aid}/clients", json={"name": "Synthetic Client"})
     assert client.status_code == 201

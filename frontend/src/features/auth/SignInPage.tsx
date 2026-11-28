@@ -3,7 +3,7 @@ import { getRouteApi, Link, useRouter } from '@tanstack/react-router';
 import { useRef, useState, type FormEvent } from 'react';
 import { FormattedMessage } from 'react-intl';
 
-import { currentAgreements, forgetAgreements, googleStartAddress, isAgreementRequired } from '@/api/agreements';
+import { googleStartAddress, isAgreementRequired, useOpenedAgreements } from '@/api/agreements';
 import { describeError, isApiError, type ErrorMessage } from '@/api/errors';
 import { signIn } from '@/api/session';
 import { apiOrigin, googleSignInEnabled, supportEmail } from '@/app/config';
@@ -36,6 +36,7 @@ const goodNews = new Set(['passwordChanged', 'reset', 'verified']);
 export function SignInPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const agreements = useOpenedAgreements();
   const { next, notice } = route.useSearch();
   usePageTitle('signIn.title');
 
@@ -55,14 +56,14 @@ export function SignInPage() {
   // The versions changed while the page was open (A03): forget them so that the next attempt
   // reads the new ones, untick the box and keep what was typed.
   const refuseOutdatedTerms = () => {
-    forgetAgreements(queryClient);
+    agreements.forget();
     setAgreed(false);
     setTermsChanged(true);
     agreementRef.current?.focus();
   };
 
   const request = useMutation({
-    mutationFn: async () => signIn(email.trim(), password, await currentAgreements(queryClient)),
+    mutationFn: async () => signIn(email.trim(), password, await agreements.read()),
     onSuccess(session) {
       pendingEmail.set(null);
       beginSession(queryClient, session);
@@ -113,7 +114,7 @@ export function SignInPage() {
     setProblem(null);
     try {
       // Google sign-in is a visit to the API, which sends the browser on to Google.
-      goTo(googleStartAddress(apiOrigin, await currentAgreements(queryClient)));
+      goTo(googleStartAddress(apiOrigin, await agreements.read()));
     } catch (error) {
       setProblem(describeError(error));
     }

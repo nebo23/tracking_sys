@@ -15,15 +15,18 @@ export interface AgencyScope {
   role: Role;
   /** True for an owner or admin. The API decides in any case; this only hides what it would refuse. */
   manager: boolean;
+  /** The person's own membership in the agency (D-111), which tells the records they made themselves. */
+  membershipId: string | null;
 }
 
 /** The agency of a page under /agencies/{agency}, with the person's role in it. */
 export function useAgency(): AgencyScope {
   const { agencyId } = agencyRoute.useParams();
   const { data: agencies } = useSuspenseQuery(agenciesQuery);
+  const access = agencies.find((agency) => agency.agency_id === agencyId);
   // The route does not open for an agency the person does not belong to; the least role is a safe default.
-  const role = agencies.find((agency) => agency.agency_id === agencyId)?.role ?? 'client_viewer';
-  return { agencyId, role, manager: isManager(role) };
+  const role = access?.role ?? 'client_viewer';
+  return { agencyId, role, manager: isManager(role), membershipId: access?.membership_id ?? null };
 }
 
 export interface ClientScope extends AgencyScope {

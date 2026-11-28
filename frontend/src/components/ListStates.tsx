@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { FormattedMessage } from 'react-intl';
 
-import { describeError } from '@/api/errors';
+import { canRetry, describeError } from '@/api/errors';
 
 import { ErrorNotice } from './Notice';
 import { Skeleton } from './Skeleton';
@@ -16,16 +16,18 @@ export function ListLoading({ lines = 3 }: { lines?: number }) {
   );
 }
 
-/** A list that could not be read, with the sentence of its error and a way to ask again. */
+/** A list that could not be read, with the sentence of its error and, when it can help, a way to ask again. */
 export function ListFailed({ error, retry }: { error: unknown; retry: () => void }) {
   return (
     <div className="a-pad">
       <ErrorNotice
         message={describeError(error)}
         action={
-          <button type="button" className="c-btn c-btn--secondary c-btn--sm" onClick={retry}>
-            <FormattedMessage id="common.retry" />
-          </button>
+          canRetry(error) ? (
+            <button type="button" className="c-btn c-btn--secondary c-btn--sm" onClick={retry}>
+              <FormattedMessage id="common.retry" />
+            </button>
+          ) : undefined
         }
       />
     </div>

@@ -4,8 +4,16 @@ import { expect, test } from '@playwright/test';
 
 import { linkIn } from './support/mail.ts';
 import { newPerson, recordRequests, registered, send, signedIn, signedInBrowser, withAgency } from './support/people.ts';
-import { stack } from './support/stack.ts';
+import { runOffboardingWorker, stack, type BackendEnvironment } from './support/stack.ts';
 import { acceptInvitation, inviteAs, withClient } from './support/tenants.ts';
+
+/** The interpreter and the settings of the disposable stack that the global setup started. */
+function runningStack(): { python: string; backend: BackendEnvironment } {
+  const python = process.env.CONNECT_E2E_PYTHON;
+  const backend = process.env.CONNECT_E2E_BACKEND;
+  if (!python || !backend) throw new Error('The disposable stack is not running.');
+  return { python, backend: JSON.parse(backend) as BackendEnvironment };
+}
 
 // Agency settings (018-F; D7 and D8 of the completion entry review) on the real API: the plan and
 // its use, the branding profile with a PNG logo, and closing the agency, then keeping it.
@@ -127,6 +135,25 @@ test('an owner reads the plan, brands the agency, and closes it, then keeps it',
     await expect(page).toHaveURL(new RegExp(`/agencies/${agencyId}/closing$`));
     await expect(page.getByRole('heading', { name: 'Lumen Studio is closing', level: 1 })).toBeVisible();
     await expect(page.getByText(/The agency closes for good on/)).toBeVisible();
+  });
+
+  await test.step('the owner prepares a copy of the agency\'s data and downloads it (017-B)', async () => {
+    await expect(page.getByText(/every connection is then disconnected and its data deleted/)).toBeVisible();
+    await page.getByRole('button', { name: 'Prepare a copy' }).click();
+    const dialog = page.getByRole('dialog', { name: "Prepare a copy of the agency's data?" });
+    await dialog.getByLabel('Your password', { exact: true }).fill(owner.password);
+    await dialog.getByRole('button', { name: 'Prepare the copy' }).click();
+    await expect(page.getByText('The copy is being prepared. It appears here when it is ready.')).toBeVisible();
+
+    const { python, backend } = runningStack();
+    runOffboardingWorker(python, backend);
+    // The page asks again every five seconds while the copy is being made.
+    await expect(page.getByText(/^Ready: .+ rows\. You can download it until/)).toBeVisible({ timeout: 15_000 });
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download the copy' }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toBe('connect-agency-data.zip');
+    await expect(page.getByRole('button', { name: 'Prepare a new copy' })).toBeVisible();
   });
 
   await test.step('while it closes, only its owner sees the agency, and its pages lead to the closing page', async () => {

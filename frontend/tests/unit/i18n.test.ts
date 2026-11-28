@@ -68,6 +68,7 @@ const sample = {
   month: 'November',
   allowance: 100000,
   kib: 256,
+  size: '1.2',
   pixels: 1024,
   width: 512,
   height: 512,

@@ -3,7 +3,7 @@ import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { ApiError, describeError } from '@/api/errors';
+import { ApiError, canRetry, describeError } from '@/api/errors';
 import { messages } from '@/i18n';
 
 import { inRepository } from '../support/files';
@@ -106,5 +106,23 @@ describe('the error table', () => {
   it('falls back to a general sentence for an unknown code or a failure that is not from the API', () => {
     expect(describeError(new ApiError(418, 'something_new')).id).toBe('error.unknown');
     expect(describeError(new TypeError('boom')).id).toBe('error.unknown');
+  });
+});
+
+describe('a refusal that another try cannot change (O3)', () => {
+  it('has its own sentence and offers no retry, unlike a passing failure', () => {
+    for (const [status, code] of [
+      [422, 'export_too_large'],
+      [409, 'source_unavailable'],
+      [409, 'unsupported_currency'],
+      [409, 'unsupported_declaration'],
+    ] as const) {
+      const error = new ApiError(status, code);
+      expect(describeError(error).id).toBe(`analyze.error.${code}`);
+      expect(canRetry(error), code).toBe(false);
+    }
+    expect(canRetry(new ApiError(409, 'report_too_large'))).toBe(false);
+    expect(canRetry(new ApiError(503, 'temporarily_unavailable'))).toBe(true);
+    expect(canRetry(new TypeError('offline'))).toBe(true);
   });
 });

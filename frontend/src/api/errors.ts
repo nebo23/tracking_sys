@@ -78,6 +78,10 @@ const byCode: Record<string, MessageId> = {
   // Bounds of a report that no retry changes (the bounds table of docs/engineering/reporting.md).
   report_requires_ledger_upgrade: 'analyze.error.report_requires_ledger_upgrade',
   report_too_large: 'analyze.error.report_too_large',
+  export_too_large: 'analyze.error.export_too_large',
+  source_unavailable: 'analyze.error.source_unavailable',
+  unsupported_currency: 'analyze.error.unsupported_currency',
+  unsupported_declaration: 'analyze.error.unsupported_declaration',
   // 017-A: a sign-in or registration without the current agreement versions.
   agreement_required: 'agreement.changed.title',
   // Google sign-in. The same codes arrive in the address of the completion page.
@@ -90,6 +94,24 @@ const byCode: Record<string, MessageId> = {
   google_sign_in_conflict: 'google.error.other',
   google_unavailable: 'google.error.other',
 };
+
+// Refusals that another try cannot change: a bound of a report or of its file, a currency or an
+// entry the report cannot read, or a source that is no longer connected (O3 of the 018 merge
+// review). Their notices offer no retry.
+const lasting = new Set([
+  'currency_exponent_conflict',
+  'report_requires_ledger_upgrade',
+  'report_too_large',
+  'export_too_large',
+  'source_unavailable',
+  'unsupported_currency',
+  'unsupported_declaration',
+]);
+
+/** Whether asking again can succeed, which it cannot after a refusal that lasts. */
+export function canRetry(error: unknown): boolean {
+  return !(isApiError(error) && lasting.has(error.code));
+}
 
 export function describeError(error: unknown, overrides: Partial<Record<string, MessageId>> = {}): ErrorMessage {
   if (!isApiError(error)) return { id: 'error.unknown' };
