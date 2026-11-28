@@ -29,6 +29,17 @@ Mail is captured, never sent: every few seconds the terminal prints new messages
 
 The stack looks for the Python interpreter of the project's virtual environment in `.venv` at the repository root, and for a git worktree at the root of the main checkout. Set `TRACKING_E2E_PYTHON` to its path when it is somewhere else.
 
+### Google sign-in in the sandbox
+```powershell
+npm run sandbox:google
+```
+
+For the owner's own smoke test of Google sign-in (D-022), this runs the same sandbox with Google sign-in switched on: the sign-in page offers Google, and the account page can link it. Before the first run:
+- The Web application client whose ID and secret are TRACKING_GOOGLE_CLIENT_ID and TRACKING_GOOGLE_CLIENT_SECRET in the ignored `.env` at the repository root lists `http://127.0.0.1:8010/auth/google/callback` among its authorized redirect URIs, beside the `8000` callback of the [authentication guide](../docs/engineering/authentication.md#google-sign-in).
+- The Google account used is a test user of the consent screen while the app is in testing.
+
+The stack sets the callback and the completion page itself, whatever the `.env` says, and the API reads the client from the `.env`; the stack never reads or copies it. Only choosing Google contacts Google, and the account it creates lives in the disposable database and is removed with it. Without the client in the `.env`, the sandbox stops before it starts anything and says so.
+
 ## Develop against a local API
 ```powershell
 npm run dev

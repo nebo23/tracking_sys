@@ -34,6 +34,16 @@ export const stack = {
 
 export type BackendEnvironment = Record<string, string>;
 
+/** What a run of the stack switches on beyond its defaults. */
+export interface StackOptions {
+  /**
+   * Google sign-in, for the owner's own smoke test (D-022); off unless asked for. The API reads the
+   * Web client's ID and secret from the ignored .env at the repository root: this file never reads
+   * or copies them. Only choosing Google in the browser contacts Google.
+   */
+  google?: boolean;
+}
+
 const hex = (bytes: number) => randomBytes(bytes).toString('hex');
 
 /** The interpreter of the project's virtual environment (D-011), or the one named by the caller. */
@@ -60,7 +70,7 @@ function neutralEnvironment(): Record<string, string> {
   return kept;
 }
 
-function newBackendEnvironment(): BackendEnvironment {
+function newBackendEnvironment(options: StackOptions): BackendEnvironment {
   return {
     TRACKING_ENVIRONMENT: 'development',
     TRACKING_DATABASE_HOST: '127.0.0.1',
@@ -82,7 +92,15 @@ function newBackendEnvironment(): BackendEnvironment {
     // Mail is captured as files. Nothing is sent to a real mailbox and no provider is contacted.
     TRACKING_MAIL_MODE: 'local',
     TRACKING_MAIL_DIRECTORY: mailDirectory,
-    TRACKING_GOOGLE_SIGN_IN_ENABLED: 'false',
+    TRACKING_GOOGLE_SIGN_IN_ENABLED: options.google ? 'true' : 'false',
+    // With Google on, Google returns the browser to this API, which then opens the application's
+    // completion page. Both addresses are set here, whatever the .env says.
+    ...(options.google
+      ? {
+          TRACKING_GOOGLE_REDIRECT_URI: `${stack.apiOrigin}/auth/google/callback`,
+          TRACKING_GOOGLE_COMPLETE_URL: `${stack.webOrigin}/auth/google/complete`,
+        }
+      : {}),
     // Both browsers run from one address, so the per-address limit is raised. The limits per
     // account stay at their defaults; one journey shows the message a person sees at that limit.
     TRACKING_AUTH_REQUESTS_PER_MINUTE: '1000',
@@ -187,15 +205,25 @@ function compose(env: Record<string, string>, args: string[], what: string): voi
   );
 }
 
-// Asks the backend itself which settings it will use, before anything connects to a database.
-const settingsCheck = `
+// Asks the backend itself which settings it will use, before anything connects to a database. A
+// refusal prints only its reasons, never the values the settings were read from.
+const settingsCheck = (options: StackOptions) => `
+import sys
+from pydantic import ValidationError
 from app.config import MigrationSettings, Settings
-s, m = Settings(), MigrationSettings()
+try:
+    s, m = Settings(), MigrationSettings()
+except ValidationError as error:
+    print("settings-refused: " + "; ".join(item["msg"] for item in error.errors()))
+    sys.exit(1)
 expected = ("127.0.0.1", ${stack.databasePort}, "${stack.databaseName}")
 assert (s.database_host, s.database_port, s.database_name) == expected, "runtime database"
 assert (m.database_host, m.database_port, m.database_name) == expected, "migration database"
 assert s.environment == "development" and s.mail_mode == "local", "mail"
-assert not s.google_sign_in_enabled, "google"
+assert s.google_sign_in_enabled == ${options.google ? 'True' : 'False'}, "google"
+if s.google_sign_in_enabled:
+    assert s.google_redirect_uri == "${stack.apiOrigin}/auth/google/callback", "google callback"
+    assert s.google_completion_url == "${stack.webOrigin}/auth/google/complete", "google return"
 assert s.allowed_origins == ["${stack.webOrigin}"] and s.frontend_origin == "${stack.webOrigin}", "origins"
 live = (s.connector_instagram_enabled, s.connector_youtube_enabled, s.connector_meta_ads_enabled)
 assert s.connector_synthetic_state is not None and not any(live), "providers"
@@ -212,9 +240,9 @@ export interface RunningStack {
   stop: () => void;
 }
 
-export async function startStack(announce: (line: string) => void = () => {}): Promise<RunningStack> {
+export async function startStack(announce: (line: string) => void = () => {}, options: StackOptions = {}): Promise<RunningStack> {
   const python = findPython();
-  const backendEnvironment = newBackendEnvironment();
+  const backendEnvironment = newBackendEnvironment(options);
   const env = { ...neutralEnvironment(), ...backendEnvironment };
   const backend = { cwd: backendRoot, env };
 
@@ -227,9 +255,19 @@ export async function startStack(announce: (line: string) => void = () => {}): P
   mkdirSync(providerDirectory, { recursive: true });
 
   announce('Checking the settings the API will use');
-  if (!run(python, ['-c', settingsCheck], backend, 'The settings check').includes('settings-ok')) {
+  let checked: string;
+  try {
+    checked = run(python, ['-c', settingsCheck(options)], backend, 'The settings check');
+  } catch (error) {
+    if (options.google && error instanceof Error && error.message.includes('Google sign-in requires its client ID and secret')) {
+      throw new Error('Google sign-in needs TRACKING_GOOGLE_CLIENT_ID and TRACKING_GOOGLE_CLIENT_SECRET in the ignored .env at the repository root.');
+    }
+    throw error;
+  }
+  if (!checked.includes('settings-ok')) {
     throw new Error('The settings check did not confirm the disposable database.');
   }
+  if (options.google) announce(`Google sign-in is on: Google returns the browser to ${stack.apiOrigin}/auth/google/callback`);
 
   announce(`Starting a disposable PostgreSQL on 127.0.0.1:${stack.databasePort}`);
   compose(env, ['down', '--volumes', '--remove-orphans'], 'Removing an earlier disposable database');
@@ -264,7 +302,12 @@ export async function startStack(announce: (line: string) => void = () => {}): P
     const build = path.join(workDirectory, 'app');
     const web = {
       cwd: frontendRoot,
-      env: { ...neutralEnvironment(), VITE_API_ORIGIN: stack.apiOrigin, VITE_GOOGLE_SIGN_IN: 'false', VITE_SYNTHETIC_PROVIDERS: 'true' },
+      env: {
+        ...neutralEnvironment(),
+        VITE_API_ORIGIN: stack.apiOrigin,
+        VITE_GOOGLE_SIGN_IN: options.google ? 'true' : 'false',
+        VITE_SYNTHETIC_PROVIDERS: 'true',
+      },
     };
     run(process.execPath, [vite, 'build', '--outDir', build, '--emptyOutDir'], web, 'The build');
 
