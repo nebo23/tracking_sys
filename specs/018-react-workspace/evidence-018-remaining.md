@@ -111,4 +111,6 @@ Every check ran at `d46244c`, the head of P5, with the round's documents changed
 - B16 (Billing), C12 (a person's journey) and G07 (a client viewer with the agency's brand, under a made-up logo) are new.
 - The boards link newly uploaded copies of `connect-ui.css` (changed by D-109) and `app.css`. Made-up passwords are left out of the boards, and the list in [screens-a-to-z.md](screens-a-to-z.md) follows.
 
+**The pull request.** [PR 24](https://github.com/nebo23/tracking_sys/pull/24) against `main` carries D-109 and this round; the merge is the owner's decision.
+
 **Decision numbers.** `codex/local-live-accounts` also records a D-110 (2026-11-29, the owner's own accounts). Neither branch is on `main`. The decision register and `AGENTS.md` say that the branch that merges second renumbers its decisions.
