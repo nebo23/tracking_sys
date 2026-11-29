@@ -4,6 +4,8 @@ Use this document as the master prompt. It is an execution workflow with explici
 
 Current progress: A1 was approved under D-115 and implemented on `codex/spec-021a1-connection-recovery`. Read [its independent review](review-021-a1-2026-11-29.md) and the tracker first. The original A1 phases below remain a record of its contract, not an instruction to rebuild completed work. Resolve its remaining publication/merge workflow under actual authority, then use the later-slice workflow for A2. Do not ask for GP-01 again.
 
+Update (D-117, 2026-11-29): A1's pull request is open for review (PR 25) and is not merged. The owner ordered Wave B next, one tracker unit per run starting with B1.1 Shopify, while A2 to A7 stay pending; see the delivery order in the [tracker](execution-tracker.md). The B1.1 preparation is the [fact sheet](fact-sheet-021-b1-1-shopify.md) and the [entry review](entry-review-021-b1-1-shopify.md), whose GP-04 and SH-1 to SH-9 await the owner's answer.
+
 ## Mission
 
 Continue Connect as one multi-agency product combining social content analytics, revenue attribution and paid advertising measurement. Implement the selected G01-G22 capabilities in small reviewed slices, beginning with reliable connections, then source continuity/forms/bookings/payments, commerce/ads, audience intelligence and later automation/replay. Do not reduce the product to attribution alone or one agency. LinkedIn and X remain deferred under D-063.

@@ -45,7 +45,7 @@ Each specification contains spec.md, plan.md, and tasks.md. The foundation and a
 | [018-react-workspace](018-react-workspace/spec.md) | L6 | React workspace and user experience; initial workspace merged in PR 23 at `b368874`, remaining approved screens and corrections merged in [PR 24](https://github.com/nebo23/tracking_sys/pull/24) at `59b338c` under D-113. See the [merge review](018-react-workspace/merge-review-remaining.md). Separate search/PDF/legal/live/production follow-ups remain. |
 | [019-quality-security](019-quality-security/spec.md) | L7 | System quality, security, and release readiness |
 | [020-production](020-production/spec.md) | L8 | Deployment, operations, and recovery |
-| [021-growth-backlog](021-growth-backlog/spec.md) | After completed 018 | D-112 selected content, advertising, commerce and audience program; D-114 [implementation packet and agent prompt](021-growth-backlog/entry-review.md) prepared for review. Concrete slice decisions remain; 019/020 gate release. |
+| [021-growth-backlog](021-growth-backlog/spec.md) | After completed 018 | D-112 selected content, advertising, commerce and audience program; D-114 [implementation packet and agent prompt](021-growth-backlog/entry-review.md) prepared for review. A1 implemented under D-115 and in review as PR 25; Wave B started under D-117 with the [B1.1 Shopify entry review](021-growth-backlog/entry-review-021-b1-1-shopify.md), awaiting the owner. Concrete slice decisions remain; 019/020 gate release. |
 
 Numbering gives the proposed review order; dependencies within each specification govern implementation. Privacy and isolation are addressed early. Testing begins with each implemented slice; specification 019 assembles release evidence across the system.
 
