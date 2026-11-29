@@ -1,11 +1,11 @@
 # Delivery roadmap
 Updated: 2026-11-29. No delivery dates or cost estimates have been approved.
 
-## Current owner direction: frontend, then content and advertising expansion
+## Current owner direction: expansion after completed frontend
 
-D-112 selects the [post-frontend program](../../specs/021-growth-backlog/post-frontend-program.md): complete the active Spec 018 remaining-screen round first, then develop the selected content, advertising, commerce and audience capabilities as independently reviewed slices. The product remains one multi-agency Connect platform with both social analytics and attribution. The detailed waves after the frontend are a proposed delivery plan, not a promise to support every provider immediately. Specs 019/020 remain release and operational gates; the selected expansion no longer has a blanket requirement to wait until after production before development can begin. LinkedIn and X remain deferred.
+D-112 selects the [post-frontend program](../../specs/021-growth-backlog/post-frontend-program.md), and D-114 prepares its [implementation packet and agent handoff](../../specs/021-growth-backlog/entry-review.md). PR 24/D-113 satisfies the frontend-first dependency. Develop the selected content, advertising, commerce and audience capabilities as independently reviewed slices, starting with the bounded 021-A1 proposal. The product remains one multi-agency Connect platform with both social analytics and attribution. Specs 019/020 remain release and operational gates; LinkedIn and X remain deferred.
 
-Observed on 2026-11-29: merged main is b368874 (PR 23); Billing P2 is committed at 150e243 and People P3 at eebc1ad on codex/spec-018-remaining-screens. Privacy work is in progress in that worktree. This is a snapshot, not a new verification of those commits. Complete Privacy, viewer branding, the design records and whole-round verification under the existing frontend plan. Do not merge that active work into a planning branch or modify it concurrently.
+Observed on 2026-11-29: PR 24 merged at `59b338c`; the remaining-screen review closed R024-01 through R024-06 at `5ded4d0`. The planning branch incorporates merged main at `1b5297f` without application changes. See the [frontend merge review](../../specs/018-react-workspace/merge-review-remaining.md). These are recorded predecessor results, not new tests. Support-address configuration, search/PDF/legal texts, live billing/provider access, native rollout and deployment retain their applicable gates.
 
 ## Historical milestones
 
@@ -30,7 +30,7 @@ Current progress: 001/002 are merged in PR 1 (`98747a2`), 003 in PR 2 (`bab3a33`
 | L6: React | 018 | Agency and client workflows and missing-data states. | Integrated interface using approved backend contracts. |
 | L7: Quality and security | 019 | End-to-end, load, recovery, and user acceptance evidence. | Release blockers resolved and acceptance documented. |
 | L8: Production | 020 | Staging, deployment, monitoring, restore, and rollback. | Provider approvals, recovery drills, and owner acceptance. |
-| After the active L6 round: selected expansion | 021 / D-112 | Content, advertising, commerce and audience capabilities in reviewed slices. | Frontend completion, slice design and remaining decisions; L7/L8 still gate release. |
+| After completed L6: selected expansion | 021 / D-112, D-114 | Content, advertising, commerce and audience capabilities in reviewed slices. | Frontend prerequisite satisfied; approve the concrete next slice; L7/L8 still gate release. |
 
 ## External dependencies
 Platform review, business verification, access tiers, developer accounts, payment/CRM/scheduler selection, permitted test data, jurisdiction and retention, expected load, and budget may constrain delivery. Access investigations may begin early once authorized; writing a connector does not guarantee provider approval.

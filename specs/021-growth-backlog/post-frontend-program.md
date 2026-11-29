@@ -1,6 +1,6 @@
 # Connect content, advertising and audience program
 
-Date: 2026-11-29, Africa/Cairo. Authority: D-112. Status: capabilities selected; implementation follows completion of the current frontend. Proposed waves below are delivery recommendations, not approved schemas, dependencies, scoring weights, retention periods, commercial limits or live provider access.
+Date: 2026-11-29, Africa/Cairo. Authority: D-112; detailed preparation under D-114. Status: capabilities selected; the frontend prerequisite is satisfied by PR 24 under D-113. The [implementation packet](entry-review.md) contains the functional specifications, decisions and agent handoff. Proposed waves below are delivery recommendations, not approved schemas, dependencies, scoring weights, retention periods, commercial limits or live provider access.
 
 ## 1. Owner decision and outcome
 
@@ -10,19 +10,13 @@ The product outcome is a continuous, inspectable path from content or advertisin
 
 This document records the complete selected feature program. It changes no application code, live provider, native database or existing frontend work. The combined social analytics and attribution launch scope is preserved. LinkedIn and X remain deferred under D-063. Final commercial prices remain open; the owner's prior sub-USD100 target is a design constraint to cost, not a published unlimited plan.
 
-## 2. Finish the active frontend first
+## 2. Frontend-first prerequisite: satisfied
 
-Observed snapshot, not a new test run: main at b368874 includes PR 23. The active codex/spec-018-remaining-screens branch contains P1 at 3c73ba8, Billing P2 at 150e243 and People P3 at eebc1ad. Privacy changes are in progress. Its [entry review](https://github.com/nebo23/tracking_sys/blob/eebc1ad/specs/018-react-workspace/entry-review-remaining.md) and [phase evidence](https://github.com/nebo23/tracking_sys/blob/eebc1ad/specs/018-react-workspace/evidence-018-remaining.md) govern that work.
+Updated snapshot, not a new test run: [PR 24](https://github.com/nebo23/tracking_sys/pull/24) merged at `59b338c24744d343fc67a5557f98c2fb126d739a` under D-113. P4 Privacy, P5 client-viewer branding and P6 verification are complete in the approved frontend round. Its [merge review](../018-react-workspace/merge-review-remaining.md) records closure of R024-01 through R024-06 at `5ded4d0` and the passing verification. It supersedes this program's earlier in-progress snapshot at `992e12c`; do not wait for already completed frontend tasks or reopen historical failures without current evidence.
 
-Before the new feature implementation begins:
+The planning branch incorporates that merged main at `1b5297f`, preserving its application tree unchanged. The separate local-account branch retains the recorded D-110 numbering collision until that branch is integrated; this preparation does not modify it. Support-address configuration, search, PDF, legal texts, live billing, native rollout, provider access and production retain their applicable gates.
 
-1. Finish P4 Privacy and data, P5 agency branding for client viewers, and P6 design records and whole-round verification, preserving the approved scope.
-2. Verify English/Arabic, light/dark, responsive layouts, authorization and accessibility on the integrated frontend.
-3. Resolve or disposition the documented browser failures with evidence. A rerun at a favorable time is not proof that the time-dependent journey 21 behavior is correct; distinguish product behavior from fixture/time assumptions. Record the intermittent journey 19 investigation as well.
-4. Present the completed frontend for the existing review/PR workflow. Merge retains its separate owner decision; do not merge merely to unblock this program.
-5. Reconcile the frontend and local-account decision-number collision when their records are integrated. D-112 does not silently rename their D-110 entries.
-
-Do not take over, reformat or merge the actively edited frontend worktree from the planning branch. This program's preparatory documents can be maintained now; new application features wait for that frontend completion record.
+The [D-114 packet](entry-review.md) now prepares the selected features for incremental review and implementation. Start with [021-A1](first-slice-021-a1.md) after its concrete GP-01 implementation scope is approved; do not ask for the high-level capability selection again.
 
 ## 3. Selected capability inventory
 
@@ -49,7 +43,7 @@ All rows below belong to the selected product program. A provider name is a targ
 | G17 | AI assistant and MCP | Role-aware API, audit and evidence | Source-cited answers; tenant-scoped read tools first; bounded reversible actions with preview, confirmation and audit; provider-specific data permissions | D |
 | G18 | Business automation and notifications | Jobs and scheduled-report contracts | Lead/booking/payment alerts, approved triggers/actions, Zapier/n8n integrations and signed outbound webhooks with retry, deduplication and delivery history | D |
 | G19 | Lifecycle email integration | Source and identity contracts | Kit, Klaviyo and Mailchimp as reviewed sources where useful; preserve provider event semantics and do not treat an email open as proof of intent or revenue | D |
-| G20 | Agency reporting and sharing | 016-C exports/schedules/branding; active viewer-branding UI | Agency-wide rollups, safe external report sharing, templates, printable/PDF delivery and useful digests; do not duplicate the branding work already in 018 | D |
+| G20 | Agency reporting and sharing | 016-C exports/schedules/branding; completed 018 viewer-branding UI | Agency-wide rollups, safe external report sharing, templates, printable/PDF delivery and useful digests; do not duplicate the branding work already in 018 | D |
 | G21 | Session replay | Historical 021 backlog only | Optional consented website replay attached to the eligible known journey; mask before transmission, bound storage, enforce deletion and access; design before recorder selection | E |
 | G22 | Tracking quality and trustworthy comparisons | Explicit missing/stale states, diagnostics and ledger reconciliation | Installation checks, evidence-loss diagnostics, attributable/unattributed revenue, duplicate/refund reconciliation, synchronization alerts and meaningful performance budgets | A through E |
 
@@ -96,7 +90,7 @@ These waves organize the selected scope. They are not delivery dates or a requir
 | D: Operational automation and agencies | G16-G20 plus demand-led source extensions | Reversible writes previewed and audited; AI answers cite permitted evidence; signed workflow deliveries reconcile; shared reports respect permissions, expiry and revocation |
 | E: Behavioral replay | G21 | Masking verified before transmission, consent and lifecycle tests pass, and storage/support costs fit reviewed limits |
 
-Independent design work can proceed within the selected program, but no new feature implementation starts before the frontend exit above. At that point, publish one entry packet at a time: exact behavior, provider facts, contracts, new data classes, proposed schema/dependencies, acceptance tests, failure states, costs and remaining owner decisions. Do not ask the owner to reapprove the already selected high-level feature list.
+The frontend exit above is satisfied. The [entry packet](entry-review.md) supplies functional requirements for every selected capability and a detailed first slice. Resolve only each next slice's remaining decisions: exact behavior, provider facts, contracts, new data classes, schema/dependencies, acceptance tests, failure states and costs. Do not ask the owner to reapprove the already selected high-level feature list.
 
 Specs 019 and 020 continue to gate production release. Existing D-110 authority for the owner's own social accounts is not authority for new providers, public customers, live payments, advertising writes or customer-data upload. Synthetic fixtures and disposable databases remain the default for newly specified work.
 

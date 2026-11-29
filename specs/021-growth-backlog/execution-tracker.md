@@ -1,0 +1,65 @@
+# Spec 021: execution tracker
+
+Updated: 2026-11-29. This is the delivery map for the selected G01-G22 program. All new application implementation below is **not started**. The documentation packet is prepared; frontend PR 24 is merged. No checkmark here is an implementation result unless accompanied by exact-head evidence.
+
+## Preparation evidence
+
+| Item | Status | Evidence |
+|---|---|---|
+| Selected capability inventory and audience boundaries | Recorded | D-112, preparation `992e12c` |
+| Frontend-first prerequisite | Satisfied | D-113, PR 24 merge `59b338c`, [review](../018-react-workspace/merge-review-remaining.md) |
+| Planning branch reconciled with completed frontend | Complete | Merge `1b5297f`; application tree equals merged main at `59b338c` |
+| Functional specs, decisions, test matrix and agent prompt | Prepared for owner review | D-114; this packet's publication commit supplies the document revision |
+| Provider live/access checks for new integrations | Not performed | [Provider register](provider-readiness.md) |
+| New application tests | Not run for documentation-only preparation | Run relevant cases when an approved implementation begins |
+
+## Slice order and gates
+
+| Slice | Deliverable / G IDs | Dependencies | Required decisions before application changes | Completion evidence |
+|---|---|---|---|---|
+| A1 | Connection recovery / G01,G22 | Completed 018; existing 009 API | GP-01 | Pending A1-01..12 |
+| A2 | Installation and continuity / G06,G22 | 003-006; approved destination contract | GP-03 and API/schema if needed | Pending T04/T06/T11 |
+| A3.1 | Tally / G02 | A2 or reviewed existing source-reference contract | GP-02 + Tally fact/field/schema packet | Pending provider and form cases |
+| A3.2 | Typeform / G02 | A3 shared boundary | GP-02 + Typeform-specific packet | Pending provider and form cases |
+| A3.3 | ClickFunnels / G02 | Verified access/version and A2 | GP-02 + provider packet | Pending feasibility and adapter cases |
+| A4.1 | Cal.com reconciliation, Calendly / G03 | Existing booking contract | GP-02 + Calendly mapping/access packet | Pending reschedule/cancel cases |
+| A4.2 | GoHighLevel / G03 | Existing CRM contract and reviewed ownership | GP-02 + location/signature/stage packet | Pending CRM/tenant cases |
+| A5 | ManyChat/referral continuity / G05 | A2 and authenticated workflow | GP-02 + sender/data purpose | Pending known/unknown origin cases |
+| A6.1 | Stripe / G04 | Existing evidence/ledger | GP-04 + Stripe event/schema packet | Pending payment/replay cases |
+| A6.2 | Whop / G04 | Shared payment boundary | GP-04 + Whop packet | Pending provider-specific cases |
+| A6.3 | Kashier / G04 | Shared payment boundary | GP-04 + Kashier packet | Pending provider-specific cases |
+| A6.4 | Paymob read/reconciliation / G04 | Existing approved callback trust | Read access/cost/backfill packet | Pending overlap/refund cases |
+| A7 | Content funnel/health / G07,G22 | Existing reports plus available A evidence | GP-05 + precise read contract | Pending coherent report cases |
+| B1.1 | Shopify / G08 | Ledger and reviewed cross-source correlation | GP-04 + Shopify/API/schema packet | Pending store/processor overlap |
+| B1.2 | WooCommerce / G08 | B1 commerce boundary | GP-04 + WooCommerce/SSRF packet | Pending store and network cases |
+| B2.1 | Salla / G08 | B1 shared concepts; provider feasibility | GP-04 + Salla packet | Pending |
+| B2.2 | Zid / G08 | B1 shared concepts; provider feasibility | GP-04 + Zid packet | Pending |
+| B2.3 | Custom store contract / G08 | Reviewed trust classification | GP-04 + signed intake/schema | Pending |
+| B3.1 | Existing Meta operational completion / G09 | 014/016 and existing decisions | Live check separately authorized; synthetic improvements bounded | Pending explicit operation evidence |
+| B3.2 | Google Ads read measurement / G09 | 009 runtime | GP-06 + access/report/schema packet | Pending spend reconciliation |
+| B4.1 | Facebook Pages / G10 | 009 runtime | GP-06 + provider metric packet | Pending |
+| B4.2 | TikTok / G10 | 009 runtime; correct API product | GP-06 + provider metric packet | Pending |
+| B5 | Organic/paid outcomes / G11,G22 | Compatible spend, ledger and mappings; C2 for qualification | GP-05 + report contract | Pending deduplicated totals |
+| C1 | Aggregate audience / G12 | Approved 010/011 audience capabilities | GP-07 + dimensions/schema/privacy | Pending aggregate/suppression cases |
+| C2 | Intent and declared fit / G13 | 006, qualified source events, offer config | GP-08 + rules/fields/retention/schema | Pending no-proxy and lifecycle cases |
+| C3 | Observed value/cohorts / G14 | 007/008 and eligible associations | GP-08 + report/cohort definitions | Pending ledger/maturity cases |
+| C4 | Tags/content analysis / G15 | Compatible content/report data | Tag schema and comparison/calibration rules | Pending equal-age cases |
+| D1 | Read assistant/MCP / G17 | Stable permitted report APIs | GP-09/12 + provider/dependency/data contract | Pending tool/adversarial cases |
+| D2 | Bulk link/content maintenance / G16 | Managed links and provider write feasibility | GP-10 + write scopes/job/undo design | Pending conditional-undo cases |
+| D3 | Alerts/workflow delivery / G18 | Stable events and existing jobs | GP-10 + destination/signature/retry schema | Pending delivery/revocation cases |
+| D4 | Kit/Klaviyo/Mailchimp / G19 | Existing source/identity boundary | GP-02/10 + separate provider packets | Pending per-provider cases |
+| D5 | Agency rollups/shares/PDF / G20 | 016-C/018 branding | GP-10 + exact sharing/rendering changes | Pending scope/artifact cases |
+| D6 | GA4/Search Console; Snapchat feasibility / G10 | Runtime and verified property/API product | GP-06 + each provider packet | Pending |
+| E1 | Optional replay / G21,G22 | Consent/lifecycle and measured costs | GP-11/12 + recorder/security/data/schema | Pending E1-01..08 |
+
+## Rules for updating the tracker
+
+Use `preparing`, `awaiting named decision`, `approved`, `implementing`, `verified`, `under review`, `merged` and separate live/production status. Record a concrete head and evidence link when moving to verified. A partially delivered multi-provider row stays partial and names the completed providers; a generic adapter is not completion of all names.
+
+One independently reviewable slice at a time. New implementation branches start from current merged main under D-023, for example `codex/spec-021a1-connection-recovery`. Carry the relevant reviewed preparation without overwriting newer decisions or unrelated app work. Keep this planning branch for program documentation and reconcile changes back through the authorized workflow. No PR/merge permission is inferred from D-051 publishing authority.
+
+## Commercial validation before pricing
+
+Prepare a measured worksheet for candidate USD29/59/99 tiers, not a billing migration. For each: agencies/clients/connections, monthly events, sync/backfill calls, history/storage, export jobs, AI tokens, replay bytes, support time, infrastructure and provider/license costs. Distinguish gross subscription revenue, collection/tax/merchant fees, direct service cost and support assumptions. Test both typical and high-usage cases; pricing is not sustainable merely because average API cost is small.
+
+Proposed guardrail under GP-12: direct service costs at or below 25% of net subscription revenue in the measured case, with transparent hard usage limits or opt-in metered extras for AI/replay. The owner decides exact prices, entitlements, overage policy and spend. Existing 017-C Paddle prices remain operator-configured and unchanged by this plan.
