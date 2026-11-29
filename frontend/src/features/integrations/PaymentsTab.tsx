@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { FormattedMessage, useIntl } from 'react-intl';
 
-import { describeError, type ErrorMessage } from '@/api/errors';
+import { describeError, isApiError, type ErrorMessage } from '@/api/errors';
 import {
   createPaymentSource,
   integrationsKey,
@@ -12,10 +12,11 @@ import {
   type PaymentSource,
 } from '@/api/integrations';
 import { useClient } from '@/app/tenant';
+import { Checkbox } from '@/components/Choice';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { CopyField } from '@/components/CopyField';
 import { EmptyState } from '@/components/EmptyState';
-import { Field, PasswordField } from '@/components/Field';
+import { Field, FieldError, PasswordField } from '@/components/Field';
 import { FormDialog } from '@/components/FormDialog';
 import { Icon } from '@/components/Icon';
 import { QueryStates } from '@/components/ListStates';
@@ -40,6 +41,9 @@ export function integrationIds(text: string): { ids: number[]; error: MessageId 
   return { ids, error: null };
 }
 
+/** True for the API's question whether a store of the client records the same payments (D-118 A1). */
+const asksOverlap = (failure: unknown): boolean => isApiError(failure) && failure.code === 'overlap_confirmation_required';
+
 function AddDialog({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
   const { agencyId, clientId } = useClient();
@@ -48,24 +52,50 @@ function AddDialog({ onClose }: { onClose: () => void }) {
   const [ids, setIds] = useState('');
   const [errors, setErrors] = useState<{ name?: MessageId | null; secret?: MessageId | null; ids?: MessageId | null }>({});
   const [problem, setProblem] = useState<ErrorMessage | null>(null);
+  // Asked by the API while a store of the client records payments itself (D-118 A1).
+  const [overlap, setOverlap] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [missing, setMissing] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const secretRef = useRef<HTMLInputElement>(null);
   const idsRef = useRef<HTMLInputElement>(null);
+  const overlapRef = useRef<HTMLInputElement>(null);
   const request = useMutation({
     mutationFn: (live: number[]) =>
-      createPaymentSource(agencyId, clientId, { provider: 'paymob', region: 'egypt', name: name.trim(), hmac_secret: secret, live_integration_ids: live }),
+      createPaymentSource(agencyId, clientId, {
+        provider: 'paymob',
+        region: 'egypt',
+        name: name.trim(),
+        hmac_secret: secret,
+        live_integration_ids: live,
+        confirm_no_overlap: overlap,
+      }),
     async onSuccess() {
       await queryClient.invalidateQueries({ queryKey: integrationsKey(agencyId, clientId, 'payment-sources') });
       onClose();
     },
-    onError: (failure) => setProblem(describeError(failure, { validation_failed: 'integrations.paymob.error.refused' })),
+    onError(failure) {
+      if (asksOverlap(failure)) {
+        setOverlap(true);
+        setMissing(true);
+        requestAnimationFrame(() => overlapRef.current?.focus());
+        return;
+      }
+      setProblem(describeError(failure, { validation_failed: 'integrations.paymob.error.refused' }));
+    },
   });
   const submit = () => {
     const live = integrationIds(ids);
     const found = { name: nameError(name), secret: secretError(secret), ids: live.error };
     setErrors(found);
     setProblem(null);
-    if (!focusFirstInvalid([found.name, nameRef], [found.secret, secretRef], [found.ids, idsRef])) request.mutate(live.ids);
+    if (focusFirstInvalid([found.name, nameRef], [found.secret, secretRef], [found.ids, idsRef])) return;
+    if (overlap && !confirmed) {
+      setMissing(true);
+      overlapRef.current?.focus();
+      return;
+    }
+    request.mutate(live.ids);
   };
   return (
     <FormDialog
@@ -128,6 +158,24 @@ function AddDialog({ onClose }: { onClose: () => void }) {
       <Notice tone="warning" quiet>
         <FormattedMessage id="integrations.paymob.idsWarning" />
       </Notice>
+      {overlap ? (
+        <div className="c-field">
+          <Notice tone="warning" quiet title={<FormattedMessage id="integrations.paymob.overlap.title" />}>
+            <FormattedMessage id="integrations.paymob.overlap.text" />
+          </Notice>
+          <Checkbox
+            id="paymob-overlap"
+            checked={confirmed}
+            onChange={setConfirmed}
+            inputRef={overlapRef}
+            invalid={missing && !confirmed}
+            describedBy={missing && !confirmed ? 'paymob-overlap-error' : undefined}
+          >
+            <FormattedMessage id="integrations.paymob.overlap.confirm" />
+          </Checkbox>
+          <FieldError id="paymob-overlap-error" error={missing && !confirmed ? 'integrations.paymob.overlap.error' : null} />
+        </div>
+      ) : null}
     </FormDialog>
   );
 }
@@ -194,7 +242,7 @@ function SourceCard({ source }: { source: PaymentSource }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const { agencyId, clientId } = useClient();
-  const [open, setOpen] = useState<'secret' | 'ids' | 'rename' | 'off' | null>(null);
+  const [open, setOpen] = useState<'secret' | 'ids' | 'rename' | 'off' | 'overlap' | null>(null);
   const [problem, setProblem] = useState<ErrorMessage | null>(null);
   const refresh = () => queryClient.invalidateQueries({ queryKey: integrationsKey(agencyId, clientId, 'payment-sources') });
   const turnOn = useMutation({
@@ -203,7 +251,15 @@ function SourceCard({ source }: { source: PaymentSource }) {
       setProblem(null);
       return refresh();
     },
-    onError: (failure) => setProblem(describeError(failure)),
+    onError(failure) {
+      // Turning a source on while a store of the client records payments asks first (D-118 A1).
+      if (asksOverlap(failure)) {
+        setProblem(null);
+        setOpen('overlap');
+        return;
+      }
+      setProblem(describeError(failure));
+    },
   });
   const active = source.status === 'active';
   const say = (id: MessageId) => ({ label: <FormattedMessage id={id} />, text: intl.formatMessage({ id }) });
@@ -282,6 +338,21 @@ function SourceCard({ source }: { source: PaymentSource }) {
           danger
           onConfirm={async () => {
             await updatePaymentSource(agencyId, clientId, source.id, { status: 'disabled' });
+            await refresh();
+            setOpen(null);
+          }}
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
+      {open === 'overlap' ? (
+        <ConfirmDialog
+          title="integrations.paymob.on.title"
+          values={{ name: source.name }}
+          text="integrations.paymob.on.text"
+          submit="integrations.paymob.on.confirm"
+          keep="common.cancel"
+          onConfirm={async () => {
+            await updatePaymentSource(agencyId, clientId, source.id, { status: 'active', confirm_no_overlap: true });
             await refresh();
             setOpen(null);
           }}

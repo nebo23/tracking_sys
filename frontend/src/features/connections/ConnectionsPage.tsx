@@ -53,7 +53,7 @@ export function ConnectionsPage() {
   const navigate = route.useNavigate();
   // What the return from a provider reported. It is said once: the address is cleared at once,
   // so a reload or a link to this page does not repeat it.
-  const [{ outcome, failed }] = useState(() => ({ outcome: search.outcome, failed: search.failed }));
+  const [{ outcome, failed, store }] = useState(() => ({ outcome: search.outcome, failed: search.failed, store: search.store }));
   const [connecting, setConnecting] = useState(false);
   const carriesOutcome = Boolean(search.outcome ?? search.failed ?? search.connection);
   useEffect(() => {
@@ -89,7 +89,11 @@ export function ConnectionsPage() {
         {live.length > 0 ? <div className="l-cluster">{connectButton}</div> : null}
       </div>
 
-      {failed ? <ErrorNotice message={{ id: returnErrorMessage[failed] }} /> : null}
+      {failed ? (
+        <ErrorNotice
+          message={{ id: store && failed === 'account_already_connected' ? 'connections.error.store_already_connected' : returnErrorMessage[failed] }}
+        />
+      ) : null}
       {!failed && outcome ? (
         <Notice tone="success" title={<FormattedMessage id={`connections.complete.${outcome}`} />}>
           <FormattedMessage id="connections.complete.next" />

@@ -436,10 +436,11 @@ const exportRoute = createRoute({
 const connectionsRoute = createRoute({
   getParentRoute: () => clientRoute,
   path: 'connections',
-  validateSearch: (search: Search): { outcome?: ReturnOutcome; connection?: string; failed?: ReturnError } => ({
+  validateSearch: (search: Search): { outcome?: ReturnOutcome; connection?: string; failed?: ReturnError; store?: true } => ({
     outcome: returnOutcomes.find((outcome) => outcome === search.outcome),
     connection: isIdentifier(search.connection) ? search.connection : undefined,
     failed: returnErrors.find((code) => code === search.failed),
+    store: search.store === true || search.store === 'true' ? true : undefined,
   }),
   component: ConnectionsPage,
 });

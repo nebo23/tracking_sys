@@ -144,6 +144,7 @@ export const coverage = (given: Record<string, unknown> = {}): Coverage =>
       covered_from: '2026-10-27T00:00:00Z',
       complete_through: '2026-11-25T00:00:00Z',
       history_limit_days: 30,
+      history_limited: false,
       sync: quietRun,
     },
   ],

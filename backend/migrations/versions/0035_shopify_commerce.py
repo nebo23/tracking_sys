@@ -6,9 +6,11 @@ Created: 2026-11-29
 
 Specification 021-B1.1 (D-118; specs/021-growth-backlog/entry-review-021-b1-1-shopify.md
 section 8.2). The connector provider checks accept synthetic_shopify and shopify, and a partial
-unique index keeps a store live in only one connection of the whole platform. revenue_evidence
-accepts the intake shopify. audit_events accepts the gateway authority and overlap
-confirmation actions (D-118 A1) and the commerce_gateway resource.
+unique index keeps a store live in only one connection of the whole platform. A pending
+authorization's requested_account widens from 32 to 128 characters, for a store's name of up to
+114 (found by the browser journey). revenue_evidence accepts the intake shopify. audit_events
+accepts the gateway authority and overlap confirmation actions (D-118 A1) and the
+commerce_gateway resource.
 
 New tables: commerce_transactions (one minimal fact per store transaction, with the outcome of
 its mapping and the evidence row it posted), commerce_gateways (one financial authority per
@@ -426,6 +428,15 @@ def upgrade() -> None:
             "status <> 'disconnected' AND provider IN ('synthetic_shopify', 'shopify')"
         ),
     )
+    # A store's name is up to 114 characters (fact sheet section 1); the pending authorization
+    # names it, where 014 kept an ad account or dataset number of at most 24.
+    op.alter_column(
+        "connector_oauth_transactions",
+        "requested_account",
+        type_=sa.String(length=128),
+        existing_type=sa.String(length=32),
+        existing_nullable=True,
+    )
     _swap("revenue_evidence", "valid_intake", NEW_INTAKES)
     _swap("audit_events", "valid_action", M0034._extended("action", PREVIOUS_ACTIONS, NEW_ACTIONS))
     _swap(
@@ -477,5 +488,13 @@ def downgrade() -> None:
     _swap("audit_events", "valid_action", f"action IN ({PREVIOUS_ACTIONS})")
     _swap("revenue_evidence", "valid_intake", OLD_INTAKES)
     op.drop_index("uq_connector_connections_live_store", table_name="connector_connections")
+    # No store authorization is left (checked above); the other accounts fit in 32 characters.
+    op.alter_column(
+        "connector_oauth_transactions",
+        "requested_account",
+        type_=sa.String(length=32),
+        existing_type=sa.String(length=128),
+        existing_nullable=True,
+    )
     for table in CHECKED:
         _swap(table, "valid_provider", OLD_PROVIDERS)

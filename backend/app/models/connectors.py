@@ -241,7 +241,8 @@ class ConnectorOAuthTransaction(Base):
     agent_approved_at: Mapped[datetime | None] = _time()
     agent_disclosure: Mapped[str | None] = mapped_column(String(64))
     # 014 (D2): the ad account or dataset the connect request named, checked after the exchange.
-    requested_account: Mapped[str | None] = mapped_column(String(32))
+    # An ad account or dataset number (014), or a store's name of up to 114 characters (021-B1.1).
+    requested_account: Mapped[str | None] = mapped_column(String(128))
 
 
 # Sealed access or refresh token versions of one connection (TokenSecretReference, D-025).

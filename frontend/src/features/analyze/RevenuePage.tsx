@@ -8,6 +8,7 @@ import { SeriesChart, type SeriesPoint } from '@/components/charts/SeriesChart';
 import { InlineSelect } from '@/components/Choice';
 import { TableScroll } from '@/components/TableScroll';
 import { QueryStates } from '@/components/ListStates';
+import { Notice } from '@/components/Notice';
 import { usePageTitle } from '@/components/PageHeading';
 
 import { Card, Change, NoValue } from './parts';
@@ -71,6 +72,22 @@ export function RevenuePage() {
         csv={refused ? null : { scope, family: 'revenue', parameters: {}, name: `revenue-${range.from}-${range.to}.csv` }}
       />
       {refused ? <FinanceNotice /> : <QueryStates query={revenue} />}
+      {report && report.store_history_limits.length > 0 ? (
+        // A store that Shopify lets read only its recent orders may lack later refunds and captures (D-118 A2).
+        <Notice
+          tone="warning"
+          quiet
+          title={<FormattedMessage id="analyze.revenue.storeLimited.title" values={{ count: report.store_history_limits.length }} />}
+        >
+          <FormattedMessage
+            id="analyze.revenue.storeLimited.text"
+            values={{
+              days: Math.min(...report.store_history_limits.map((limit) => limit.limit_days)),
+              stores: intl.formatList(report.store_history_limits.map((limit) => limit.store ?? intl.formatMessage({ id: 'provider.shopify' }))),
+            }}
+          />
+        </Notice>
+      ) : null}
       {report ? (
         <>
           <section className="l-grid l-grid--3" aria-label={intl.formatMessage({ id: 'analyze.revenue.blocks' })}>

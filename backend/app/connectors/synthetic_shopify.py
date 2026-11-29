@@ -104,8 +104,9 @@ def capability(provider: str, version: str, all_orders: bool) -> Capability:
     )
 
 
+# The stand-in consent page of a store, under the reserved .invalid domain like every stand-in.
 def authorize_base(shop: str) -> str:
-    return f"https://{shop}.invalid/admin/oauth/authorize"
+    return f"https://synthetic-shopify.invalid/{shop}/admin/oauth/authorize"
 
 
 class SyntheticShopifyProvider(SyntheticProvider):
@@ -308,7 +309,7 @@ class SyntheticShopifyProvider(SyntheticProvider):
         self, authorization_url: str, *, scopes: Sequence[str] | None = None
     ) -> list[tuple[str, str]]:
         parts = urlsplit(authorization_url)
-        shop = parts.netloc.removesuffix(".invalid")
+        shop = parts.path.strip("/").split("/", 1)[0]
         if parts.scheme != "https" or authorize_base(shop) != (
             f"{parts.scheme}://{parts.netloc}{parts.path}"
         ):

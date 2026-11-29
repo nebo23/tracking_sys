@@ -329,6 +329,19 @@ def test_the_callback_query_and_store_are_verified(lab):
     assert bad.status_code == 422
 
 
+def test_a_store_with_a_long_name_connects(lab):
+    # A store's name is up to 114 characters (fact sheet section 1); the pending authorization
+    # keeps it whole (the 014 column held 32, found by the B1.1 browser journey).
+    w = lab.w
+    longest = "a" + "b" * 99 + ".myshopify.com"
+    lab.store.define_shop(longest, shop_id="1000000003", name="Long Name Store")
+    connection = lab.connect("owner_a", w.a, w.a1, shop=longest)
+    with Session(w.db.migration) as session:
+        stored = session.get(ConnectorConnection, connection)
+        assert stored is not None and stored.external_account_id == longest
+    assert len(longest) == 114
+
+
 def test_history_is_limited_without_read_all_orders(lab):
     w = lab.w
     connection = lab.connect("owner_a", w.a, w.a1)

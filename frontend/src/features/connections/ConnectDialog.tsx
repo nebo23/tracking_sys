@@ -16,7 +16,7 @@ import { connectionErrors } from './errors';
 import { leaveForProvider } from './leaveForProvider';
 import { ProviderMark } from './ProviderMark';
 import type { ConnectionPlace } from './pendingConnection';
-import { connectable, type Provider } from './providers';
+import { connectable, isStore, type Provider } from './providers';
 
 interface ConnectDialogProps {
   agencyId: string;
@@ -45,8 +45,15 @@ export function ConnectDialog({ agencyId, clientId, clientName, onClose, provide
 
   const request = useMutation({
     mutationFn: (input: ConnectInput) => connect(agencyId, clientId, input),
-    onSuccess: ({ authorization_url: address }) =>
-      setProblem(leaveForProvider(address, place === 'integrations' ? { agencyId, clientId, place } : { agencyId, clientId })),
+    onSuccess: ({ authorization_url: address }, input) =>
+      setProblem(
+        leaveForProvider(address, {
+          agencyId,
+          clientId,
+          ...(place === 'integrations' ? { place } : {}),
+          ...(isStore(input.provider) ? { store: true as const } : {}),
+        }),
+      ),
     onError: (failure) => setProblem(describeError(failure, connectionErrors)),
   });
 
@@ -58,7 +65,8 @@ export function ConnectDialog({ agencyId, clientId, clientName, onClose, provide
 
   const submit = () => {
     if (!provider) return;
-    const number = account.trim();
+    // A store's address is a host name, which Shopify writes in lowercase.
+    const number = provider.account?.text ? account.trim().toLowerCase() : account.trim();
     const found = {
       account: provider.account && !provider.account.pattern.test(number) ? provider.account.error : null,
       approval: provider.approval !== null && !approved ? ('connections.connect.approvalError' as const) : null,
@@ -129,10 +137,12 @@ export function ConnectDialog({ agencyId, clientId, clientName, onClose, provide
           size="md"
           label={<FormattedMessage id={provider.account.label} />}
           hint={<FormattedMessage id={provider.account.hint} />}
-          inputMode="numeric"
+          inputMode={provider.account.text ? 'url' : 'numeric'}
           autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
           dir="ltr"
-          maxLength={32}
+          maxLength={provider.account.maxLength ?? 32}
           required
           value={account}
           onChange={setAccount}

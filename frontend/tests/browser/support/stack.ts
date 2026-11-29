@@ -371,12 +371,16 @@ if provider == "synthetic_meta_capi":
 elif provider == "synthetic_meta_ads":
     # The ad account was made up with its campaigns before; the business grants it.
     print(stand_in.approve(url, (account,)))
+elif provider == "synthetic_shopify":
+    # The store was made up with its orders before; Shopify signs the whole callback query.
+    import json
+    print(json.dumps(stand_in.approve(url)))
 else:
     print(stand_in.approve(url, account, label))
 `;
 
 export interface StandInAccount {
-  provider: 'synthetic' | 'synthetic_instagram' | 'synthetic_youtube' | 'synthetic_meta_capi' | 'synthetic_meta_ads';
+  provider: 'synthetic' | 'synthetic_instagram' | 'synthetic_youtube' | 'synthetic_meta_capi' | 'synthetic_meta_ads' | 'synthetic_shopify';
   /** The account's identifier at the stand-in provider. */
   account: string;
   /** The name the provider gives the account, as a person knows it. */
@@ -392,9 +396,53 @@ export function approveAtProvider(python: string, backendEnvironment: BackendEnv
   const code = run(python, ['-c', approval, account.provider, authorizationUrl, account.account, account.label], options, 'The approval').trim();
   const asked = new URL(authorizationUrl).searchParams;
   const back = new URL(asked.get('redirect_uri') ?? '');
+  if (account.provider === 'synthetic_shopify') {
+    // Shopify's callback carries the code, the store, a time stamp and the state, all signed.
+    for (const [name, value] of JSON.parse(code.split(/\r?\n/).at(-1) ?? '[]') as Array<[string, string]>) back.searchParams.set(name, value);
+    return back.toString();
+  }
   back.searchParams.set('code', code);
   back.searchParams.set('state', asked.get('state') ?? '');
   return back.toString();
+}
+
+// Makes up a store at the stand-in Shopify, in Egyptian pounds, with its orders and their
+// transactions (021-B1.1). Each transaction was processed the given hours ago.
+const store = `
+import json, sys
+from datetime import datetime, timedelta, timezone
+from app.config import Settings
+from app.services.connectors import build_providers
+shop, label, orders = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
+stand_in = build_providers(Settings())["synthetic_shopify"]
+now = datetime.now(timezone.utc)
+stand_in.define_shop(shop, name=label, currency="EGP", development=True)
+for order in orders:
+    ref = stand_in.add_order(shop, order["id"], updated_at=now)
+    for item in order["transactions"]:
+        stand_in.add_transaction(
+            ref,
+            item["id"],
+            kind=item.get("kind", "SALE"),
+            status=item.get("status", "SUCCESS"),
+            gateway=item["gateway"],
+            amount=item["amount"],
+            currency="EGP",
+            parent=f"gid://shopify/OrderTransaction/{item['parent']}" if item.get("parent") else None,
+            manual=item.get("manual", False),
+            test=item.get("test", False),
+            processed_at=now - timedelta(hours=item.get("hours", 1)),
+        )
+print("defined")
+`;
+
+export interface StandInStoreOrder {
+  id: string;
+  transactions: Array<{ id: string; gateway: string; amount: string; kind?: string; status?: string; parent?: string; manual?: boolean; test?: boolean; hours?: number }>;
+}
+
+export function defineStore(python: string, backendEnvironment: BackendEnvironment, shop: string, label: string, orders: StandInStoreOrder[]): void {
+  run(python, ['-c', store, shop, label, JSON.stringify(orders)], { cwd: backendRoot, env: { ...neutralEnvironment(), ...backendEnvironment } }, 'The store');
 }
 
 // Makes up an ad account at the stand-in Meta ads provider, in Cairo time and Egyptian pounds,

@@ -29,6 +29,8 @@ const streamNames: Partial<Record<string, MessageId>> = {
   video_totals: 'connections.stream.video_totals',
   ad_objects: 'connections.stream.ad_objects',
   ad_daily: 'connections.stream.ad_daily',
+  // A store's orders with their transactions (021-B1.1).
+  orders: 'connections.stream.orders',
   // The stand-in provider's one stream.
   objects: 'connections.stream.objects',
 };

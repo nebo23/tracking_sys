@@ -6,12 +6,14 @@ import { expectStatus, send, signedIn, type Person, type Signed } from './api.ts
 import {
   approveAtProvider,
   defineAdAccount,
+  defineStore,
   runAttributionWorker,
   runConnectorWorker,
   stack,
   type BackendEnvironment,
   type StandInAccount,
   type StandInAdObject,
+  type StandInStoreOrder,
 } from './stack.ts';
 
 // Clients, people and connections for the journeys, prepared through the API as the application
@@ -75,6 +77,27 @@ export const standInAccount = (label: string, provider: StandInAccount['provider
   label,
 });
 
+/** A made-up store at the stand-in Shopify: its myshopify.com address and its name (021-B1.1). */
+export const standInStore = (label: string): StandInAccount => ({
+  provider: 'synthetic_shopify',
+  account: `${label.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase()}-${Date.now().toString(36)}.myshopify.com`,
+  label,
+});
+
+/** Makes up the store at the stand-in Shopify with its orders, before it is connected. */
+export function defineStandInStore(account: StandInAccount, orders: StandInStoreOrder[]): void {
+  const { python, backend } = runningStack();
+  defineStore(python, backend, account.account, account.label, orders);
+}
+
+/** A Paymob source of the client, made through the API by its owner. Returns its id. */
+export function withPaymobSource(owner: Who, agencyId: string, clientId: string, name: string): Promise<string> {
+  return as(owner, async (signed) => {
+    const body = { provider: 'paymob', region: 'egypt', name, hmac_secret: `hmac-${randomBytes(8).toString('hex')}-synthetic-secret`, live_integration_ids: [4567890], confirm_no_overlap: false };
+    return (await made<{ id: string }>(signed, `POST /agencies/${agencyId}/clients/${clientId}/payment-sources`, body, 201, 'The Paymob source')).id;
+  });
+}
+
 /** A made-up Meta dataset at the stand-in provider: its number and its name. */
 export const standInDataset = (label: string): StandInAccount => ({
   provider: 'synthetic_meta_capi',
@@ -96,7 +119,7 @@ async function connected(signed: Signed, agencyId: string, clientId: string, acc
   const body =
     account.provider === 'synthetic_youtube'
       ? { provider: account.provider, agent_approval: { approved: true, disclosure: 'dev-agent-approval-1' } }
-      : account.provider === 'synthetic_meta_capi' || account.provider === 'synthetic_meta_ads'
+      : account.provider === 'synthetic_meta_capi' || account.provider === 'synthetic_meta_ads' || account.provider === 'synthetic_shopify'
         ? { provider: account.provider, account: account.account }
         : { provider: account.provider };
   const started = await send(`POST /agencies/${agencyId}/clients/${clientId}/connections`, body, signed);
