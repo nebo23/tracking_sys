@@ -1,6 +1,6 @@
 # Spec 021: remaining implementation decisions
 
-Prepared: 2026-11-29. **All GP rows below are recommendations, pending owner approval.** D-112 already selects G01-G22 and the frontend-first order; D-114 requests this packet and handoff, not approval of proposals that did not exist when requested. Do not ask the owner to select the same product direction again.
+Prepared: 2026-11-29. **All GP rows below are recommendations, pending owner approval, except GP-01, which the owner approved as recommended on 2026-11-29 (D-115).** D-112 already selects G01-G22 and the frontend-first order; D-114 requests this packet and handoff, not approval of proposals that did not exist when requested. Do not ask the owner to select the same product direction again.
 
 Approve only the rows needed for the next slice. Record the actual answer, date and affected revision in the decision register before application changes. A later decision can narrow or amend a recommendation. Approval of an architecture principle does not approve an unwritten migration or dependency.
 

@@ -1,6 +1,6 @@
 # 021-A1 connection recovery: execution evidence
 
-Status: Phase 0 complete; awaiting the owner's GP-01 decision. No application file is changed by this record. Results below are only those actually observed; later phases append their own sections.
+Status: Phase 0 complete at `24d4dc8`; GP-01 approved as recommended on 2026-11-29 (D-115); implementation in progress on `codex/spec-021a1-connection-recovery`. Results below are only those actually observed; later phases append their own sections.
 
 ## 1. Phase 0 starting point (2026-11-29, Africa/Cairo)
 

@@ -17,7 +17,7 @@ Updated: 2026-11-29. This is the delivery map for the selected G01-G22 program. 
 
 | Slice | Deliverable / G IDs | Dependencies | Required decisions before application changes | Completion evidence |
 |---|---|---|---|---|
-| A1 | Connection recovery / G01,G22 | Completed 018; existing 009 API | GP-01 (awaiting named decision; [Phase 0 record](evidence-021-a1.md)) | Pending A1-01..12 |
+| A1 | Connection recovery / G01,G22 | Completed 018; existing 009 API | GP-01: approved (D-115); implementing on `codex/spec-021a1-connection-recovery` | Pending A1-01..12; [evidence](evidence-021-a1.md) |
 | A2 | Installation and continuity / G06,G22 | 003-006; approved destination contract | GP-03 and API/schema if needed | Pending T04/T06/T11 |
 | A3.1 | Tally / G02 | A2 or reviewed existing source-reference contract | GP-02 + Tally fact/field/schema packet | Pending provider and form cases |
 | A3.2 | Typeform / G02 | A3 shared boundary | GP-02 + Typeform-specific packet | Pending provider and form cases |
