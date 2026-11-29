@@ -1,7 +1,7 @@
 # Complete requirements register
-Status: complete inventory; proposed delivery ordering is not approved. Research reviewed: 2026-10-28. English revision: 2026-10-29.
+Status: complete historical inventory; subsequent recorded decisions govern selection and ordering. Research reviewed: 2026-10-28. Selection update: 2026-11-29 (D-112).
 
-See [source provenance](../source/README.md). Source priorities are translated as MVP, Important, and Advanced; they are not launch commitments. Every item remains **Draft / decision required**. Specification 021 preserves proposed future work rather than deleting it. Notes clarify compound items; references to two specifications do not duplicate a feature.
+See [source provenance](../source/README.md). Source priorities are translated as MVP, Important, and Advanced; they are not launch commitments. The original inventory is not an authority to implement every row; subsequent recorded decisions determine each approved slice. On 2026-11-29, D-112 selected the capabilities in the [post-frontend program](../../specs/021-growth-backlog/post-frontend-program.md), after completion of the active frontend round. That selected inventory supplements these source rows; unrelated deferred features remain proposals. Notes clarify compound items; references to two specifications do not duplicate a feature.
 
 ## Source categories
 | Category | Feature numbers |

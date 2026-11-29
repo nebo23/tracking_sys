@@ -78,6 +78,8 @@ const sample = {
   width: 512,
   height: 512,
   leads: '58.5',
+  stream: 'Channel days',
+  max: 730,
   to: '30 March 2026',
   impressions: '12,400',
   clicks: '310',

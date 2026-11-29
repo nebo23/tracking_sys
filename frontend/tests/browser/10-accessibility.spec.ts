@@ -229,6 +229,15 @@ for (const look of looks) {
       await page.keyboard.press('Escape');
       await expect(dialog(page)).toBeHidden();
 
+      // The sync dialog with older history chosen and no days typed (021-A1).
+      await page.locator('main .c-card__footer .c-btn--secondary').click();
+      await dialog(page).locator('input[type="radio"][value="backfill"]').check();
+      await dialogSubmit(page).click();
+      await expect(dialog(page).locator('.c-field__error')).toBeVisible();
+      found.push(...(await findings(page, 'sync dialog with an error')));
+      await page.keyboard.press('Escape');
+      await expect(dialog(page)).toBeHidden();
+
       await page.goto(`/agencies/${agencyId}/team`);
       await ready(page);
       await expect(page.locator('main table .c-btn--icon')).toBeVisible();
@@ -577,6 +586,13 @@ test.describe('on a phone', () => {
     await pageAction(page).click();
     await expect(dialog(page)).toBeVisible();
     found.push(...(await findings(page, 'connect dialog at 390')));
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toBeHidden();
+    await page.locator('main .c-card__footer .c-btn--secondary').click();
+    await dialog(page).locator('input[type="radio"][value="backfill"]').check();
+    await expect(dialog(page).locator('input#sync-days')).toBeVisible();
+    found.push(...(await findings(page, 'sync dialog at 390')));
+    expect(await overflowing(), 'sync dialog at 390').toBeLessThanOrEqual(0);
     await page.keyboard.press('Escape');
 
     // The pages of the Collect group fit a phone as well.

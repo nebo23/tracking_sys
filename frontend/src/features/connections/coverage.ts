@@ -43,7 +43,8 @@ const allowanceNames: Partial<Record<string, MessageId>> = {
 
 export const allowanceName = (bucket: string): MessageId | null => allowanceNames[bucket] ?? null;
 
-// Why the latest run waits or failed (the run's error kind). Anything else gets the general sentence.
+// Why the latest run waits or failed (the run's error kind). A failed run of any other kind gets the
+// general sentence (runFailure); a waiting run without a known reason gets none.
 const runReasons: Partial<Record<string, MessageId>> = {
   rate_limited: 'connections.run.reason.rate_limited',
   retryable: 'connections.run.reason.retryable',
@@ -55,6 +56,9 @@ const runReasons: Partial<Record<string, MessageId>> = {
 };
 
 export const runReason = (reason: string | null): MessageId | null => (reason ? (runReasons[reason] ?? null) : null);
+
+/** Why a failed run failed: its own sentence, or the general one for a reason Connect does not name. */
+export const runFailure = (reason: string | null): MessageId => runReason(reason) ?? 'connections.run.reason.unknown';
 
 // Why a connection stopped working or is being removed (the connection's status reason).
 const statusReasons: Partial<Record<string, MessageId>> = {

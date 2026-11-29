@@ -1,30 +1,29 @@
-# Plan: 021-growth-backlog
-Status: Draft. This plan does not authorize implementation or dependency selection.
+# Plan: Spec 021 selected growth program
 
-## Expected outcome
-Preserve the remaining source features and all 16 ideas; document each item's hypothesis, value, feasibility, data requirements, and cost before creating a separate specification.
+Status: D-112/D-114 preparation followed by A1 implementation under D-115. PR 24/D-113 satisfies the frontend-first prerequisite. See the [A1 review](review-021-a1-2026-11-29.md); later expansion slices remain unimplemented.
 
-## Design before implementation
-- A proposed backlog only; no final API schemas or automatic implementation authorization.
-- Map agency/client authorization across every relevant resource, job, cache, and export.
-- Identify data classes, consent, retention, and field provenance before migrations.
-- Define success, error, retry, limits, backfill, and disconnection behavior where applicable.
-- Distinguish confirmed decisions from proposals and resolve: An explicit owner decision for each feature.
+## Delivery order
 
-## Proposed review slices
-1. Review contracts, schema proposals, synthetic fixtures, and approved acceptance cases.
-2. Implement the smallest approved end-to-end slice with appropriate observability.
-3. Verify failure, permission, and recovery behavior; update documentation and review evidence.
+1. Read the [entry review](entry-review.md), [shared design](design.md) and [decision packet](decision-packet.md).
+2. Complete the review/publication workflow of the implemented [021-A1 connection recovery](first-slice-021-a1.md); GP-01 is approved under D-115. Do not repeat its implementation or approval request. Prepare A2 next, resolving only its concrete prerequisites.
+3. Deliver [Wave A](slices/021-a-content-to-sale.md) in provider-specific units: continuity, forms, bookings/CRM, DM origin, payments and content reporting.
+4. Deliver [Wave B](slices/021-b-commerce-advertising.md): Shopify/WooCommerce, Salla/Zid/custom stores, Meta/Google Ads, additional social and organic-paid reporting.
+5. Deliver [Wave C](slices/021-c-audience-intelligence.md): aggregate audience, explainable intent, declared fit, observed value/cohorts and content analysis.
+6. Deliver [Wave D](slices/021-d-automation-agency.md): read AI/MCP, controlled bulk content work, workflows, email sources, agency reporting and site sources.
+7. Evaluate and deliver [Wave E replay](slices/021-e-session-replay.md) only after recorder/privacy/cost decisions.
 
-Prepare small, reviewable local changes. Complete the approved specification and relevant checks, then obtain owner review and upload approval before pushing or creating/updating a PR (D-012).
+Dependencies in the [execution tracker](execution-tracker.md) govern the exact order. Do not wait for all integrations before delivering a useful reviewed increment. LinkedIn and X remain deferred; the combined content/advertising multi-agency launch scope is preserved.
 
-## Validation
-- [ ] Every deferred item retains traceability and status; scope does not grow without an owner decision.
-- [ ] Each new idea requires evidence, a bounded experiment, and a success measure before a roadmap commitment.
-- [ ] Native mobile SDKs, replay, AI, SSO, payouts, and causal measurement receive separate specifications and security/privacy reviews when selected.
+## Per-slice workflow
 
-## Rollout and recovery
-Specify migrations and backfill where needed, feature flags or kill switches where appropriate, and rollback procedures that preserve financial and audit history. Deployment requires approval of the production stage.
+Verify current main and existing capabilities; complete the [provider fact sheet](provider-readiness.md) where needed; finalize the smallest API/schema/data/cost packet; record actual approval; implement one slice; run relevant cases from the [verification matrix](verification-matrix.md); record exact-head evidence; commit and publish under applicable authority; present for review. PR creation, merge and deployment retain their separate gates.
 
-## Progression gate
-The specification is approved, dependencies are ready, required decisions are resolved, and evidence is attached. Estimate delivery only after sizing the work and confirming access.
+New tables require tenancy, uniqueness, lifecycle and permission review. New dependencies require exact versions and a reason existing approved tools are insufficient. Use synthetic transports and disposable PostgreSQL. Do not modify native `tracking_sys` or make live provider calls as a shortcut.
+
+## Agent entry point
+
+The [master prompt](implementation-prompt.md) contains the starting instructions, A1 implementation phases and continuing workflow. It distinguishes immediate authorized preparation from decisions that must precede application changes. It does not ask the owner to reselect the feature list.
+
+## Release and economics
+
+Specs 019/020 assemble quality, security, operations and release evidence. Their production gates do not prevent independent approved local feature work. Rollout/rollback must preserve immutable evidence and stop new intake safely. Validate per-client provider/compute/storage/AI/replay/support costs before setting sub-USD100 plans; prices and entitlements remain proposals under GP-12.

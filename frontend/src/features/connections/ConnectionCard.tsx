@@ -2,16 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { FormattedMessage, useIntl } from 'react-intl';
 
-import {
-  connectionsKey,
-  coverageQuery,
-  reconnect,
-  requestSync,
-  type Connection,
-  type CostState,
-  type Coverage,
-  type StreamCoverage,
-} from '@/api/connections';
+import { connectionsKey, coverageQuery, reconnect, type Connection, type CostState, type Coverage, type StreamCoverage, type SyncState } from '@/api/connections';
 import { describeError, type ErrorMessage } from '@/api/errors';
 import { Badge } from '@/components/Badge';
 import { Icon } from '@/components/Icon';
@@ -20,18 +11,15 @@ import { Skeleton } from '@/components/Skeleton';
 import { Day, dayFormat, Moment, RelativeTime } from '@/components/Time';
 import { cx } from '@/lib/cx';
 
-import { allowanceName, coverageBar, runReason, statusReason, streamName } from './coverage';
+import { allowanceName, coverageBar, runFailure, runReason, statusReason } from './coverage';
 import { DisconnectDialog } from './DisconnectDialog';
 import { connectionErrors } from './errors';
 import { leaveForProvider } from './leaveForProvider';
 import { ProviderMark, useProviderName } from './ProviderMark';
 import { providerOf } from './providers';
 import { ReconnectDialog } from './ReconnectDialog';
-
-/** How often a card asks again while something is under way: a run, or a removal. */
-const WATCH_MS = 5000;
-
-const underWay = (coverage: Coverage | undefined) => coverage?.sync.state === 'queued' || coverage?.sync.state === 'running';
+import { StreamLabel, SyncDialog, type SyncRequested } from './SyncDialog';
+import { anythingToRequest, coveragePollInterval, hasOpenRun } from './syncRules';
 
 function StatusBadge({ connection }: { connection: Connection }) {
   if (connection.status === 'reconnect_required') {
@@ -77,44 +65,78 @@ function Freshness({ coverage }: { coverage: Coverage }) {
   );
 }
 
-/** The latest run, when it is anything other than finished and quiet. */
-function Run({ coverage }: { coverage: Coverage }) {
-  const { state, reason, next_attempt_at: next } = coverage.sync;
+/** A run's state, with why it waits or failed and when it is tried again. */
+function RunState({ sync }: { sync: SyncState }) {
+  const { state, reason, next_attempt_at: next } = sync;
   if (state === 'idle') return null;
-  const why = runReason(reason);
+  // A failed run always says why, in the general sentence when its reason has none of its own.
+  const why = state === 'failed' ? runFailure(reason) : runReason(reason);
+  return (
+    <>
+      <span className="l-cluster">
+        {state === 'running' ? <span className="c-spinner" aria-hidden="true" /> : null}
+        {state === 'failed' ? (
+          <Badge tone="danger" icon="circle-alert">
+            <FormattedMessage id="connections.run.failed" />
+          </Badge>
+        ) : (
+          <span>
+            <FormattedMessage id={`connections.run.${state}`} />
+          </span>
+        )}
+      </span>
+      {why || next ? (
+        <span className="c-table__sub">
+          {why ? <FormattedMessage id={why} /> : null}
+          {why && next ? ' ' : null}
+          {next ? <FormattedMessage id="connections.run.next" values={{ time: <Moment value={next} /> }} /> : null}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/** The latest run of the connection, when it is anything other than finished and quiet. */
+function Run({ coverage }: { coverage: Coverage }) {
+  if (coverage.sync.state === 'idle') return null;
   return (
     <>
       <dt>
         <FormattedMessage id="connections.run" />
       </dt>
       <dd>
-        <span className="l-cluster">
-          {state === 'running' ? <span className="c-spinner" aria-hidden="true" /> : null}
-          {state === 'failed' ? (
-            <Badge tone="danger" icon="circle-alert">
-              <FormattedMessage id="connections.run.failed" />
-            </Badge>
-          ) : (
-            <span>
-              <FormattedMessage id={`connections.run.${state}`} />
-            </span>
-          )}
-        </span>
-        {why || next ? (
-          <span className="c-table__sub">
-            {why ? <FormattedMessage id={why} /> : null}
-            {why && next ? ' ' : null}
-            {next ? <FormattedMessage id="connections.run.next" values={{ time: <Moment value={next} /> }} /> : null}
-          </span>
-        ) : null}
+        <RunState sync={coverage.sync} />
       </dd>
     </>
   );
 }
 
-function Stream({ stream }: { stream: StreamCoverage }) {
+const waitingStates: ReadonlySet<SyncState['state']> = new Set(['queued', 'running', 'delayed', 'budget_stopped']);
+
+/**
+ * An account that is authorized but has never been read: the authorization worked and there is
+ * no data yet. It says whether a first read is under way, failed, or still to be asked for.
+ */
+function Pending({ coverage, manager }: { coverage: Coverage; manager: boolean }) {
+  const waiting = waitingStates.has(coverage.sync.state) || coverage.streams.some(hasOpenRun);
+  const failed = coverage.sync.state === 'failed' || coverage.streams.some((stream) => stream.sync.state === 'failed');
+  const next = waiting
+    ? 'connections.pending.underWay'
+    : failed
+      ? 'connections.pending.failed'
+      : manager
+        ? 'connections.pending.idle.manager'
+        : 'connections.pending.idle.member';
+  return (
+    <Notice quiet title={<FormattedMessage id="connections.pending.title" />}>
+      <FormattedMessage id={next} />
+    </Notice>
+  );
+}
+
+/** One stream's stored range. A connection with several streams also shows each stream's latest run. */
+function Stream({ stream, ownRun }: { stream: StreamCoverage; ownRun: boolean }) {
   const intl = useIntl();
-  const known = streamName(stream.stream);
   const bar = coverageBar(stream, Date.now());
   const day = (value: string) => intl.formatDate(value, dayFormat);
   const range =
@@ -126,7 +148,9 @@ function Stream({ stream }: { stream: StreamCoverage }) {
       : null;
   return (
     <>
-      <dt>{known ? <FormattedMessage id={known} /> : <span className="u-mono u-ltr">{stream.stream}</span>}</dt>
+      <dt>
+        <StreamLabel stream={stream.stream} />
+      </dt>
       <dd>
         {bar ? (
           <div className="c-coverage" role="img" aria-label={range ?? undefined}>
@@ -151,6 +175,7 @@ function Stream({ stream }: { stream: StreamCoverage }) {
           ) : null}
           {range ? <span className="u-tertiary">{range}</span> : null}
         </span>
+        {ownRun ? <RunState sync={stream.sync} /> : null}
       </dd>
     </>
   );
@@ -185,28 +210,27 @@ export function ConnectionCard({ agencyId, clientId, connection, manager }: Conn
   const providerName = useProviderName()(connection.provider);
   const provider = providerOf(connection.provider);
   const [problem, setProblem] = useState<ErrorMessage | null>(null);
-  const [requested, setRequested] = useState(false);
+  // The news of an accepted request, with the time of the coverage the card held when it came.
+  const [requested, setRequested] = useState<(SyncRequested & { basis: number }) | null>(null);
+  const [syncing, setSyncing] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
   const [approving, setApproving] = useState(false);
   const scope = { agencyId, clientId };
 
   const coverage = useQuery({
     ...coverageQuery(agencyId, clientId, connection.id),
-    refetchInterval: (query) => (underWay(query.state.data) ? WATCH_MS : false),
+    refetchInterval: (query) => coveragePollInterval(query.state.data),
+    // A background tab can miss a long delay's timer; refresh stale open-run coverage on return.
+    refetchOnWindowFocus: (query) => coveragePollInterval(query.state.data) !== false,
   });
   const refresh = () => queryClient.invalidateQueries({ queryKey: connectionsKey(agencyId, clientId) });
 
-  const sync = useMutation({
-    mutationFn: () => requestSync(agencyId, clientId, connection.id),
-    async onSuccess() {
-      setRequested(true);
-      await refresh();
-    },
-    async onError(failure) {
-      setProblem(describeError(failure, connectionErrors));
-      await refresh();
-    },
-  });
+  // The acknowledgment describes the state returned when the request was accepted. End it when
+  // newer coverage names a different state or kind; the stream row supplies the current status.
+  if (requested && coverage.isSuccess && coverage.dataUpdatedAt !== requested.basis) {
+    const stream = coverage.data.streams.find((item) => item.stream === requested.request.stream);
+    if (!stream || stream.sync.state !== requested.request.status || stream.sync.kind !== requested.request.kind) setRequested(null);
+  }
 
   const again = useMutation({
     mutationFn: () => reconnect(agencyId, clientId, connection.id, null),
@@ -225,27 +249,21 @@ export function ConnectionCard({ agencyId, clientId, connection, manager }: Conn
   };
 
   const startSync = () => {
-    if (sync.isPending) return;
     setProblem(null);
-    setRequested(false);
-    sync.mutate();
+    setRequested(null);
+    setSyncing(true);
   };
 
   const account = connection.account?.label ?? connection.account?.external_account_id;
   const titleId = `connection-${connection.id}`;
-  const running = underWay(coverage.data);
+  const canSync = manager && connection.status === 'active';
   const actions: ReactNode[] = [];
-  if (manager && connection.status === 'active') {
+  if (canSync) {
+    // The streams, their ranges and their runs come with the coverage; without it nothing is offered.
+    const offered = coverage.isSuccess && anythingToRequest(coverage.data);
     actions.push(
-      <button
-        key="sync"
-        type="button"
-        className={cx('c-btn c-btn--secondary c-btn--sm', sync.isPending && 'is-loading')}
-        aria-busy={sync.isPending || undefined}
-        disabled={running}
-        onClick={startSync}
-      >
-        {sync.isPending ? <span className="c-spinner" aria-hidden="true" /> : <Icon name="refresh-cw" size="sm" />}
+      <button key="sync" type="button" className="c-btn c-btn--secondary c-btn--sm" disabled={!offered} onClick={startSync}>
+        <Icon name="refresh-cw" size="sm" />
         <FormattedMessage id="connections.sync" />
       </button>,
     );
@@ -283,6 +301,12 @@ export function ConnectionCard({ agencyId, clientId, connection, manager }: Conn
             <h2 className="c-card__title" id={titleId}>
               {providerName}
             </h2>
+            {/* A stand-in contacts nobody; each card says so for its own provider. */}
+            {provider?.synthetic ? (
+              <Badge>
+                <FormattedMessage id="provider.synthetic.badge" />
+              </Badge>
+            ) : null}
             <p className="c-card__subtitle">
               {account ? (
                 <>
@@ -301,7 +325,17 @@ export function ConnectionCard({ agencyId, clientId, connection, manager }: Conn
         <ErrorNotice message={problem} />
         {requested ? (
           <Notice tone="success">
-            <FormattedMessage id="connections.sync.requested" />
+            {requested.input.kind === 'backfill' ? (
+              <FormattedMessage
+                id="connections.sync.requested.backfill"
+                values={{ days: requested.input.days ?? 0, stream: <StreamLabel stream={requested.request.stream} />, status: requested.request.status }}
+              />
+            ) : (
+              <FormattedMessage
+                id="connections.sync.requested.incremental"
+                values={{ stream: <StreamLabel stream={requested.request.stream} />, status: requested.request.status }}
+              />
+            )}
           </Notice>
         ) : null}
 
@@ -340,6 +374,9 @@ export function ConnectionCard({ agencyId, clientId, connection, manager }: Conn
             }
           />
         ) : null}
+        {coverage.isSuccess && connection.status === 'active' && coverage.data.freshness === 'never_synced' ? (
+          <Pending coverage={coverage.data} manager={manager} />
+        ) : null}
         {coverage.isSuccess ? (
           <dl className="c-dl">
             <dt>
@@ -353,7 +390,7 @@ export function ConnectionCard({ agencyId, clientId, connection, manager }: Conn
             </dd>
             <Run coverage={coverage.data} />
             {coverage.data.streams.map((stream) => (
-              <Stream key={stream.stream} stream={stream} />
+              <Stream key={stream.stream} stream={stream} ownRun={coverage.data.streams.length > 1} />
             ))}
             {coverage.data.cost.buckets.length > 1 ? (
               coverage.data.cost.buckets.map((bucket) => (
@@ -397,6 +434,19 @@ export function ConnectionCard({ agencyId, clientId, connection, manager }: Conn
           connection={connection}
           name={account ? `${providerName} (${account})` : providerName}
           onClose={() => setDisconnecting(false)}
+        />
+      ) : null}
+      {syncing && canSync && coverage.isSuccess ? (
+        <SyncDialog
+          agencyId={agencyId}
+          clientId={clientId}
+          connectionId={connection.id}
+          providerName={providerName}
+          coverage={coverage.data}
+          onRequested={(news) =>
+            setRequested({ ...news, basis: queryClient.getQueryState(coverageQuery(agencyId, clientId, connection.id).queryKey)?.dataUpdatedAt ?? 0 })
+          }
+          onClose={() => setSyncing(false)}
         />
       ) : null}
       {approving ? (
