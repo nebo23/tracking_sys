@@ -231,7 +231,7 @@ class AuditEvent(Base):
             "'billing.grant_ended', 'billing.trial_extended', 'billing.reconciled', "
             "'billing.checkout_created', 'billing.plan_change_requested', "
             "'billing.cancel_scheduled', 'billing.cancel_removed', "
-            "'commerce_gateway.updated', 'commerce_gateway.overlap_confirmed', "
+            "'commerce_gateway.updated', 'commerce_gateway.no_overlap', "
             "'payment_source.overlap_confirmed')",
             name="valid_action",
         ),

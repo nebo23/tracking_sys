@@ -69,7 +69,7 @@ OLD_INTAKES = "intake IN ('paymob', 'csv_import', 'manual_entry')"
 NEW_INTAKES = "intake IN ('paymob', 'csv_import', 'manual_entry', 'shopify')"
 NEW_ACTIONS = (
     "commerce_gateway.updated",
-    "commerce_gateway.overlap_confirmed",
+    "commerce_gateway.no_overlap",
     "payment_source.overlap_confirmed",
 )
 NEW_RESOURCES = ("commerce_gateway",)

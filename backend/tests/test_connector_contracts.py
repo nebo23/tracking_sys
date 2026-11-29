@@ -130,6 +130,7 @@ def test_settings_fail_closed(settings, tmp_path):
         "synthetic_youtube",
         "synthetic_meta_ads",
         "synthetic_meta_capi",
+        "synthetic_shopify",
     }
     base = {"database_password": "synthetic", "_env_file": None}
     with pytest.raises(ValidationError):
