@@ -88,3 +88,27 @@ Round approved by D-111 on 2026-11-28: decisions D1 to D12 of the [entry review 
 | `npm test` | 40 files, 666 tests passed. |
 | Journey 27, the brand on the real API | Passed in Chromium and Firefox: the owner saves the profile and a 48 by 32 PNG logo; the client viewer's sidebar names the agency with that logo, at its own proportions, and no Connect logo; on a phone the logo alone names the link; the owner keeps Connect's logo. Its axe checks, in light, dark, Arabic and at 390 pixels, found 0 findings of any severity. |
 | Journey 22 | Passed in Chromium and Firefox with the moved PNG builder. |
+
+## P6. The verification of the whole, the canvas and the pull request
+Every check ran at `d46244c`, the head of P5, with the round's documents changed on top.
+
+| Check | Result |
+|---|---|
+| `npm run typecheck`, `npm run lint`, `npm run api:check` | No error, no finding; the contract types match. |
+| `npm test` | 40 files, 666 tests passed. |
+| `npm run build`, then `npm run build:check` | Built; no secret found. The first page loads seven script files, 823.08 kB; the new pages load on their own, and the first page grows by the messages of both languages, the brand in the shell and the routes. |
+| Backend `ruff check .`, `ruff format --check .` | No finding; 362 files formatted. |
+| Backend unit tests | 1,030 passed. |
+| Backend integration tests | `test_member_details`, `test_auth` and `test_agency_closure` on the disposable PostgreSQL: 57 passed. |
+| Journeys, Chromium | Every journey but 10: 45 of 46 passed (6.7 minutes). Journey 21 failed at its last step at 23:50 UTC and passed at 00:06 UTC, which confirms the time of day: the lead it creates late in the UTC day is not matched to the ad account's day. |
+| Journeys, Firefox | Every journey but 10: 45 of 46 passed (6.7 minutes). Journey 21 failed at 23:56 UTC and passed at 00:06 UTC, as in Chromium. |
+| Journey 10, Chromium | 22 passed (7.8 minutes); every axe check found 0 findings of any severity. |
+
+**The design canvas.** The "A to Z" page of the canvas Connect App Screens is at version 23. The boards are DOM captures of the running application at `d46244c`, taken on a disposable stack of their own in a throwaway worktree, with Google sign-in and billing switched on. Google's client values were made up and Paddle.js was a stand-in, so nothing reached Google or Paddle.
+- A01 to A04 show the sign-in of D-109.
+- B12 (Privacy and data) and C11 (Attribution: people) replace their concepts.
+- B15 shows the closing page with a ready copy of the agency's data.
+- B16 (Billing), C12 (a person's journey) and G07 (a client viewer with the agency's brand, under a made-up logo) are new.
+- The boards link newly uploaded copies of `connect-ui.css` (changed by D-109) and `app.css`. Made-up passwords are left out of the boards, and the list in [screens-a-to-z.md](screens-a-to-z.md) follows.
+
+**Decision numbers.** `codex/local-live-accounts` also records a D-110 (2026-11-29, the owner's own accounts). Neither branch is on `main`. The decision register and `AGENTS.md` say that the branch that merges second renumbers its decisions.

@@ -1,5 +1,5 @@
 # Decision register
-Updated: 2026-11-28. An unanswered question or proposal is not approval.
+Updated: 2026-11-29. An unanswered question or proposal is not approval.
 
 Numbering note: the decisions of specification 018 were renumbered whenever their branch was brought up to date, each time in the same order.
 - They were first recorded on `codex/spec-018-react-workspace` as D-074 to D-078, while the combined 006 and 007-B/C workstream recorded D-074 to D-077 on its own branch and reached main first.
@@ -13,6 +13,8 @@ Numbering note: the decisions of specification 018 were renumbered whenever thei
 Numbering note: D-081 to D-087 are the decisions of specification 018 and of the update of pull request 17. They are recorded on `codex/spec-018-react-workspace` and join this register when pull request 17 merges; do not reuse these numbers.
 
 Numbering note: D-104 and D-108 are recorded on `claude/keen-fermat-otlr9d`: the review and merge of Spec 017-C (PR 22 at `7c7b5b5`) and the merge of Spec 018 (PR 23 at `b368874`). They join this register when that branch reaches `main`; do not reuse these numbers.
+
+Numbering note: `codex/local-live-accounts` also records a D-110, on 2026-11-29: the owner's own Instagram and YouTube accounts on the owner's workstation. This branch recorded its D-110 (the entry review of the remaining screens) on 2026-11-28 and D-111 (its approval) the same day. Neither branch is on `main`; the branch that merges second renumbers its decisions to the next free numbers and updates their references.
 
 ## Confirmed decisions
 | ID | Decision | Evidence |
