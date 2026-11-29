@@ -30,6 +30,9 @@ PROJECT_ROOT = BACKEND_ROOT.parent
 PADDLE_API_KEY = re.compile(r"pdl_(live|sdbx)_apikey_[a-z0-9]{26}_[A-Za-z0-9]{22}_[A-Za-z0-9]{3}")
 PADDLE_CLIENT_TOKEN = re.compile(r"(test|live)_[A-Za-z0-9]{27}")
 PADDLE_WEBHOOK_SECRET = re.compile(r"pdl_ntfset_[!-~]{5,245}")
+# The live providers that TRACKING_CONNECTOR_CUSTOMER_ACCESS may name (021-H1); a unit test
+# keeps this list equal to the live entries of app.connectors.manifest.
+CUSTOMER_ACCESS_PROVIDERS = ("instagram", "youtube", "meta_ads", "meta_capi", "shopify")
 
 
 # Read and validate database connection settings shared by the API, worker, and migrations.
@@ -174,6 +177,12 @@ class Settings(DatabaseSettings):
     # budgets (Q-004).
     connector_sync_interval_hours: int = Field(default=24, ge=1, le=168)
     connector_connection_daily_units: int = Field(default=100, ge=1, le=100000)
+    # 021-H1 (D-120, HE-02): the live providers whose provider review lets any customer account
+    # connect, for example after Meta App Review grants Advanced Access (010-D) or Google
+    # verifies the app (011-D). The server cannot see a provider's review state, so the
+    # operator states it; until then a registered live provider is offered as
+    # test_accounts_only, which only accounts with a role on the provider's app can use.
+    connector_customer_access: list[str] = Field(default_factory=list, max_length=32)
     # Instagram API with Instagram Login (specification 010-C, D-055). The live adapter stays
     # off unless explicitly enabled with the Meta app's ID and secret from ignored .env, and it
     # is registered only while the Meta and Instagram provider rules are current. Until App
@@ -336,6 +345,15 @@ class Settings(DatabaseSettings):
     # The connector callback must be the fixed route on this API (HTTP only on loopback), and
     # the synthetic provider exists only in development.
     def _validate_connectors(self) -> None:
+        # The names of live providers of the manifest (app.connectors.manifest), which cannot
+        # be imported here; a stand-in is always offered to everyone.
+        for name in self.connector_customer_access:
+            if name not in CUSTOMER_ACCESS_PROVIDERS:
+                raise ValueError(
+                    "TRACKING_CONNECTOR_CUSTOMER_ACCESS names live providers only: "
+                    + ", ".join(CUSTOMER_ACCESS_PROVIDERS)
+                    + "."
+                )
         callback = urlsplit(self.connector_redirect_uri)
         loopback = callback.hostname in {"127.0.0.1", "localhost", "::1"}
         if (

@@ -54,6 +54,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app import callback_relay
 from app.config import BACKEND_ROOT, PROJECT_ROOT, LifecycleSettings, Settings
+from app.connectors.manifest import MANIFESTS
 from app.database import create_database_engine, expected_revision
 from app.services.connectors import LIVE_RULES, build_providers
 
@@ -205,12 +206,9 @@ def check_providers(
 ) -> tuple[list[str], list[str]]:
     registry = build_providers(settings) if registry is None else registry
     live = [name for name in LIVE_RULES if name in registry]
+    # Each live provider's operator switch, from the provider manifest (021-H1).
     switched_on = {
-        "instagram": settings.connector_instagram_enabled,
-        "youtube": settings.connector_youtube_enabled,
-        "meta_ads": settings.connector_meta_ads_enabled,
-        "meta_capi": settings.connector_meta_ads_enabled,
-        "shopify": settings.connector_shopify_enabled,
+        entry.provider: entry.switch(settings) for entry in MANIFESTS if not entry.synthetic
     }
     notes = [
         f"{name} is switched on, but its provider rules are not current: it is not registered."

@@ -101,6 +101,7 @@ from sqlalchemy.orm import Session
 
 from app.advertising import outbox, spend
 from app.config import Settings
+from app.connectors import manifest
 from app.connectors.contracts import (
     UNAVAILABLE_REASONS,
     AccountSnapshot,
@@ -112,16 +113,6 @@ from app.connectors.contracts import (
     QuotaBucket,
     TokenGrant,
 )
-from app.connectors.instagram import InstagramProvider
-from app.connectors.meta_ads import MetaAdsProvider, MetaCapiProvider
-from app.connectors.shopify import ShopifyProvider
-from app.connectors.synthetic import SyntheticProvider
-from app.connectors.synthetic_instagram import SyntheticInstagramProvider
-from app.connectors.synthetic_meta_ads import SyntheticMetaAdsProvider
-from app.connectors.synthetic_meta_capi import SyntheticMetaCapiProvider
-from app.connectors.synthetic_shopify import SyntheticShopifyProvider
-from app.connectors.synthetic_youtube import SyntheticYouTubeProvider
-from app.connectors.youtube import YouTubeProvider
 from app.models import (
     Agency,
     AgencyMembership,
@@ -199,76 +190,114 @@ CALLBACK_ERRORS = frozenset(
 )
 
 
-# Provider rules that must be current before a live adapter is registered (003-C, D-025).
-LIVE_RULES = {
-    "instagram": ("meta.platform_data", "instagram.login_api"),
-    "youtube": ("youtube.authorized_analytics", "youtube.other_data"),
-    "meta_ads": ("meta.platform_data", "meta.marketing_api"),
-    "meta_capi": ("meta.platform_data", "meta.conversions_api"),
-    "shopify": ("shopify.admin_api", "shopify.privacy_webhooks"),
-}
+# Provider rules that must be current before a live adapter is registered (003-C, D-025),
+# declared in the provider manifest (021-H1).
+LIVE_RULES = manifest.LIVE_RULES
+
+
+def _rules_current(names: tuple[str, ...], today: date) -> bool:
+    return all(feature_allowed(rule(name), today).allowed for name in names)
 
 
 # Whether every provider rule a live adapter depends on allows it today.
 def rules_allow(provider: str, today: date) -> bool:
-    return all(feature_allowed(rule(name), today).allowed for name in LIVE_RULES[provider])
+    return _rules_current(LIVE_RULES[provider], today)
 
 
-# The adapters this process may use: the development synthetic providers when their state
-# file is configured, and the live Instagram (010-C, D-055), YouTube (011-C, D-060) and Meta
-# advertising (014-D, D-064) adapters when each is enabled and configured and its provider
-# rules are current. A rule that becomes
-# due for review takes effect when the registry is next built, at the API's or worker's next
-# start.
+# Why a provider of the manifest is not registered: its switch is off (for a stand-in, no
+# state file is configured) or one of its rules is not current. None when it is registered.
+def registration_reason(
+    entry: manifest.ProviderManifest, settings: Settings, today: date
+) -> Literal["switched_off", "rules_not_current"] | None:
+    if not entry.switch(settings):
+        return "switched_off"
+    if not _rules_current(entry.rules, today):
+        return "rules_not_current"
+    return None
+
+
+# The adapters this process may use, in manifest order (021-H1): the development synthetic
+# providers when their state file is configured, and the live Instagram (010-C, D-055),
+# YouTube (011-C, D-060), Meta advertising (014-D, D-064) and Shopify (021-B1.1, D-118)
+# adapters when each is enabled and configured and its provider rules are current. A rule that
+# becomes due for review takes effect when the registry is next built, at the API's or
+# worker's next start.
 def build_providers(settings: Settings, today: date | None = None) -> dict[str, ConnectorProvider]:
     registry: dict[str, ConnectorProvider] = {}
-    if settings.connector_synthetic_state is not None:
-        state = settings.connector_synthetic_state
-        registry["synthetic"] = SyntheticProvider(state)
-        registry["synthetic_instagram"] = SyntheticInstagramProvider(
-            state.with_name(state.stem + "-instagram" + state.suffix)
-        )
-        registry["synthetic_youtube"] = SyntheticYouTubeProvider(
-            state.with_name(state.stem + "-youtube" + state.suffix)
-        )
-        registry["synthetic_meta_ads"] = SyntheticMetaAdsProvider(
-            state.with_name(state.stem + "-meta-ads" + state.suffix)
-        )
-        registry["synthetic_meta_capi"] = SyntheticMetaCapiProvider(
-            state.with_name(state.stem + "-meta-capi" + state.suffix)
-        )
-        # 021-B1.1 (D-118): the Shopify-shaped store twin; read_all_orders follows the
-        # operator's approval setting, as for the live adapter (A2).
-        registry["synthetic_shopify"] = SyntheticShopifyProvider(
-            state.with_name(state.stem + "-shopify" + state.suffix),
-            all_orders=settings.shopify_all_orders_approved,
-        )
-    if settings.connector_instagram_enabled and rules_allow("instagram", today or now_utc().date()):
-        registry["instagram"] = InstagramProvider(
-            settings.instagram_app_id, settings.instagram_app_secret.get_secret_value()
-        )
-    if settings.connector_youtube_enabled and rules_allow("youtube", today or now_utc().date()):
-        registry["youtube"] = YouTubeProvider(
-            settings.youtube_client_id, settings.youtube_client_secret.get_secret_value()
-        )
-    # 014-D (D-064 D12): the Meta advertising adapters, each only while its rules are current.
-    if settings.connector_meta_ads_enabled:
-        meta = (
-            settings.meta_ads_app_id,
-            settings.meta_ads_app_secret.get_secret_value(),
-            settings.meta_ads_config_id,
-        )
-        for name, adapter in (("meta_ads", MetaAdsProvider), ("meta_capi", MetaCapiProvider)):
-            if rules_allow(name, today or now_utc().date()):
-                registry[name] = adapter(*meta)
-    # 021-B1.1 (D-118): the live Shopify adapter, only while its rules are current.
-    if settings.connector_shopify_enabled and rules_allow("shopify", today or now_utc().date()):
-        registry["shopify"] = ShopifyProvider(
-            settings.shopify_client_id,
-            settings.shopify_client_secret.get_secret_value(),
-            all_orders=settings.shopify_all_orders_approved,
-        )
+    for entry in manifest.MANIFESTS:
+        if registration_reason(entry, settings, today or now_utc().date()) is None:
+            registry[entry.provider] = entry.build(settings)
     return registry
+
+
+# 021-H1 (D-120, HE-02): what a client's members are offered when they connect an account.
+# A registered provider is available, or test_accounts_only while the operator has not stated
+# that its provider review lets any customer account connect (connector_customer_access), or
+# plan_limit_reached while the agency has no connection left on its plan. A live provider that
+# is not registered is listed as not_enabled with the reason; a stand-in that is not registered
+# is not listed. The requirements come from the adapter's capability: the account a connect
+# names, the agent approval version it carries (011 D13) and the account types it needs.
+@dataclass(frozen=True)
+class CatalogEntry:
+    provider: str
+    family: str
+    lane: str
+    availability: Literal["available", "test_accounts_only", "not_enabled", "plan_limit_reached"]
+    reason: Literal["switched_off", "rules_not_current"] | None
+    account: str | None
+    approval: str | None
+    account_types: tuple[str, ...]
+    synthetic: bool
+
+    @property
+    def connectable(self) -> bool:
+        return self.availability in {"available", "test_accounts_only"}
+
+
+def provider_catalog(
+    session: Session,
+    settings: Settings,
+    registry: Mapping[str, ConnectorProvider],
+    agency_id: UUID,
+    today: date | None = None,
+) -> list[CatalogEntry]:
+    try:
+        plans.require_capacity(session, agency_id, "connections")
+        full = False
+    except plans.PlanLimitReached:
+        full = True
+    day = today or now_utc().date()
+    entries = []
+    for entry in sorted(manifest.MANIFESTS, key=lambda item: item.synthetic):
+        provider = registry.get(entry.provider)
+        if provider is None and entry.synthetic:
+            continue
+        if provider is None:
+            availability = "not_enabled"
+            reason = registration_reason(entry, settings, day) or "rules_not_current"
+            capability = entry.capability(settings)
+        else:
+            reason, capability = None, provider.capability
+            if full:
+                availability = "plan_limit_reached"
+            elif entry.synthetic or entry.provider in settings.connector_customer_access:
+                availability = "available"
+            else:
+                availability = "test_accounts_only"
+        entries.append(
+            CatalogEntry(
+                provider=entry.provider,
+                family=entry.family,
+                lane=entry.lane,
+                availability=availability,
+                reason=reason,
+                account=capability.named_account,
+                approval=capability.agent_disclosure,
+                account_types=entry.account_types,
+                synthetic=entry.synthetic,
+            )
+        )
+    return entries
 
 
 # The stream names a provider synchronizes, in declaration order.
