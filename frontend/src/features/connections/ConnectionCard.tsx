@@ -19,10 +19,7 @@ import { ProviderMark, useProviderName } from './ProviderMark';
 import { providerOf } from './providers';
 import { ReconnectDialog } from './ReconnectDialog';
 import { StreamLabel, SyncDialog, type SyncRequested } from './SyncDialog';
-import { anythingToRequest, hasOpenRun, underWay } from './syncRules';
-
-/** How often a card asks again while a run of the connection or of one of its streams is queued or running. */
-const WATCH_MS = 5000;
+import { anythingToRequest, coveragePollInterval, hasOpenRun } from './syncRules';
 
 function StatusBadge({ connection }: { connection: Connection }) {
   if (connection.status === 'reconnect_required') {
@@ -222,15 +219,17 @@ export function ConnectionCard({ agencyId, clientId, connection, manager }: Conn
 
   const coverage = useQuery({
     ...coverageQuery(agencyId, clientId, connection.id),
-    refetchInterval: (query) => (underWay(query.state.data) ? WATCH_MS : false),
+    refetchInterval: (query) => coveragePollInterval(query.state.data),
+    // A background tab can miss a long delay's timer; refresh stale open-run coverage on return.
+    refetchOnWindowFocus: (query) => coveragePollInterval(query.state.data) !== false,
   });
   const refresh = () => queryClient.invalidateQueries({ queryKey: connectionsKey(agencyId, clientId) });
 
-  // The news says the run waits or runs, so it ends once a coverage read after the request shows
-  // the stream without an open run: the stream's own row then says how the run ended.
+  // The acknowledgment describes the state returned when the request was accepted. End it when
+  // newer coverage names a different state or kind; the stream row supplies the current status.
   if (requested && coverage.isSuccess && coverage.dataUpdatedAt !== requested.basis) {
     const stream = coverage.data.streams.find((item) => item.stream === requested.request.stream);
-    if (!stream || !hasOpenRun(stream)) setRequested(null);
+    if (!stream || stream.sync.state !== requested.request.status || stream.sync.kind !== requested.request.kind) setRequested(null);
   }
 
   const again = useMutation({

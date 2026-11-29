@@ -1,3 +1,4 @@
+import { focusManager } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -795,7 +796,14 @@ describe('requesting a sync of one stream', () => {
     expect(account.queryByRole('button', { name: 'Sync' })).not.toBeInTheDocument();
   });
 
-  it('ends the news of a request once a later read shows the stream without an open run (A1-06)', async () => {
+  it.each([
+    ['finished', quiet, null],
+    ['running', run('running'), 'Reading now'],
+    ['delayed', run('delayed', 'incremental', 'rate_limited'), 'Delayed'],
+    ['paused for its budget', run('budget_stopped', 'incremental', 'budget_exhausted'), 'Paused for today'],
+    ['failed', run('failed', 'incremental', 'permanent'), 'Failed'],
+    ['replaced by a backfill', run('queued', 'backfill'), 'Waiting to start'],
+  ] as const)('ends the accepted-request notice when the latest run is %s (A1-06)', async (_state, next, liveLabel) => {
     let now = quiet as ReturnType<typeof run>;
     fakeApi(
       serving([connection()], {}, {
@@ -816,12 +824,13 @@ describe('requesting a sync of one stream', () => {
     expect(await account.findByRole('status')).toHaveTextContent('It is waiting to start.');
     expect(await account.findByText('Waiting to start')).toBeInTheDocument();
 
-    // The worker finished the run: the next read of the coverage ends the news.
-    now = quiet;
+    // The acknowledgment must not contradict newer authoritative coverage, including an open run.
+    now = next;
     vi.setSystemTime(new Date('2026-11-26T12:00:06Z'));
     await queryClient.invalidateQueries({ queryKey: clientKey(agency.id, client.id) });
-    await waitFor(() => expect(account.queryByRole('status')).not.toBeInTheDocument());
-    expect(account.queryByText('Waiting to start')).not.toBeInTheDocument();
+    if (liveLabel) expect(await account.findByText(liveLabel, { exact: true })).toBeInTheDocument();
+    await waitFor(() => expect(account.queryByRole('status')).not.toBeInTheDocument(), { timeout: 2000 });
+    expect(account.queryByText(/It is waiting to start\./)).not.toBeInTheDocument();
   });
 
   it('keeps a late answer for one client off the page of the next client (A1-08)', async () => {
@@ -848,6 +857,55 @@ describe('requesting a sync of one stream', () => {
     expect(next.queryByRole('status')).not.toBeInTheDocument();
     expect(screen.queryByText(/was requested/)).not.toBeInTheDocument();
     expect(server.requests.filter((sent) => sent.method === 'POST' && sent.path.includes(otherClient.id))).toEqual([]);
+  });
+
+  it.each([
+    ['delayed', 'rate_limited', 'Delayed'],
+    ['budget_stopped', 'budget_exhausted', 'Paused for today'],
+  ])('refreshes a %s stream at its next attempt without requesting another sync (A1-09)', async (state, reason, label) => {
+    let current = run(state, 'incremental', reason, '2026-11-26T12:00:05Z');
+    const server = fakeApi(
+      serving([connection()], {}, {
+        [`GET ${one}/coverage`]: () => json(200, coverage({ sync: current, streams: [stream('account', { sync: current })] })),
+      }),
+    );
+    openApp(connectionsPath);
+    const account = await card();
+    expect(await account.findByText(label, { exact: true })).toBeInTheDocument();
+    expect(account.getByRole('button', { name: 'Sync' })).toBeDisabled();
+    const reads = server.sent(`GET ${one}/coverage`).length;
+
+    // The worker finishes after its delay. No navigation or explicit query invalidation follows.
+    current = run('idle', null);
+    vi.setSystemTime(new Date('2026-11-26T12:00:06Z'));
+    await waitFor(() => expect(account.getByRole('button', { name: 'Sync' })).toBeEnabled(), { timeout: 7500 });
+    expect(server.sent(`GET ${one}/coverage`).length).toBeGreaterThan(reads);
+    expect(server.sent(`POST ${one}/sync`)).toHaveLength(0);
+    expect(account.queryByText(label, { exact: true })).not.toBeInTheDocument();
+  });
+
+  it('refreshes a paused connection on returning from a background tab (A1-09)', async () => {
+    let current = run('budget_stopped', 'incremental', 'budget_exhausted', '2026-11-27T00:00:00Z');
+    const server = fakeApi(
+      serving([connection()], {}, {
+        [`GET ${one}/coverage`]: () => json(200, coverage({ sync: current, streams: [stream('account', { sync: current })] })),
+      }),
+    );
+    openApp(connectionsPath);
+    const account = await card();
+    expect(await account.findByText('Paused for today', { exact: true })).toBeInTheDocument();
+    expect(account.getByRole('button', { name: 'Sync' })).toBeDisabled();
+
+    focusManager.setFocused(false);
+    try {
+      current = run('idle', null);
+      vi.setSystemTime(new Date('2026-11-27T00:00:01Z'));
+      focusManager.setFocused(true);
+      await waitFor(() => expect(account.getByRole('button', { name: 'Sync' })).toBeEnabled());
+      expect(server.sent(`POST ${one}/sync`)).toHaveLength(0);
+    } finally {
+      focusManager.setFocused(undefined);
+    }
   });
 
   it('shows each stream its own run, and why it waits or failed (A1-09)', async () => {

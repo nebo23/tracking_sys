@@ -16,7 +16,7 @@ Updated snapshot, not a new test run: [PR 24](https://github.com/nebo23/tracking
 
 The planning branch incorporates that merged main at `1b5297f`, preserving its application tree unchanged. The separate local-account branch retains the recorded D-110 numbering collision until that branch is integrated; this preparation does not modify it. Support-address configuration, search, PDF, legal texts, live billing, native rollout, provider access and production retain their applicable gates.
 
-The [D-114 packet](entry-review.md) now prepares the selected features for incremental review and implementation. Start with [021-A1](first-slice-021-a1.md) after its concrete GP-01 implementation scope is approved; do not ask for the high-level capability selection again.
+The [D-114 packet](entry-review.md) prepares the selected features for incremental review and implementation. [021-A1](first-slice-021-a1.md) is implemented under D-115; follow its [independent review](review-021-a1-2026-11-29.md) and the execution tracker. Do not ask for GP-01 or the high-level capability selection again. Later slices retain their concrete decisions.
 
 ## 3. Selected capability inventory
 

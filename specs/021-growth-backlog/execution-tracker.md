@@ -1,6 +1,6 @@
 # Spec 021: execution tracker
 
-Updated: 2026-11-29. This is the delivery map for the selected G01-G22 program. All new application implementation below is **not started**. The documentation packet is prepared; frontend PR 24 is merged. No checkmark here is an implementation result unless accompanied by exact-head evidence.
+Updated: 2026-11-29. This is the delivery map for the selected G01-G22 program. A1 is implemented under D-115 and its independent review is recorded below; later slices are not started. Frontend PR 24 is merged. No checkmark here is an implementation result unless accompanied by exact-head evidence.
 
 ## Preparation evidence
 
@@ -17,7 +17,7 @@ Updated: 2026-11-29. This is the delivery map for the selected G01-G22 program. 
 
 | Slice | Deliverable / G IDs | Dependencies | Required decisions before application changes | Completion evidence |
 |---|---|---|---|---|
-| A1 | Connection recovery / G01,G22 | Completed 018; existing 009 API | GP-01: approved (D-115); verified locally on `codex/spec-021a1-connection-recovery`, awaiting review | A1-01..12 passed: 738 unit tests, journeys 10/13/14/16/20/23 in Chromium and Firefox ([evidence](evidence-021-a1.md)); PR and merge not done |
+| A1 | Connection recovery / G01,G22 | Completed 018; existing 009 API | GP-01: approved (D-115); independently reviewed and corrected on `codex/spec-021a1-connection-recovery`; publication authorized by the owner's review request | Original `0b89237` and its verified correction commit identified in the [review](review-021-a1-2026-11-29.md): 750 unit tests, all static/build checks, 12 targeted Chromium/Firefox cases after the first correction and 6 after the second; A1-01..12 and wider predecessor journeys in the [evidence](evidence-021-a1.md). PR and merge not done |
 | A2 | Installation and continuity / G06,G22 | 003-006; approved destination contract | GP-03 and API/schema if needed | Pending T04/T06/T11 |
 | A3.1 | Tally / G02 | A2 or reviewed existing source-reference contract | GP-02 + Tally fact/field/schema packet | Pending provider and form cases |
 | A3.2 | Typeform / G02 | A3 shared boundary | GP-02 + Typeform-specific packet | Pending provider and form cases |

@@ -1,10 +1,10 @@
 # 021-A1: actionable connection status and historical sync
 
-Status: approved as GP-01 (D-115) and implemented on `codex/spec-021a1-connection-recovery`; verified locally and awaiting review ([evidence](evidence-021-a1.md)). Covers G01 and the connection part of G22. No new endpoint, schema, dependency, provider permission, live call or native migration. Build on the completed Spec 018 interface.
+Status: approved as GP-01 (D-115), implemented and independently reviewed with verified corrections on `codex/spec-021a1-connection-recovery` ([review](review-021-a1-2026-11-29.md), [evidence](evidence-021-a1.md)). Publication is authorized; PR creation and merge remain separate. Covers G01 and the connection part of G22. No new endpoint, schema, dependency, provider permission, live call or native migration. Build on the completed Spec 018 interface.
 
 ## Problem and outcome
 
-OAuth authorization can succeed while no usable data has arrived. The existing connection card already shows status, coverage, freshness, quota and errors, and permits incremental sync. The backend also supports explicit streams and backfill, but `frontend/src/api/connections.ts` currently sends `body: null` from `requestSync`. Complete these controls and their explanations; do not rebuild Connections or claim the runtime lacks them.
+OAuth authorization can succeed while no usable data has arrived. At the original baseline `59b338c`, the connection card showed status, coverage, freshness, quota and errors and permitted incremental sync. The backend supported explicit streams and backfill, but `frontend/src/api/connections.ts` sent `body: null` from `requestSync`. A1 completes these controls and their explanations; do not rebuild Connections or claim the runtime lacks them.
 
 An authorized manager can choose a stream, read what history exists, request an incremental sync or a bounded extension into older history, and understand the resulting pending, delayed, failed or successful state. Read-only users receive accurate status without new mutation privileges.
 

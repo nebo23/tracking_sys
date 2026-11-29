@@ -1,6 +1,6 @@
 # 021-A1 connection recovery: execution evidence
 
-Status: Phase 0 complete at `24d4dc8`; GP-01 approved as recommended on 2026-11-29 (D-115); implemented and verified locally on `codex/spec-021a1-connection-recovery` (sections 6 to 10). Not reviewed, not in a pull request, not merged. Results below are only those actually observed; later phases append their own sections.
+Status: Phase 0 complete at `24d4dc8`; GP-01 approved as recommended on 2026-11-29 (D-115); implemented at `0b89237` and independently reviewed and corrected on `codex/spec-021a1-connection-recovery` (section 11). Publication is authorized by the owner's review request; no pull request or merge has been performed. Results below are only those actually observed, with original implementation and review evidence distinguished.
 
 ## 1. Phase 0 starting point (2026-11-29, Africa/Cairo)
 
@@ -72,12 +72,12 @@ Frontend at `59b338c`:
 - The card's "Sync" button (Arabic "مزامنة") opens a dialog with the server-returned streams. Each option shows its name (unknown names in the API's own word), its stored range or "Nothing stored yet", and its history limit or "Latest state only". A stream with an open run (queued, running, delayed or paused) cannot be chosen and shows its state; the dialog starts on the first stream that can be read.
 - "New data" sends `{"kind":"incremental","stream":...}`. "Older history" sends `{"kind":"backfill","stream":...,"days":n}` and is offered only for a stream with a stored range and a limit above one day; the reason is shown otherwise. The days field starts blank; whole numbers from 1 to min(3650, limit) are accepted, Arabic-Indic digits included; signs, decimals, exponents and text are refused with a sentence and focus, and nothing is sent. The hint names the limit, the oldest stored day and that the provider stops at its own limit.
 - The button is disabled while the coverage is not loaded or every stream has an open run. A second submit while a request is on its way is ignored. Refusals (`sync_required`, `sync_in_progress`, `invalid_backfill`, `invalid_stream`, `connection_not_active`, 403, 404) keep the dialog open with a sentence and read the coverage and the list again; when the account stops being active the dialog closes and Sync is no longer offered.
-- After an accepted request the card says which stream was asked for, the number of older days, and the returned state ("It is waiting to start" or "It is running now"), never that data is ready. The notice ends once a coverage read after the request shows that stream without an open run.
+- After an accepted request the card says which stream was asked for, the number of older days, and the returned state ("It is waiting to start" or "It is running now"), never that data is ready. Following R021A1-01, the notice ends when a later coverage read removes the stream or changes its state or kind; the stream row supplies the current state.
 - An active connection that was never synchronized says "Connected. No data has been read yet." with whether the first read is under way, failed, or still to be requested (by the person or by an owner or admin).
-- A connection with several streams shows each stream's latest run with its reason and next attempt; a failed run whose reason has no sentence says "The sync did not finish." The card asks again every 5 seconds while the connection or any stream has a queued or running run.
+- A connection with several streams shows each stream's latest run with its reason and next attempt; a failed run whose reason has no sentence says "The sync did not finish." The card asks again every 5 seconds while the connection or any stream has a queued or running run. Following R021A1-02, delayed/budget-stopped runs schedule a coverage read at the earliest valid next attempt, bounded between 5 seconds and the browser's maximum timer; stale open-run coverage also refreshes on return to the tab. These are reads only, never new sync requests or quota overrides.
 - A stand-in connection shows "For testing" on its own card.
 
-## 8. Checks at the final tree (2026-11-29)
+## 8. Original implementation checks at `0b89237` (2026-11-29)
 
 All commands ran in `.worktrees/spec-021a1-connection-recovery/frontend`, with `node_modules` linked to the `main` worktree's installed copy (same `package-lock.json`). The tree is the commit that adds this section; its parent is `3830fab`.
 
@@ -128,4 +128,10 @@ No backend test was run: A1 changes no backend file. No live provider, native `t
 - L1 to L3 of section 5 remain. A stream already at its provider's limit can accept a backfill that adds no day; the dialog says the provider stops at its limit but cannot say in advance that nothing is left to read.
 - The Sync button is not offered while the coverage cannot be read; the card then shows the coverage error with Retry.
 - The success notice can end early when a coverage read that started before the request answers after it; the stream's own row still shows the run.
-- Review, a pull request and a merge are not done: they are separate decisions (D-115). The next slices of the program keep their own gates (GP-02 to GP-12).
+- Independent review and its corrections are recorded in [the review report](review-021-a1-2026-11-29.md). PR creation and merge remain separate decisions (D-115). The next slices of the program keep their own gates (GP-02 to GP-12).
+
+## 11. Independent review corrections (2026-11-29)
+
+The owner requested review and publication if verification succeeds. The [review report](review-021-a1-2026-11-29.md) records R021A1-01 (stale request acknowledgment), R021A1-02 (automatic recovery after a delayed/budget-stopped run), and R021A1-03 (program status reconciliation), including the failing regression evidence and final check results. Its correction commit is a child of `0b89237`.
+
+The final full frontend suite passes 750 tests in 42 files, including 95 connection cases and 35 sync-rule cases. Typecheck, lint, API consistency, build and bundle checks pass; the first page remains 831.41 kB. The report distinguishes the two targeted browser passes from the original implementation's wider journey evidence. No backend, schema, API, dependency, provider configuration or live-account change is included.

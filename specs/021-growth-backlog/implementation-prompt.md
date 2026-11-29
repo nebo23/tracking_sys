@@ -2,6 +2,8 @@
 
 Use this document as the master prompt. It is an execution workflow with explicit authority checks, not blanket approval of the pending GP proposals. Preparation revision: 2026-11-29. Starting packet: branch `codex/post-frontend-growth-plan`, directory `specs/021-growth-backlog/`.
 
+Current progress: A1 was approved under D-115 and implemented on `codex/spec-021a1-connection-recovery`. Read [its independent review](review-021-a1-2026-11-29.md) and the tracker first. The original A1 phases below remain a record of its contract, not an instruction to rebuild completed work. Resolve its remaining publication/merge workflow under actual authority, then use the later-slice workflow for A2. Do not ask for GP-01 again.
+
 ## Mission
 
 Continue Connect as one multi-agency product combining social content analytics, revenue attribution and paid advertising measurement. Implement the selected G01-G22 capabilities in small reviewed slices, beginning with reliable connections, then source continuity/forms/bookings/payments, commerce/ads, audience intelligence and later automation/replay. Do not reduce the product to attribution alone or one agency. LinkedIn and X remain deferred under D-063.
@@ -24,7 +26,7 @@ Inspect the relevant code; do not implement from prose alone. The packet's file 
 - D-112 already selects the capability program and the frontend-first order. Do not ask the owner to choose those features again.
 - The frontend prerequisite is satisfied: PR 24 merged at `59b338c24744d343fc67a5557f98c2fb126d739a` under D-113, with the review recorded in `specs/018-react-workspace/merge-review-remaining.md`. Do not wait for the obsolete "Privacy in progress" snapshot or rebuild the completed screens.
 - D-114 authorizes preparing this packet and handoff. The GP rows remain recommendations until an actual owner answer approves them. Starting this prompt alone does not convert them into approved schema, policy or implementation decisions.
-- GP-01 is the smallest next implementation decision. If it is already approved in the current conversation/register, implement A1 directly without asking again. Otherwise finish Phase 0 below, present its exact bounded scope and request GP-01 only. Explain that the remaining gate comes from D-114 and `decision-packet.md`, not a need to reapprove the whole product direction.
+- GP-01 is approved under D-115 and A1 is implemented. Reconcile its reviewed head and remaining PR/merge authority; do not restart A1 or request its approval again. For A2, prepare the exact contract and resolve GP-03 only where required, preserving all other pending GP decisions.
 - A pending replay/AI/provider decision must not block independent approved work. Continue useful preparation for those items without executing their gated effects.
 - D-051 covers verified branch publication within approved scope. PR creation, merge, native rollout, live new providers, customer data, spending, outreach and deployment need their applicable separate authority. No prompt can silently grant them.
 

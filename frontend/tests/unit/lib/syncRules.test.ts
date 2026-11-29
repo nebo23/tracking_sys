@@ -5,6 +5,7 @@ import {
   API_MAX_DAYS,
   anythingToRequest,
   backfillBlock,
+  coveragePollInterval,
   hasOpenRun,
   kindBlock,
   maxBackfillDays,
@@ -107,6 +108,32 @@ describe('what a stream offers', () => {
 });
 
 describe('when a card keeps asking', () => {
+  const now = Date.parse('2026-11-26T12:00:00Z');
+
+  it('waits for the earliest server attempt across streams instead of polling throughout a delay', () => {
+    const delayed = { ...sync('delayed'), next_attempt_at: '2026-11-26T12:10:00Z' };
+    const paused = { ...sync('budget_stopped'), next_attempt_at: '2026-11-27T00:00:00Z' };
+    expect(coveragePollInterval(coverage({ sync: paused, streams: [stream({ sync: paused }), stream({ sync: delayed })] }), now)).toBe(600_000);
+  });
+
+  it('keeps the five-second bound for active or overdue work', () => {
+    const delayed = { ...sync('delayed'), next_attempt_at: '2026-11-26T11:59:00Z' };
+    expect(coveragePollInterval(coverage({ sync: delayed, streams: [] }), now)).toBe(5000);
+    expect(coveragePollInterval(coverage({ sync: sync('running'), streams: [] }), now)).toBe(5000);
+  });
+
+  it('stops when no run has a usable next attempt', () => {
+    expect(coveragePollInterval(undefined, now)).toBe(false);
+    expect(coveragePollInterval(coverage(), now)).toBe(false);
+    const invalid = { ...sync('delayed'), next_attempt_at: 'unknown' };
+    expect(coveragePollInterval(coverage({ sync: invalid, streams: [stream({ sync: sync('budget_stopped') })] }), now)).toBe(false);
+  });
+
+  it('bounds distant retry dates to a valid browser timer', () => {
+    const paused = { ...sync('budget_stopped'), next_attempt_at: '2099-01-01T00:00:00Z' };
+    expect(coveragePollInterval(coverage({ sync: paused, streams: [] }), now)).toBe(2_147_483_647);
+  });
+
   it('asks again while the connection or any of its streams is queued or running', () => {
     expect(underWay(undefined)).toBe(false);
     expect(underWay(coverage())).toBe(false);

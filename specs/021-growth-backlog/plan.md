@@ -1,11 +1,11 @@
 # Plan: Spec 021 selected growth program
 
-Status: implementation preparation under D-114. D-112 selects the capabilities; PR 24/D-113 satisfies the frontend-first prerequisite. No new application implementation is complete in this packet.
+Status: D-112/D-114 preparation followed by A1 implementation under D-115. PR 24/D-113 satisfies the frontend-first prerequisite. See the [A1 review](review-021-a1-2026-11-29.md); later expansion slices remain unimplemented.
 
 ## Delivery order
 
 1. Read the [entry review](entry-review.md), [shared design](design.md) and [decision packet](decision-packet.md).
-2. Start with [021-A1 connection recovery](first-slice-021-a1.md): complete Phase 0 and resolve GP-01 only, then implement its bounded existing-contract UI change when approved.
+2. Complete the review/publication workflow of the implemented [021-A1 connection recovery](first-slice-021-a1.md); GP-01 is approved under D-115. Do not repeat its implementation or approval request. Prepare A2 next, resolving only its concrete prerequisites.
 3. Deliver [Wave A](slices/021-a-content-to-sale.md) in provider-specific units: continuity, forms, bookings/CRM, DM origin, payments and content reporting.
 4. Deliver [Wave B](slices/021-b-commerce-advertising.md): Shopify/WooCommerce, Salla/Zid/custom stores, Meta/Google Ads, additional social and organic-paid reporting.
 5. Deliver [Wave C](slices/021-c-audience-intelligence.md): aggregate audience, explainable intent, declared fit, observed value/cohorts and content analysis.

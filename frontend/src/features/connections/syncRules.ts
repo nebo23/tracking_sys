@@ -20,6 +20,22 @@ export const runningNow = (stream: Pick<StreamCoverage, 'sync'>): boolean => str
 export const underWay = (coverage: Coverage | undefined): boolean =>
   coverage !== undefined && (coverage.sync.state === 'queued' || coverage.sync.state === 'running' || coverage.streams.some(runningNow));
 
+/**
+ * Read active runs every five seconds. A delayed run instead waits until the server's next
+ * attempt, then reads coverage only; the browser never queues work or bypasses a quota. The
+ * upper bound prevents a distant timestamp overflowing the browser's timer into a tight loop.
+ */
+export function coveragePollInterval(coverage: Coverage | undefined, now = Date.now()): number | false {
+  if (!coverage) return false;
+  if (underWay(coverage)) return 5000;
+  const attempts = [coverage.sync, ...coverage.streams.map((stream) => stream.sync)]
+    .filter((sync) => (sync.state === 'delayed' || sync.state === 'budget_stopped') && sync.next_attempt_at)
+    .map((sync) => Date.parse(sync.next_attempt_at ?? ''))
+    .filter(Number.isFinite);
+  if (attempts.length === 0) return false;
+  return Math.max(5000, Math.min(2_147_483_647, Math.min(...attempts) - now));
+}
+
 /** The kind of the stream's open run, or null when it has none. A stream has at most one open run. */
 export function openRun(stream: StreamCoverage): SyncKind | null {
   if (!openStates.has(stream.sync.state)) return null;

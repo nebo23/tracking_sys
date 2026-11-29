@@ -14,11 +14,11 @@ Status: preparation is separate from application implementation. Detailed delive
 
 ## First implementation
 
-- [ ] Reconcile the packet with current main and inspect actual code/test harness.
-- [ ] Record approval or amendment of GP-01; do not request high-level scope again.
-- [ ] Implement A1 typed stream/backfill actions and status explanations.
-- [ ] Verify A1-01..12, affected browser journeys and required frontend checks.
-- [ ] Record exact-head evidence, review and authorized publication; no implied PR/merge.
+- [x] Reconcile the packet with current main and inspect actual code/test harness.
+- [x] Record GP-01 approval under D-115; do not request it again.
+- [x] Implement A1 typed stream/backfill actions and status explanations.
+- [x] Verify A1-01..12, affected browser journeys and required frontend checks.
+- [x] Record exact-head evidence, independent review corrections and publication authority; no implied PR/merge.
 
 ## Remaining program
 
