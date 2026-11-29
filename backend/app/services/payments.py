@@ -268,6 +268,15 @@ class PaymentSourceAdmin(TenancyService):
             require_paymob(self.settings, self._today())
             # 021-B1.1 (D-118 A1): reactivating a source starts posting again.
             overlap = self._overlap(agency_id, client_id, confirm_no_overlap)
+        elif (
+            live is not None
+            and source.status == "active"
+            and status != "disabled"
+            and set(live) - set(source.live_integration_ids)
+        ):
+            # Merge review R021B11-03: a newly declared live integration of an active source
+            # starts posting payments that a store gateway may also record.
+            overlap = self._overlap(agency_id, client_id, confirm_no_overlap)
         if name is not None:
             source.name = self._name(name)
         if status is not None:

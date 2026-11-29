@@ -5,10 +5,11 @@ its payments (GP-04): the store (Shopify posts them) or another connected source
 nothing). A gateway's first posting locks the choice (409 authority_locked). Giving a gateway
 store authority while the client has an active payment source, such as Paymob, needs the
 explicit confirmation that the same payments do not also reach that source (amendment A1,
-409 overlap_confirmation_required); the reverse order, a payment source added or reactivated
-while a store has store-authority gateways, is checked by app.services.payments with
-store_authority_present. Each change and each confirmation is audited, and the store's next
-read is queued, which posts the held facts of a decided gateway first.
+409 overlap_confirmation_required); the reverse order, a payment source added, reactivated or
+given another live integration while a store has store-authority gateways, is checked by
+app.services.payments with store_authority_present. Each change and each confirmation is
+audited, and the store's next read is queued, which posts the held facts of a decided gateway
+first.
 
 The summary, for readers with finance:read, gives the store's history limit (A2), its last read,
 the counts per outcome, the posted, declared and held amounts per currency and each gateway

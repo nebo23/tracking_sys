@@ -12,7 +12,7 @@ import time
 from datetime import timedelta
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from alembic import command
@@ -32,6 +32,7 @@ from app.models import (
     ConnectorConnection,
     ConnectorSyncRun,
     LedgerProjectionState,
+    ReportExport,
     RevenueEvidence,
 )
 from app.security import now_utc
@@ -606,6 +607,111 @@ def test_a_payment_recorded_by_paymob_posts_once(lab):
     assert egp is not None and egp["captured"] == "1000.00"
 
 
+def test_refunds_that_can_never_resolve_do_not_block_held_payments(lab, monkeypatch):
+    # Merge review R021B11-01: refunds whose parent is an authorization stay unresolved for
+    # good. However many there are, a held sale of the same gateway still posts once its
+    # gateway is decided, without its order being read again.
+    from app.commerce import store
+
+    monkeypatch.setattr(store, "HELD_BATCH", 5)
+    w = lab.w
+    refunds = [{"kind": "AUTHORIZATION", "amount": "30.00"}] + [
+        {"kind": "REFUND", "amount": "1.00", "parent": tx(7100)} for _ in range(6)
+    ]
+    lab.order(71, days_ago=20, transactions=refunds)
+    lab.order(72, days_ago=10, transactions=[{"kind": "SALE", "amount": "40.00"}])
+    connection = lab.connect("owner_a", w.a, w.a1)
+    lab.drain()
+    before = lab.facts(connection)
+    assert before["7200"] == "held_authority"
+    assert [before[f"71{index:02d}"] for index in range(1, 7)] == ["parent_unresolved"] * 6
+    chosen = lab.gateway("owner_a", w.a, w.a1, connection, "shopify_payments", "store")
+    assert chosen.status_code == 200, chosen.text
+    lab.drain()
+    after = lab.facts(connection)
+    assert after["7200"] == "posted"
+    assert [after[f"71{index:02d}"] for index in range(1, 7)] == ["parent_unresolved"] * 6
+    assert [row.operation_id for row in lab.evidence(intake="shopify")] == [tx(7200)]
+
+
+def test_a_covered_gateway_given_to_the_store_posts_its_earlier_payments(lab):
+    # Merge review R021B11-02: a gateway first left to another source, then given to the store
+    # before anything posted, posts the payments it had covered, refunds after their sales.
+    w = lab.w
+    lab.order(
+        61,
+        days_ago=10,
+        transactions=[
+            {"kind": "SALE", "gateway": "paymob", "amount": "250.00", "currency": "EGP"},
+            {
+                "kind": "REFUND",
+                "gateway": "paymob",
+                "amount": "50.00",
+                "currency": "EGP",
+                "parent": tx(6100),
+            },
+        ],
+    )
+    connection = lab.connect("owner_a", w.a, w.a1)
+    lab.drain()
+    covered = lab.gateway("owner_a", w.a, w.a1, connection, "paymob", "other_source")
+    assert covered.status_code == 200, covered.text
+    lab.drain()
+    assert lab.facts(connection) == {"6100": "covered_elsewhere", "6101": "covered_elsewhere"}
+    assert lab.evidence(intake="shopify") == []
+    given = lab.gateway("owner_a", w.a, w.a1, connection, "paymob", "store")
+    assert given.status_code == 200, given.text
+    lab.drain()
+    assert lab.facts(connection) == {"6100": "posted", "6101": "posted"}
+    posted = lab.evidence(intake="shopify")
+    assert [(row.operation_id, row.kind) for row in posted] == [
+        (tx(6100), "sale"),
+        (tx(6101), "refund"),
+    ]
+    egp = lab.verified(lab.revenue(), "EGP")
+    assert egp is not None and egp["captured"] == "250.00"
+    locked = lab.gateway("owner_a", w.a, w.a1, connection, "paymob", "other_source")
+    assert (locked.status_code, locked.json()) == (409, {"error": "authority_locked"})
+
+
+def test_new_live_integrations_need_the_overlap_confirmation(lab):
+    # Merge review R021B11-03: declaring another live integration on an active payment source
+    # can route the store's payments through that source as well, so it needs the same
+    # confirmation as adding or reactivating a source (D-118 A1).
+    w = lab.w
+    lab.order(81, transactions=[{"kind": "SALE"}])
+    connection = lab.connect("owner_a", w.a, w.a1)
+    lab.drain()
+    store_chosen = lab.gateway("owner_a", w.a, w.a1, connection, "shopify_payments", "store")
+    assert store_chosen.status_code == 200, store_chosen.text
+    created = lab.paymob_source(confirm_no_overlap=True)
+    assert created.status_code == 201, created.text
+    path = f"/agencies/{w.a}/clients/{w.a1}/payment-sources/{created.json()['id']}"
+    browser = lab.browser("owner_a")
+    renamed = browser.patch(path, json={"name": "Renamed Paymob"})
+    assert renamed.status_code == 200, renamed.text
+    same = browser.patch(path, json={"live_integration_ids": [LIVE_INTEGRATION]})
+    assert same.status_code == 200, same.text
+    added = [LIVE_INTEGRATION, LIVE_INTEGRATION + 1]
+    refused = browser.patch(path, json={"live_integration_ids": added})
+    assert (refused.status_code, refused.json()) == (
+        409,
+        {"error": "overlap_confirmation_required"},
+    )
+    confirmed = browser.patch(
+        path, json={"live_integration_ids": added, "confirm_no_overlap": True}
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    assert sorted(confirmed.json()["live_integration_ids"]) == added
+    with Session(w.db.migration) as session:
+        count = session.scalar(
+            select(func.count())
+            .select_from(AuditEvent)
+            .where(AuditEvent.action == "payment_source.overlap_confirmed")
+        )
+    assert count == 2
+
+
 def test_notifications_trigger_reads_and_compliance_topics(lab):
     w = lab.w
     connection = lab.connect("owner_a", w.a, w.a1)
@@ -708,6 +814,21 @@ def test_disconnect_erases_the_store_and_rebuilds_the_ledger(lab):
     assert [row.intake for row in lab.evidence()] == ["paymob", "shopify"]
     with Session(w.db.migration) as session:
         generation = session.get(LedgerProjectionState, w.a1).generation
+    # A retained revenue export of the client holds the store's sales, so the erasure revokes
+    # it (SH-7); it names no connection, so only the store erasure can revoke it.
+    export = uuid4()
+    with w.db.migration.begin() as connection_db:
+        connection_db.execute(
+            text(
+                "INSERT INTO report_exports (id, agency_id, client_id, family, parameters, "
+                "period_start, period_end, includes_financials, source, "
+                "requested_by_membership_id, status, created_at, stored_at, expires_at, "
+                "row_count, byte_size, report_revision) VALUES (:id, :agency, :client, "
+                "'revenue', '{}'::jsonb, '2026-11-01', '2026-11-03', true, 'manual', :member, "
+                "'ready', now(), now(), now() + interval '7 days', 1, 10, repeat('a', 64))"
+            ),
+            {"id": export, "agency": w.a, "client": w.a1, "member": w.owner_a},
+        )
     response = lab.browser("owner_a").post(lab.base(w.a, w.a1, connection) + "/disconnect")
     assert response.status_code == 202, response.text
     lab.drain()
@@ -720,6 +841,8 @@ def test_disconnect_erases_the_store_and_rebuilds_the_ledger(lab):
         assert state.generation == generation + 1
         row = session.get(ConnectorConnection, connection)
         assert (row.status, row.revocation_status) == ("disconnected", "done")
+        stored = session.get(ReportExport, export)
+        assert (stored.status, stored.revoked_reason) == ("revoked", "disconnection")
     report = lab.revenue()
     assert lab.verified(report) is None
     assert lab.verified(report, "EGP")["captured"] == "1000.00"

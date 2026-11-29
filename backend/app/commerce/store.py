@@ -11,8 +11,12 @@ its gateway gets an authority row the first time it is seen (unassigned), and
 app.commerce.mapping decides its outcome. A posting decision appends one 007-A evidence record:
 the transaction ID is both delivery and operation ID under the source account
 shopify:<shop ID>, so a re-read is an exact redelivery and is stored once; the first posting of
-a gateway locks its authority (GP-04). Before the page itself, facts held by a gateway that has
-since been decided are decided again, oldest first, at most HELD_BATCH per page.
+a gateway locks its authority (GP-04). Before the page itself, facts that a later choice can
+change are decided again, oldest first, at most HELD_BATCH per page: those held by a gateway
+that has since been decided, those another source covered for a gateway the store now records,
+and refunds that wait for a parent that can still change. A refund whose parent can never post
+(an authorization, a failed or unsupported transaction) is not selected again, so it cannot
+crowd the batch (merge review R021B11-01 and R021B11-02).
 
 Receipts are applied inline while the work stays small, as for a CSV commit; otherwise the
 projection catches up after the page (after_page) and ledger reads fail closed meanwhile.
@@ -23,13 +27,15 @@ from collections.abc import Iterable
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import Engine, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import Engine, and_, exists, false, func, or_, select
+from sqlalchemy.orm import Session, aliased
 
 from app.advertising.currencies import currency as allowed_currency
 from app.advertising.currencies import decimal_text
 from app.commerce.mapping import (
+    FOLLOWED,
     POSTED,
+    SALE_KINDS,
     Decision,
     Fact,
     InvalidFact,
@@ -45,7 +51,8 @@ from app.services.declarations import INLINE_RECEIPT_WORK
 from app.services.revenue import append_evidence, content_digest, lock_revenue
 
 HELD_BATCH = 500
-RELEASED = ("held_authority", "parent_unresolved")
+# Parent outcomes after which a refund that waited for its parent may decide differently.
+RESOLVING = POSTED | FOLLOWED | {"pending"}
 logger = logging.getLogger("tracking")
 
 
@@ -252,22 +259,43 @@ def _gateways(
     return rows
 
 
-# The held facts of gateways that now have an authority, oldest first, at most HELD_BATCH.
+# The facts of decided gateways that their choice can still change, oldest first, at most
+# HELD_BATCH: held facts, facts another source covered for a gateway the store now records,
+# and refunds whose parent is not stored yet or can still post.
 def _held(
     session: Session, connection: ConnectorConnection, gateways: dict[str, CommerceGateway]
 ) -> list[CommerceTransaction]:
     decided = [name for name, row in gateways.items() if row.authority != "unassigned"]
     if not decided:
         return []
+    recorded = [name for name, row in gateways.items() if row.authority == "store"]
+    fact = CommerceTransaction
+    parent = aliased(CommerceTransaction)
+    same_parent = and_(
+        parent.connection_id == fact.connection_id, parent.transaction_ref == fact.parent_ref
+    )
+    waiting = and_(
+        fact.outcome == "parent_unresolved",
+        fact.parent_ref.is_not(None),
+        or_(
+            ~exists().where(same_parent),
+            exists().where(same_parent, parent.kind.in_(SALE_KINDS), parent.outcome.in_(RESOLVING)),
+        ),
+    )
+    covered = (
+        and_(fact.outcome == "covered_elsewhere", fact.gateway.in_(recorded))
+        if recorded
+        else false()
+    )
     return list(
         session.scalars(
-            select(CommerceTransaction)
+            select(fact)
             .where(
-                CommerceTransaction.connection_id == connection.id,
-                CommerceTransaction.outcome.in_(RELEASED),
-                CommerceTransaction.gateway.in_(decided),
+                fact.connection_id == connection.id,
+                fact.gateway.in_(decided),
+                or_(fact.outcome == "held_authority", waiting, covered),
             )
-            .order_by(CommerceTransaction.processed_at, CommerceTransaction.transaction_ref)
+            .order_by(fact.processed_at, fact.transaction_ref)
             .limit(HELD_BATCH)
         )
     )
