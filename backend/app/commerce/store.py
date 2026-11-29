@@ -252,21 +252,18 @@ def _gateways(
     return rows
 
 
-def _release_held(
-    page: _Page,
-    gateways: dict[str, CommerceGateway],
-    stored: dict[str, CommerceTransaction],
-    shop_id: str,
-    now: datetime,
-) -> None:
+# The held facts of gateways that now have an authority, oldest first, at most HELD_BATCH.
+def _held(
+    session: Session, connection: ConnectorConnection, gateways: dict[str, CommerceGateway]
+) -> list[CommerceTransaction]:
     decided = [name for name, row in gateways.items() if row.authority != "unassigned"]
     if not decided:
-        return
-    rows = list(
-        page.session.scalars(
+        return []
+    return list(
+        session.scalars(
             select(CommerceTransaction)
             .where(
-                CommerceTransaction.connection_id == page.connection.id,
+                CommerceTransaction.connection_id == connection.id,
                 CommerceTransaction.outcome.in_(RELEASED),
                 CommerceTransaction.gateway.in_(decided),
             )
@@ -274,6 +271,16 @@ def _release_held(
             .limit(HELD_BATCH)
         )
     )
+
+
+def _release_held(
+    page: _Page,
+    gateways: dict[str, CommerceGateway],
+    stored: dict[str, CommerceTransaction],
+    shop_id: str,
+    rows: list[CommerceTransaction],
+    now: datetime,
+) -> None:
     parents = {row.parent_ref for row in rows if row.parent_ref} - set(stored)
     if parents:
         for row in page.session.scalars(
@@ -328,9 +335,13 @@ def store_page(
     shop_id = known if isinstance(known, str) and known.isdigit() else None
     if shops and shops != {shop_id}:
         raise ValueError("A store page carries its own store.")
-    writer = _Page(session, connection, received, len(facts))
-    if shop_id is not None:
-        _release_held(writer, gateways, stored, shop_id, now)
+    # The page appends its own facts and the held facts it releases: both count toward the
+    # inline projection bound, so a large release is projected after the page, outside the
+    # client's revenue lock (D-076, R0607-11).
+    held = _held(session, connection, gateways) if shop_id is not None else []
+    writer = _Page(session, connection, received, len(facts) + len(held))
+    if shop_id is not None and held:
+        _release_held(writer, gateways, stored, shop_id, held, now)
     for fact in facts:
         row = _upsert(session, connection, fact, stored.get(fact.ref), now)
         session.flush()

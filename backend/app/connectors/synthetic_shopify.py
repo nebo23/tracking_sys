@@ -252,6 +252,50 @@ class SyntheticShopifyProvider(SyntheticProvider):
                 )
         return ref
 
+    # Test control for load cases (T18): `count` orders of one successful sale each, numbered
+    # from `first`, updated evenly between `start` and `end`, written in one transaction.
+    def add_sales(
+        self,
+        shop: str,
+        first: int,
+        count: int,
+        *,
+        start: datetime,
+        end: datetime,
+        gateway: str = "shopify_payments",
+        amount: str = "10.00",
+        currency: str = "USD",
+    ) -> None:
+        step = (end - start) / max(count, 1)
+        orders, transactions = [], []
+        with self._transaction() as connection:
+            seq = connection.execute("SELECT count(*) FROM transactions").fetchone()[0]
+            for index in range(count):
+                moment = api.iso(start + step * index)
+                order_ref = f"gid://shopify/Order/{first + index}"
+                orders.append((order_ref, shop, moment))
+                transactions.append(
+                    (
+                        f"gid://shopify/OrderTransaction/{first + index}",
+                        shop,
+                        order_ref,
+                        gateway,
+                        amount,
+                        currency,
+                        moment,
+                        seq + index,
+                    )
+                )
+            connection.executemany(
+                "INSERT INTO orders (ref, shop, updated_at, test) VALUES (?, ?, ?, 0)", orders
+            )
+            connection.executemany(
+                "INSERT INTO transactions (ref, shop, order_ref, kind, status, test, gateway, "
+                "manual, amount, currency, parent, processed_at, seq) VALUES "
+                "(?, ?, ?, 'SALE', 'SUCCESS', 0, ?, 0, ?, ?, NULL, ?, ?)",
+                transactions,
+            )
+
     # Test control standing in for the merchant uninstalling the app in the Shopify admin.
     def uninstall(self, shop: str) -> None:
         with self._transaction() as connection:
@@ -734,6 +778,10 @@ def orders_page(
         count = position.count + len(page.orders)
         if count >= api.ANCHOR_LIMIT and page.orders:
             anchor = max(position.anchor, page.orders[-1].updated_at)
+            if anchor <= position.anchor:
+                # Every order read since the anchor shares its update time: a new window
+                # would read the same orders again, so the read fails and says why.
+                raise ProviderError(ErrorKind.PERMANENT, "window_too_large")
             following = api.Position(position.since, position.until, anchor, 0, None)
         else:
             following = api.Position(

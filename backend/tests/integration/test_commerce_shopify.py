@@ -7,6 +7,8 @@ Paymob, and every identity, store, token and amount is synthetic.
 """
 
 import json
+import threading
+import time
 from datetime import timedelta
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
@@ -33,7 +35,7 @@ from app.models import (
     RevenueEvidence,
 )
 from app.security import now_utc
-from app.services.connectors import process_connectors
+from app.services.connectors import EXCLUSIVE_LOCK_NAMESPACE, _account_key, process_connectors
 from tests.paymob_callbacks import LIVE_INTEGRATION, TEST_SECRET, sale, signed
 
 pytestmark = pytest.mark.integration
@@ -312,6 +314,101 @@ def test_a_store_bound_elsewhere_is_refused_before_any_exchange(lab):
     assert live == 1
 
 
+def test_concurrent_callbacks_for_one_store_install_it_once(lab):
+    # Two agencies approve the same store at the same moment: both callbacks wait on the
+    # store's advisory lock, one installs, the other is refused before any exchange (T01, T03).
+    w = lab.w
+    first = lab.store.approve(lab.start("owner_a", w.a, w.a1))
+    second = lab.store.approve(lab.start("owner_b", w.b, w.b1))
+    exchanges = sum(1 for operation, _ in lab.store.calls() if operation == "exchange")
+    key = _account_key("synthetic_shopify", SHOP)
+    results: dict[str, object] = {}
+
+    def run(name, items):
+        try:
+            results[name] = lab.callback(name, items)
+        except Exception as error:  # noqa: BLE001 - reported by the assertion below
+            results[name] = error
+
+    holder = w.db.migration.connect()
+    threads = [
+        threading.Thread(target=run, args=("owner_a", first)),
+        threading.Thread(target=run, args=("owner_b", second)),
+    ]
+    try:
+        holder.execute(select(func.pg_advisory_lock(EXCLUSIVE_LOCK_NAMESPACE, key)))
+        holder.commit()
+        for thread in threads:
+            thread.start()
+        waiting = 0
+        for _ in range(100):
+            waiting = holder.execute(
+                text(
+                    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' "
+                    "AND classid = :namespace AND objid = :key AND NOT granted"
+                ),
+                {"namespace": EXCLUSIVE_LOCK_NAMESPACE, "key": key},
+            ).scalar_one()
+            holder.commit()
+            if waiting == 2:
+                break
+            time.sleep(0.02)
+        assert waiting == 2
+    finally:
+        holder.execute(select(func.pg_advisory_unlock(EXCLUSIVE_LOCK_NAMESPACE, key)))
+        holder.commit()
+        holder.close()
+        for thread in threads:
+            thread.join(30)
+    outcomes = sorted(
+        "connected" if isinstance(item, dict) and item.get("result") == "connected" else str(item)
+        for item in results.values()
+    )
+    assert outcomes == ["connected", str({"error": "account_already_connected"})], results
+    assert sum(1 for operation, _ in lab.store.calls() if operation == "exchange") == exchanges + 1
+    with Session(w.db.migration) as session:
+        live = session.scalar(
+            select(func.count())
+            .select_from(ConnectorConnection)
+            .where(ConnectorConnection.external_account_id == SHOP)
+        )
+    assert live == 1
+
+
+def test_a_refused_refresh_keeps_or_stops_the_connection_by_its_reason(lab):
+    # A rejected client (the secret changed) fails runs and keeps the connection active; a
+    # refused grant requires a reconnect (T02, T09).
+    w = lab.w
+    connection = lab.connect("owner_a", w.a, w.a1)
+    lab.drain()
+
+    def expire_and_read():
+        with Session(w.db.migration) as session:
+            session.execute(
+                text(
+                    "UPDATE connector_token_secrets "
+                    "SET provider_expires_at = now() - interval '1 minute' "
+                    "WHERE connection_id = :c AND kind = 'access_token' AND status <> 'destroyed'"
+                ),
+                {"c": connection},
+            )
+            session.commit()
+        sync = lab.browser("owner_a").post(lab.base(w.a, w.a1, connection) + "/sync")
+        assert sync.status_code == 202, sync.text
+        lab.worker()
+        with Session(w.db.migration) as session:
+            return session.get(ConnectorConnection, connection)
+
+    lab.store.set_behavior("refresh", "client_rejected")
+    stored = expire_and_read()
+    assert stored is not None and stored.status == "active"
+    assert ("refresh", "client_rejected") in lab.store.calls()
+    lab.store.set_behavior("refresh", "invalid_grant")
+    stored = expire_and_read()
+    assert stored is not None
+    assert (stored.status, stored.status_reason) == ("reconnect_required", "credential_expired")
+
+
 def test_the_callback_query_and_store_are_verified(lab):
     w = lab.w
     url = lab.start("owner_a", w.a, w.a1)
@@ -387,6 +484,41 @@ def test_read_all_orders_is_requested_only_when_approved(lab, tmp_path):
         lab.base(w.a, w.a1, connection) + "/sync", json={"kind": "backfill", "days": 30}
     )
     assert backfill.status_code == 202, backfill.text
+
+
+def test_a_large_release_is_projected_after_the_page(lab, monkeypatch):
+    # Releasing many held payments after a choice stores their evidence on the page and leaves
+    # the ledger projection to the catch-up outside the client's revenue lock (found by the T18
+    # measurement: the page had counted only its own facts toward the inline bound).
+    from app.commerce import store as commerce_store
+
+    w = lab.w
+    now = now_utc()
+    lab.store.add_sales(
+        SHOP, 7_000_000, 210, start=now - timedelta(days=3), end=now - timedelta(hours=1)
+    )
+    connection = lab.connect("owner_a", w.a, w.a1)
+    lab.drain()
+    assert set(lab.facts(connection).values()) == {"held_authority"}
+    first: dict[str, bool] = {}
+    original = commerce_store.append_evidence
+
+    def recording(session, item, *args, project, **kwargs):
+        # A later read of a posted payment is an exact redelivery; only the first append counts.
+        first.setdefault(item.delivery_id, project)
+        return original(session, item, *args, project=project, **kwargs)
+
+    monkeypatch.setattr(commerce_store, "append_evidence", recording)
+    chosen = lab.gateway("owner_a", w.a, w.a1, connection, "shopify_payments", "store")
+    assert chosen.status_code == 200, chosen.text
+    lab.drain()
+    for _ in range(10):
+        if not lab.worker().get("ledger"):
+            break
+    assert len(first) == 210
+    # Only the client's very first evidence is projected inline, so that its projection exists.
+    assert list(first.values()).count(True) <= 1
+    assert lab.verified(lab.revenue())["captured"] == "2100.00"
 
 
 def test_overlap_needs_confirmation_in_both_orders(lab):

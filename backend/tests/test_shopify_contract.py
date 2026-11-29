@@ -260,6 +260,10 @@ POSTED_SALE = Parent("sale", "posted", "confirmed_capture")
         ({"manual": True}, "store", None, "declared"),
         ({}, "store", None, "posted"),
         ({"kind": "capture"}, "store", None, "posted"),
+        ({"currency": "EGP", "amount": "1500.50"}, "store", None, "posted"),
+        ({"currency": "EUR", "amount": "19.99"}, "store", None, "posted"),
+        ({"currency": "BHD", "amount": "12.345"}, "store", None, "posted"),
+        ({"currency": "BHD", "amount": "12.3456"}, "store", None, "invalid_amount"),
         ({"amount": "100.001"}, "store", None, "invalid_amount"),
         ({"currency": "XYZ"}, "store", None, "unsupported_currency"),
         ({"amount": "0.00"}, "store", None, "not_money"),
@@ -464,3 +468,18 @@ def test_the_live_adapter_registers_only_when_enabled_and_configured(settings):
     assert full.capability.history_limit("orders", full.capability.scopes) == 730
     # The rules are reviewed before the pinned 2026-10 version's end of support.
     assert "shopify" not in build_providers(enabled, today=datetime(2027, 10, 1).date())
+
+
+def test_a_window_that_cannot_move_past_the_pagination_cap_fails_instead_of_looping():
+    # Shopify orders by updatedAt with one-second precision: if 24,000 orders share the anchor's
+    # instant, re-anchoring cannot progress, so the read fails as permanent and is reported.
+    anchor = datetime(2026, 11, 20, 11, 0, tzinfo=UTC)
+    position = api.Position(anchor - timedelta(days=1), NOW, anchor, 23_999, "c")
+    page = api.parse_orders(orders_reply([order(9, [transaction(100)])], more=True).body)  # type: ignore[arg-type]
+    assert page.orders[0].updated_at == anchor
+    with pytest.raises(ProviderError) as refused:
+        orders_page(page, position, {})
+    assert (refused.value.kind, refused.value.provider_code) == (
+        ErrorKind.PERMANENT,
+        "window_too_large",
+    )

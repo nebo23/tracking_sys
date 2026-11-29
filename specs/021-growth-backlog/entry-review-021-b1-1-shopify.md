@@ -340,3 +340,14 @@ A Shopify Partner organization and Dev Dashboard app (with its irreversible dist
 | P6 | Full verification, the commerce guide and the connector guide, evidence, tracker, one pull request against main |
 
 Each verified phase is pushed under D-051. The unit's pull request states its base (A1's `81376cc`, or merged main if A1 merges first) and is not merged without the owner.
+
+## 15. Implementation notes (2026-11-29)
+
+Recorded after the implementation; the approved decisions above are unchanged. The checks and their results are in the [evidence](evidence-021-b1-1-shopify.md).
+
+- **Reads (section 6.1).** Instead of UTC-day windows with a `<day>:<cursor>` cursor, a read keeps one window and re-anchors at the last order's update time after 24,000 orders, before Shopify's 25,000-object pagination cap; the cursor is `v1|<since>|<until>|<anchor>|<count>|<cursor>`. The guarantee is the same: no query reaches the cap. A window that cannot move, because 24,000 orders share the anchor's update time, fails the run as `permanent` with `window_too_large`.
+- **Audit (section 8.1).** The overlap confirmation of a gateway is audited as `commerce_gateway.no_overlap`, because `audit_events.action` holds 32 characters; a payment source's confirmation is `payment_source.overlap_confirmed`.
+- **Schema (section 8.2).** `0035_shopify_commerce` also widens `connector_oauth_transactions.requested_account` from 32 to 128 characters: the browser journey showed that a store address longer than 32 characters failed the connect.
+- **Posting (section 5.4).** A page counts the held facts it releases toward the 007-B inline projection bound, so a large release is projected after the page, outside the client's revenue lock (found by the T18 measurement).
+- **Interface (section 9).** The icon set has no store icon, so a store is drawn with the plain tag icon.
+- **Scale (section 12, T18).** Reading a 20,000-order store took 2,000 pages, the whole daily allocation, and another agency's first read waited for it in a single worker process; the 007-B projection of a store's backlog grows faster than linearly. Both are follow-ups before a large real store connects.
