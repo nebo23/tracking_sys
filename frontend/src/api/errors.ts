@@ -78,6 +78,12 @@ const byCode: Record<string, MessageId> = {
   // Bounds of a report that no retry changes (the bounds table of docs/engineering/reporting.md).
   report_requires_ledger_upgrade: 'analyze.error.report_requires_ledger_upgrade',
   report_too_large: 'analyze.error.report_too_large',
+  export_too_large: 'analyze.error.export_too_large',
+  source_unavailable: 'analyze.error.source_unavailable',
+  unsupported_currency: 'analyze.error.unsupported_currency',
+  unsupported_declaration: 'analyze.error.unsupported_declaration',
+  // 006 and 007-C: a person's stage needs the client's published sales, which are being brought up to date.
+  ledger_projection_unavailable: 'people.error.ledger',
   // 017-A: a sign-in or registration without the current agreement versions.
   agreement_required: 'agreement.changed.title',
   // Google sign-in. The same codes arrive in the address of the completion page.
@@ -91,11 +97,31 @@ const byCode: Record<string, MessageId> = {
   google_unavailable: 'google.error.other',
 };
 
+// Refusals that another try cannot change: a bound of a report or of its file, a currency or an
+// entry the report cannot read, or a source that is no longer connected (O3 of the 018 merge
+// review). Their notices offer no retry.
+const lasting = new Set([
+  'currency_exponent_conflict',
+  'report_requires_ledger_upgrade',
+  'report_too_large',
+  'export_too_large',
+  'source_unavailable',
+  'unsupported_currency',
+  'unsupported_declaration',
+]);
+
+/** Whether asking again can succeed, which it cannot after a refusal that lasts. */
+export function canRetry(error: unknown): boolean {
+  return !(isApiError(error) && lasting.has(error.code));
+}
+
 export function describeError(error: unknown, overrides: Partial<Record<string, MessageId>> = {}): ErrorMessage {
   if (!isApiError(error)) return { id: 'error.unknown' };
   // A named plan limit says more than any screen's own sentence for the code.
   if (error.code === 'plan_limit_reached' && error.planLimit) {
     const { limit, value, used } = error.planLimit;
+    // A limit of none is what the hold of 017-C sets: the sentence names it (O7).
+    if (value === 0) return { id: 'error.plan_limit_reached.none' };
     return { id: `error.plan_limit_reached.${limit}`, values: { value, used } };
   }
   const override = overrides[error.code];

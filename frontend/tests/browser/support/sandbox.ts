@@ -5,6 +5,9 @@
 // requested sync or removal is carried out. Ctrl+C removes everything again.
 //
 // Everything is synthetic. The sample providers keep made-up accounts in files and contact nobody.
+//
+// npm run sandbox:google (the flag --google) also switches on Google sign-in, for the owner's own
+// smoke test (D-022): see the frontend guide for the redirect address its Web client must list.
 import { randomBytes } from 'node:crypto';
 
 import { registered, send, signedIn, withAgency, type Person } from './api.ts';
@@ -12,7 +15,8 @@ import { capturedMail } from './mail.ts';
 import { deliverMail, runConnectorWorker, stack, startStack } from './stack.ts';
 import { inviteAs, standInAccount, withClient, withConnection } from './tenants.ts';
 
-const running = await startStack((line) => console.log(`- ${line}`));
+const google = process.argv.slice(2).includes('--google');
+const running = await startStack((line) => console.log(`- ${line}`), { google });
 process.env.CONNECT_E2E_PYTHON = running.python;
 process.env.CONNECT_E2E_BACKEND = JSON.stringify(running.backendEnvironment);
 
@@ -54,6 +58,15 @@ try {
   stop(1);
 }
 
+// With Google on, the owner is told which redirect address the Web client must list.
+const googleNote = google
+  ? `
+Google sign-in is on, for your own smoke test. It uses the Web client in the ignored .env, whose
+authorized redirect URIs must include ${stack.apiOrigin}/auth/google/callback. Only choosing
+Google contacts Google, and the account it creates is removed with the sandbox.
+`
+  : '';
+
 console.log(`
 Connect is running at ${stack.webOrigin} on disposable data. Press Ctrl+C to stop and remove it.
 
@@ -63,7 +76,7 @@ Connect is running at ${stack.webOrigin} on disposable data. Press Ctrl+C to sto
 The agency "Lumen Studio" has three clients, three connected sample accounts and one invitation.
 A new sample account cannot be connected by hand: its provider's consent page exists only in the
 browser journeys. Everything else works, and mail is printed here as it is captured.
-`);
+${googleNote}`);
 
 const shown = new Set<string>(capturedMail().map((mail) => mail.file));
 const timer = setInterval(() => {

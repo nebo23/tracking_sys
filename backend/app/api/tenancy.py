@@ -60,15 +60,18 @@ def create_agency(
     )
 
 
-# List the caller's active memberships in active agencies (agency ID, role and status), and
-# the closing agencies in which the caller is an active Owner (017-A, D8).
+# List the caller's active memberships in active agencies (agency ID, role, status and the
+# caller's membership ID, D-111), and the closing agencies in which the caller is an active
+# Owner (017-A, D8).
 @router.get("/agencies", response_model=list[AgencyAccess])
 def list_agencies(
     session: SessionDep, browser: BrowserDep, limit: Limit = 100, offset: Offset = 0
 ) -> list[AgencyAccess]:
     # Client viewers learn their scope IDs without receiving the private agency profile.
     rows = session.execute(
-        select(AgencyMembership.agency_id, AgencyMembership.role, Agency.status)
+        select(
+            AgencyMembership.agency_id, AgencyMembership.role, Agency.status, AgencyMembership.id
+        )
         .join(Agency, Agency.id == AgencyMembership.agency_id)
         .where(
             AgencyMembership.user_id == browser.user.id,
@@ -83,8 +86,8 @@ def list_agencies(
         .offset(offset)
     )
     return [
-        AgencyAccess(agency_id=agency_id, role=role, status=status)
-        for agency_id, role, status in rows
+        AgencyAccess(agency_id=agency_id, role=role, status=status, membership_id=membership_id)
+        for agency_id, role, status, membership_id in rows
     ]
 
 

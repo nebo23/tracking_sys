@@ -29,6 +29,17 @@ Mail is captured, never sent: every few seconds the terminal prints new messages
 
 The stack looks for the Python interpreter of the project's virtual environment in `.venv` at the repository root, and for a git worktree at the root of the main checkout. Set `TRACKING_E2E_PYTHON` to its path when it is somewhere else.
 
+### Google sign-in in the sandbox
+```powershell
+npm run sandbox:google
+```
+
+For the owner's own smoke test of Google sign-in (D-022), this runs the same sandbox with Google sign-in switched on: the sign-in page offers Google, and the account page can link it. Before the first run:
+- The Web application client whose ID and secret are TRACKING_GOOGLE_CLIENT_ID and TRACKING_GOOGLE_CLIENT_SECRET in the ignored `.env` at the repository root lists `http://127.0.0.1:8010/auth/google/callback` among its authorized redirect URIs, beside the `8000` callback of the [authentication guide](../docs/engineering/authentication.md#google-sign-in).
+- The Google account used is a test user of the consent screen while the app is in testing.
+
+The stack sets the callback and the completion page itself, whatever the `.env` says, and the API reads the client from the `.env`; the stack never reads or copies it. Only choosing Google contacts Google, and the account it creates lives in the disposable database and is removed with it. Without the client in the `.env`, the sandbox stops before it starts anything and says so.
+
 ## Develop against a local API
 ```powershell
 npm run dev
@@ -36,14 +47,16 @@ npm run dev
 
 The development server listens on `http://127.0.0.1:5173`, an origin the API already allows. It expects the API on `http://127.0.0.1:8000`; start it as the [local environment guide](../docs/engineering/local-environment.md) describes. That API uses the database of its own configuration, so accounts created this way are rows in that database: use synthetic people only, and read codes and links from its captured mail as the [authentication guide](../docs/engineering/authentication.md) describes.
 
-Three settings exist, all public because they are compiled into the bundle that every visitor downloads. Copy `.env.example` to `.env.local` to change them:
+Six settings exist, all public because they are compiled into the bundle that every visitor downloads. Copy `.env.example` to `.env.local` to change them:
 
 | Setting | Meaning |
 |---|---|
 | `VITE_API_ORIGIN` | Origin of the API. The API must list this application's origin among its allowed origins. |
 | `VITE_GOOGLE_SIGN_IN` | `true` shows the Google sign-in controls. The API must have Google sign-in enabled as well. |
+| `VITE_BILLING` | `true` shows Billing to Owners and Admins, with the hold notice. The API must have billing (017-C) enabled as well; Paddle.js is then loaded from Paddle on the Billing page only (D-111). |
 | `VITE_SYNTHETIC_PROVIDERS` | `true` lists the stand-in providers when connecting an account. For local development against an API that has `TRACKING_CONNECTOR_SYNTHETIC_STATE` set, and for the journeys. Never in a build for real users. |
 | `VITE_SHORT_LINK_ORIGIN` | Origin of the short links that are not on a custom domain: one of the API's `TRACKING_LINK_PLATFORM_HOSTS`, with its scheme. Leave it out to use `VITE_API_ORIGIN`. |
+| `VITE_SUPPORT_EMAIL` | The address that "Trouble signing in? Contact us" on the sign-in page writes to. Without it the line is not shown (D-109). |
 
 Never put a secret in a `VITE_` setting.
 

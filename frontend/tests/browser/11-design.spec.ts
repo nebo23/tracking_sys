@@ -57,6 +57,8 @@ for (const size of [
     await approved.evaluate(() => {
       document.querySelector('main form .c-btn--secondary')?.remove();
       document.querySelector('main form .c-divider')?.remove();
+      // Nor does it have a support address, so the line that writes to it is not shown.
+      document.querySelector('main .l-auth__contact')?.remove();
     });
     const built = await context.newPage();
     await built.goto('/sign-in');

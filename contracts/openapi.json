@@ -31030,13 +31030,20 @@
             ],
             "title": "Status",
             "description": "active, or closing for an Owner whose agency awaits its closure."
+          },
+          "membership_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Membership Id",
+            "description": "The caller's own membership in the agency (D-111), so that an interface can tell the caller's own records, such as the exports they saved."
           }
         },
         "type": "object",
         "required": [
           "agency_id",
           "role",
-          "status"
+          "status",
+          "membership_id"
         ],
         "title": "AgencyAccess"
       },

@@ -55,7 +55,7 @@ export function ExportsTab() {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const { agencyId, clientId, manager } = useClient();
+  const { agencyId, clientId, manager, membershipId } = useClient();
   const exports = useQuery(exportsQuery(agencyId, clientId));
   // Names of members are listed to owners and admins only (002); others see the source without a name.
   const members = useQuery({ ...membersQuery(agencyId), enabled: manager });
@@ -237,7 +237,9 @@ export function ExportsTab() {
                                     params: { agencyId, clientId, exportId: item.id },
                                   }),
                               },
-                              ...(gone === null
+                              // Revoke is offered where the API allows it: to owners and admins, and to
+                              // the person who saved the export (O1 of the 018 merge review).
+                              ...(gone === null && (manager || item.requested_by_membership_id === membershipId)
                                 ? [
                                     {
                                       id: 'revoke',

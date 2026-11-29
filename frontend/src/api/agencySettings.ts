@@ -9,6 +9,8 @@ export type PlanLimitUse = components['schemas']['PlanLimitUse'];
 export type Branding = components['schemas']['AgencyBrandingView'];
 export type BrandingInput = components['schemas']['BrandingInput'];
 export type Closure = components['schemas']['AgencyClosureResponse'];
+export type AgencyExportState = components['schemas']['AgencyExportState'];
+export type AgencyExport = components['schemas']['AgencyExportView'];
 
 const agency = (agencyId: string) => ({ params: { path: { agency_id: agencyId } } });
 
@@ -71,4 +73,22 @@ export function requestClosure(agencyId: string, confirmName: string, password: 
 /** Keeps a closing agency during its grace period. */
 export function keepAgency(agencyId: string) {
   return call(api.DELETE('/agencies/{agency_id}/closure', agency(agencyId)));
+}
+
+/** The offboarding export of a closing agency and the time left to ask for it (017-B). */
+export const agencyExportQuery = (agencyId: string) =>
+  queryOptions({
+    queryKey: tenantKey(agencyId, 'closure', 'export'),
+    queryFn: () => call(api.GET('/agencies/{agency_id}/closure/export', agency(agencyId))),
+  });
+
+/** Asks for a new offboarding export with the password, or after a recent Google sign-in. */
+export function requestAgencyExport(agencyId: string, password: string) {
+  return call(api.POST('/agencies/{agency_id}/closure/export', { ...agency(agencyId), body: password === '' ? {} : { password } }));
+}
+
+/** The ready offboarding export, as one ZIP file. */
+export async function downloadAgencyExport(agencyId: string): Promise<Blob> {
+  const file = await call(api.GET('/agencies/{agency_id}/closure/export/download', { ...agency(agencyId), parseAs: 'blob' }));
+  return file as unknown as Blob;
 }

@@ -1,6 +1,6 @@
 # Connect design language
 
-Status: the design of specification 018, prepared 2026-11-25 under D-081. D-082 approves the logo, the sign-in screen and the pill-shaped search field. D-083 (2026-11-26) approves the remaining decisions of the [018 entry review](../../specs/018-react-workspace/entry-review.md): the name, both languages, the colors, the typefaces, the themes, the data states, the navigation and the accessibility target. No React code, dependency or build tool is added by this folder; the application is planned in the [018-A plan](../../specs/018-react-workspace/plan-018a.md).
+Status: the design of specification 018, prepared 2026-11-25 under D-081. D-082 approves the logo, the sign-in screen and the pill-shaped search field; D-109 (2026-11-28) changes the order and the lines of the sign-in form, keeps its brand side in view while the form scrolls, and opens every screen in light. D-083 (2026-11-26) approves the remaining decisions of the [018 entry review](../../specs/018-react-workspace/entry-review.md): the name, both languages, the colors, the typefaces, the themes, the data states, the navigation and the accessibility target. No React code, dependency or build tool is added by this folder; the application is planned in the [018-A plan](../../specs/018-react-workspace/plan-018a.md).
 
 Connect is the product name in the interface (D-083). A trademark and domain search is still required before any public launch. The design covers the multi-agency product with both launch capabilities: content performance and financial tracking.
 
@@ -38,7 +38,7 @@ Authored in OKLCH and compiled to sRGB. Three layers:
 - **Semantic roles**, one value per theme: surfaces (`surface-canvas`, `surface-raised`, `surface-sunken`, `surface-overlay`, `surface-selected`), text (`text-primary`, `text-secondary`, `text-tertiary`, `text-brand`), borders (`border-default`, `border-control`, `border-focus`), actions (`action-primary`, `action-danger`) and five status tones with `fg`, `bg`, `border` and `solid`.
 - **Chart palette**: eight categorical slots in a fixed order (teal, orange, violet, yellow, magenta, green, blue, red), a sequential teal ramp and a diverging teal-to-orange pair. A ninth series folds into "Other".
 
-Components use semantic roles only. Dark values are chosen for the dark surface, not inverted. The theme follows the system setting unless `data-theme="light"` or `data-theme="dark"` is set on any element.
+Components use semantic roles only. Dark values are chosen for the dark surface, not inverted. The theme follows the system setting unless `data-theme="light"` or `data-theme="dark"` is set on any element. The application sets `data-theme="light"` until the person chooses another theme; matching the device is one of the choices (D-109).
 
 ### Audit results on 2026-11-25
 `build-tokens.mjs` checks these on every run and fails on a miss:

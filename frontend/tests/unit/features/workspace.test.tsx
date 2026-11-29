@@ -235,6 +235,7 @@ describe('the workspace', () => {
       'Integrations',
       'Connections',
       'Reports',
+      'Privacy and data',
       'Account',
     ]);
     await user.keyboard('{Escape}');
@@ -260,6 +261,8 @@ describe('the workspace', () => {
       'Integrations',
       'Connections',
       'Reports',
+      // For the agency's Owners and Admins only (D7 of the entry review of the remaining screens).
+      'Privacy and data',
       'Account',
     ]);
     expect(navigation.getByRole('link', { name: 'Connections' })).toHaveAttribute('aria-current', 'page');

@@ -18,6 +18,7 @@
     "test": "vitest run",
     "test:browser": "playwright test",
     "sandbox": "node tests/browser/support/sandbox.ts",
+    "sandbox:google": "node tests/browser/support/sandbox.ts --google",
     "api:types": "openapi-typescript ../contracts/openapi.json -o src/api/schema.d.ts",
     "api:check": "node scripts/check-api-types.mjs"
   },

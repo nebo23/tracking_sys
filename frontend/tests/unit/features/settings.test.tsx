@@ -289,6 +289,87 @@ describe('Agency settings', () => {
   });
 });
 
+describe('the copy of a closing agency (017-B, O6)', () => {
+  const at = `/agencies/${agency.id}/closure`;
+  const closing = { agency_id: agency.id, agency_status: 'closing', closure: { id: 'z1', requested_at: '2026-11-28T10:00:00Z', closes_at: '2099-12-28T10:00:00Z', requested_by_membership_id: 'm1' } };
+  const state = (item: Record<string, unknown> | null, windowEnds = '2099-12-27T10:00:00Z') => ({ agency_id: agency.id, window_ends_at: windowEnds, export: item });
+  const copy = (fields: Record<string, unknown> = {}) => ({
+    id: 'x1',
+    status: 'ready',
+    error_code: null,
+    requested_at: '2026-11-28T10:00:00Z',
+    ready_at: '2026-11-28T10:05:00Z',
+    expires_at: '2099-12-05T10:05:00Z',
+    revoked_at: null,
+    part_count: 1,
+    byte_size: 3_145_728,
+    row_count: 1200,
+    manifest_sha256: 'a'.repeat(64),
+    download_count: 0,
+    last_downloaded_at: null,
+    ...fields,
+  });
+  const closingWorld = (routes: Record<string, unknown>) =>
+    world({ 'GET /agencies': json(200, [{ agency_id: agency.id, role: 'owner', status: 'closing' }]), [`GET ${at}`]: json(200, closing), ...routes } as never);
+
+  it('says what the closure deletes, asks for the copy with the password and shows that it is being prepared', async () => {
+    const pending = copy({ status: 'pending', ready_at: null, byte_size: null, row_count: null });
+    const server = fakeApi(closingWorld({ [`GET ${at}/export`]: json(200, state(null)), [`POST ${at}/export`]: json(202, state(pending)) }));
+    const user = userEvent.setup();
+    openApp(`/agencies/${agency.id}/closing`);
+    expect(await screen.findByText(/every connection is then disconnected and its data deleted/)).toBeInTheDocument();
+    expect(await screen.findByText(/You can ask for a copy until/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Prepare a copy' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText('Your password'), 'correct horse battery staple');
+    await user.click(dialog.getByRole('button', { name: 'Prepare the copy' }));
+
+    expect(await screen.findByText('The copy is being prepared. It appears here when it is ready.')).toBeInTheDocument();
+    expect(server.sent(`POST ${at}/export`)[0]?.body).toEqual({ password: 'correct horse battery staple' });
+    expect(screen.queryByRole('button', { name: /Prepare/ })).not.toBeInTheDocument();
+  });
+
+  it('downloads a ready copy and offers a new one while there is still time', async () => {
+    Object.assign(URL, { createObjectURL: () => 'blob:copy', revokeObjectURL: () => undefined });
+    try {
+      const download = `GET ${at}/export/download`;
+      const server = fakeApi(closingWorld({ [`GET ${at}/export`]: json(200, state(copy())), [download]: new Response('zip', { headers: { 'Content-Type': 'application/zip' } }) }));
+      const user = userEvent.setup();
+      openApp(`/agencies/${agency.id}/closing`);
+      expect(await screen.findByText(/Ready: 3 MB, 1,200 rows/)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Download the copy' }));
+      await waitFor(() => expect(server.sent(download)).toHaveLength(1));
+      expect(screen.getByRole('button', { name: 'Prepare a new copy' })).toBeInTheDocument();
+    } finally {
+      Reflect.deleteProperty(URL, 'createObjectURL');
+      Reflect.deleteProperty(URL, 'revokeObjectURL');
+    }
+  });
+
+  it('reads the copy again when its download answers that it is gone (review of PR 24)', async () => {
+    const download = `GET ${at}/export/download`;
+    const server = fakeApi(closingWorld({ [`GET ${at}/export`]: json(200, state(copy())), [download]: refused(410, 'export_gone') }));
+    const user = userEvent.setup();
+    openApp(`/agencies/${agency.id}/closing`);
+    expect(await screen.findByText(/Ready: 3 MB, 1,200 rows/)).toBeInTheDocument();
+    server.routes[`GET ${at}/export`] = json(200, state(copy({ status: 'revoked', revoked_at: '2026-11-29T10:00:00Z' })));
+    await user.click(screen.getByRole('button', { name: 'Download the copy' }));
+    expect(await screen.findAllByText('The last copy is no longer available.')).not.toHaveLength(0);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Download the copy' })).not.toBeInTheDocument());
+    expect(server.sent(`GET ${at}/export`).length).toBeGreaterThan(1);
+  });
+
+  it('says why a copy failed, and offers nothing once the time to ask has ended', async () => {
+    const failed = copy({ status: 'failed', error_code: 'export_too_large', byte_size: null, row_count: null });
+    fakeApi(closingWorld({ [`GET ${at}/export`]: json(200, state(failed, '2020-01-01T00:00:00Z')) }));
+    openApp(`/agencies/${agency.id}/closing`);
+    expect(await screen.findByText("The agency's data is larger than one copy can hold.")).toBeInTheDocument();
+    expect(screen.getByText('The time to ask for a copy has ended.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Prepare/ })).not.toBeInTheDocument();
+  });
+});
+
 describe('closing the agency', () => {
   const closing = { agency_id: agency.id, agency_status: 'closing', closure: { id: 'z1', requested_at: '2026-11-28T10:00:00Z', closes_at: '2026-12-28T10:00:00Z', requested_by_membership_id: 'm1' } };
 
@@ -371,6 +452,13 @@ describe('closing the agency', () => {
     }
     expect(server.sent(`GET /agencies/${agency.id}`)).toHaveLength(0);
     expect(server.sent(`GET /agencies/${agency.id}/clients`)).toHaveLength(0);
+  });
+
+  it('shows no Billing while the build has it switched off (D-111)', async () => {
+    fakeApi(world({}));
+    openApp(`/agencies/${agency.id}/clients`);
+    await screen.findByRole('heading', { name: 'Clients', level: 1 });
+    expect(screen.queryByRole('link', { name: 'Billing' })).not.toBeInTheDocument();
   });
 
   it('says when the closure is no longer open', async () => {
