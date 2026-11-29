@@ -19,6 +19,7 @@ from app.api.branding import router as branding_router
 from app.api.collection import public_router as collection_public_router
 from app.api.collection import router as collection_router
 from app.api.collection import webhook_router as collection_webhook_router
+from app.api.commerce import router as commerce_router
 from app.api.connectors import callback_router as connector_callback_router
 from app.api.connectors import provider_router as connector_provider_router
 from app.api.connectors import router as connectors_router
@@ -54,6 +55,7 @@ from app.services.agreements import AgreementRequired
 from app.services.attribution_models import AttributionError
 from app.services.billing import BillingRefused
 from app.services.collection import CollectionError, browser_origins
+from app.services.commerce import CommerceError
 from app.services.connectors import ConnectorError, build_providers
 from app.services.declarations import DeclarationRefused
 from app.services.google import GoogleOIDC
@@ -200,6 +202,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # Payment failures (specification 015-B) carry a fixed public code; never a secret or
     # payload.
+    # Store commerce refusals (specification 021-B1.1) carry a fixed public code.
+    @application.exception_handler(CommerceError)
+    async def commerce_error(request: Request, error: CommerceError) -> JSONResponse:
+        return JSONResponse({"error": error.code}, status_code=error.status)
+
     @application.exception_handler(PaymentError)
     async def payment_error(request: Request, error: PaymentError) -> JSONResponse:
         return JSONResponse({"error": error.code}, status_code=error.status)
@@ -361,6 +368,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(redirect_router)
     application.include_router(connectors_router)
     application.include_router(advertising_router)
+    application.include_router(commerce_router)
     application.include_router(revenue_router)
     application.include_router(reports_router)
     application.include_router(report_delivery_router)

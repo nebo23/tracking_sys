@@ -112,6 +112,7 @@ describe('the covered range of a stream', () => {
     covered_from: '2026-10-27T12:00:00Z',
     complete_through: '2026-11-26T12:00:00Z',
     history_limit_days: 30,
+    history_limited: false,
     sync: { state: 'idle' as const, kind: null, reason: null, next_attempt_at: null },
     ...given,
   });
@@ -146,18 +147,19 @@ describe('the covered range of a stream', () => {
 
 describe('the words for what the API reports', () => {
   it('names the streams the adapters declare, and leaves an unknown one to its own name', () => {
-    const declared = ['account', 'media', 'stories', 'channel', 'channel_daily', 'videos', 'video_totals', 'ad_objects', 'ad_daily'];
+    const declared = ['account', 'media', 'stories', 'channel', 'channel_daily', 'videos', 'video_totals', 'ad_objects', 'ad_daily', 'orders'];
     for (const name of declared) expect(streamName(name), name).not.toBeNull();
     expect(streamName('something_new')).toBeNull();
   });
 
   it('has a sentence for every stream an adapter declares in the API', () => {
     const declared = new Set<string>();
-    for (const file of ['synthetic_instagram', 'synthetic_youtube', 'synthetic_meta_ads']) {
+    for (const file of ['synthetic_instagram', 'synthetic_youtube', 'synthetic_meta_ads', 'synthetic_shopify']) {
       const source = readFileSync(inRepository('backend', 'app', 'connectors', `${file}.py`), 'utf8');
       for (const match of source.matchAll(/StreamSpec\(\s*"([a-z_]+)"/g)) declared.add(match[1] as string);
     }
-    expect(declared.size).toBeGreaterThanOrEqual(9);
+    expect(declared.size).toBeGreaterThanOrEqual(10);
+    expect(declared).toContain('orders');
     expect([...declared].filter((name) => streamName(name) === null)).toEqual([]);
   });
 
@@ -229,7 +231,7 @@ describe('the refusals of the connection operations', () => {
 
 describe('the providers a person can choose', () => {
   it('are the product\'s own in an ordinary build', () => {
-    expect(connectable.map((provider) => provider.id)).toEqual(['instagram', 'youtube', 'meta_ads']);
+    expect(connectable.map((provider) => provider.id)).toEqual(['instagram', 'youtube', 'meta_ads', 'shopify']);
     expect(connectable.some((provider) => provider.synthetic)).toBe(false);
   });
 
@@ -240,16 +242,25 @@ describe('the providers a person can choose', () => {
     const number = providerOf('meta_ads')?.account?.pattern;
     for (const accepted of ['1234567890', 'act_1234567890']) expect(number?.test(accepted), accepted).toBe(true);
     for (const refused of ['', '0123', 'act_', 'act_12a', '12 34', 'ACT_123', '1'.repeat(21)]) expect(number?.test(refused), refused).toBe(false);
+    // A store is named by its address (021-B1.1), typed as text and sent in lowercase.
+    const store = providerOf('shopify')?.account;
+    expect(store?.text).toBe(true);
+    expect(providerOf('synthetic_shopify')?.account).toBe(store);
+    for (const accepted of ['olive-thyme.myshopify.com', 'Olive1.myshopify.com', `a${'b'.repeat(99)}.myshopify.com`]) expect(store?.pattern.test(accepted), accepted).toBe(true);
+    for (const refused of ['', 'olive.example', '-olive.myshopify.com', 'olive.myshopify.com.evil', 'https://olive.myshopify.com', 'olive_thyme.myshopify.com', `a${'b'.repeat(100)}.myshopify.com`]) expect(store?.pattern.test(refused), refused).toBe(false);
   });
 
   it('use the approval version and the account rule of the API', () => {
     const youtube = readFileSync(inRepository('backend', 'app', 'connectors', 'synthetic_youtube.py'), 'utf8');
     expect(/agent_disclosure="([a-z0-9-]+)"/.exec(youtube)?.[1]).toBe(providerOf('youtube')?.approval);
     const contract = JSON.parse(readFileSync(inRepository('contracts', 'openapi.json'), 'utf8')) as {
-      components: { schemas: Record<string, { properties: Record<string, { anyOf?: Array<{ pattern?: string }>; maxLength?: number }> }> };
+      components: { schemas: Record<string, { properties: Record<string, { anyOf?: Array<{ pattern?: string; maxLength?: number }>; maxLength?: number }> }> };
     };
     const account = contract.components.schemas.ConnectInput?.properties.account?.anyOf?.find((option) => option.pattern);
-    expect(account?.pattern).toBe(providerOf('meta_ads')?.account?.pattern.source);
+    // The API accepts an ad account or dataset number, or a store's address (021-B1.1).
+    const bare = (pattern: RegExp | undefined) => pattern?.source.replace(/^\^/, '').replace(/\$$/, '');
+    expect(account?.pattern).toBe(`^(${bare(providerOf('meta_ads')?.account?.pattern)}|${bare(providerOf('shopify')?.account?.pattern)})$`);
+    expect(providerOf('shopify')?.account?.maxLength).toBe(account?.maxLength);
     expect(contract.components.schemas.ServiceKeyInput?.properties.name?.maxLength).toBe(KEY_NAME_MAX);
   });
 

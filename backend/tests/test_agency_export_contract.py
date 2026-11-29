@@ -81,6 +81,11 @@ EXCLUDED_TABLES = {
     "billing_payments",
     "billing_adjustments",
     "billing_actions",
+    # 021-B1.1 (D-118): provider-sourced store facts, the gateway decisions over them and the
+    # compliance receipts, like the other connector data and diagnostics.
+    "commerce_transactions",
+    "commerce_gateways",
+    "commerce_privacy_requests",
 }
 DIGEST = re.compile(r"digest|sha256|fingerprint|secret|token|key_bytes|ciphertext|public_key")
 

@@ -11,8 +11,11 @@ export interface Provider {
   reads: MessageId;
   /** The provider's own mark. A provider without one is drawn with a plain icon. */
   glyph: Glyph | null;
-  /** The account number the connect request must name (specification 014), if any. */
-  account: { label: MessageId; hint: MessageId; pattern: RegExp; error: MessageId } | null;
+  /**
+   * The account the connect request must name, if any: an ad account or dataset number
+   * (specification 014), or a store's address (021-B1.1), typed as text.
+   */
+  account: { label: MessageId; hint: MessageId; pattern: RegExp; error: MessageId; text?: boolean; maxLength?: number } | null;
   /**
    * The version of the approval the account holder gives: the agency and the client's members
    * read the account as their agents (specification 011, D13). Null when none is needed.
@@ -31,6 +34,17 @@ const adAccountField = {
   error: 'connections.connect.adAccountError',
 } as const;
 
+// A store's .myshopify.com address (contracts/openapi.json, ConnectInput; 021-B1.1).
+const storeAddress = /^[A-Za-z0-9][A-Za-z0-9-]{0,99}\.myshopify\.com$/;
+const storeField = {
+  label: 'connections.connect.store',
+  hint: 'connections.connect.storeHint',
+  pattern: storeAddress,
+  error: 'connections.connect.storeError',
+  text: true,
+  maxLength: 128,
+} as const;
+
 // The approval text of the development slice. The owner's wording replaces it with a new version.
 const AGENT_APPROVAL = 'dev-agent-approval-1';
 
@@ -38,6 +52,7 @@ const product: Provider[] = [
   { id: 'instagram', name: 'provider.instagram', reads: 'provider.instagram.reads', glyph: 'instagram', account: null, approval: null, synthetic: false },
   { id: 'youtube', name: 'provider.youtube', reads: 'provider.youtube.reads', glyph: 'youtube', account: null, approval: AGENT_APPROVAL, synthetic: false },
   { id: 'meta_ads', name: 'provider.meta_ads', reads: 'provider.meta_ads.reads', glyph: 'meta', account: adAccountField, approval: null, synthetic: false },
+  { id: 'shopify', name: 'provider.shopify', reads: 'provider.shopify.reads', glyph: null, account: storeField, approval: null, synthetic: false },
 ];
 
 const standIns: Provider[] = [
@@ -69,6 +84,15 @@ const standIns: Provider[] = [
     approval: null,
     synthetic: true,
   },
+  {
+    id: 'synthetic_shopify',
+    name: 'provider.synthetic_shopify',
+    reads: 'provider.synthetic.reads',
+    glyph: null,
+    account: storeField,
+    approval: null,
+    synthetic: true,
+  },
 ];
 
 // The number of a Meta dataset (a pixel or conversions dataset), digits only (ConnectInput).
@@ -96,6 +120,13 @@ const datasetStandIns: Provider[] = [
     synthetic: true,
   },
 ];
+
+// Stores whose payments Connect records (021-B1.1). Their card shows the Payments panel, and
+// their disconnect erases what Connect recorded from them (D-118 A4).
+const storeIds = new Set<string>(['shopify', 'synthetic_shopify']);
+
+/** True for a store connection. */
+export const isStore = (provider: string): boolean => storeIds.has(provider);
 
 // Connections of a kind this page does not start are still named when the API lists them.
 const named: Record<string, { name: MessageId; glyph: Glyph | null }> = {};

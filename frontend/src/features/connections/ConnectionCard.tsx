@@ -16,8 +16,9 @@ import { DisconnectDialog } from './DisconnectDialog';
 import { connectionErrors } from './errors';
 import { leaveForProvider } from './leaveForProvider';
 import { ProviderMark, useProviderName } from './ProviderMark';
-import { providerOf } from './providers';
+import { isStore, providerOf } from './providers';
 import { ReconnectDialog } from './ReconnectDialog';
+import { StorePayments } from './StorePayments';
 import { StreamLabel, SyncDialog, type SyncRequested } from './SyncDialog';
 import { anythingToRequest, coveragePollInterval, hasOpenRun } from './syncRules';
 
@@ -209,6 +210,7 @@ export function ConnectionCard({ agencyId, clientId, connection, manager }: Conn
   const queryClient = useQueryClient();
   const providerName = useProviderName()(connection.provider);
   const provider = providerOf(connection.provider);
+  const store = isStore(connection.provider);
   const [problem, setProblem] = useState<ErrorMessage | null>(null);
   // The news of an accepted request, with the time of the coverage the card held when it came.
   const [requested, setRequested] = useState<(SyncRequested & { basis: number }) | null>(null);
@@ -234,7 +236,8 @@ export function ConnectionCard({ agencyId, clientId, connection, manager }: Conn
 
   const again = useMutation({
     mutationFn: () => reconnect(agencyId, clientId, connection.id, null),
-    onSuccess: ({ authorization_url: address }) => setProblem(leaveForProvider(address, scope)),
+    onSuccess: ({ authorization_url: address }) =>
+      setProblem(leaveForProvider(address, store ? { ...scope, store: true } : scope)),
     async onError(failure) {
       setProblem(describeError(failure, connectionErrors));
       await refresh();
@@ -255,6 +258,8 @@ export function ConnectionCard({ agencyId, clientId, connection, manager }: Conn
   };
 
   const account = connection.account?.label ?? connection.account?.external_account_id;
+  // A store that Shopify lets read only its recent orders (D-118 A2).
+  const limited = coverage.isSuccess ? coverage.data.streams.find((stream) => stream.history_limited) : undefined;
   const titleId = `connection-${connection.id}`;
   const canSync = manager && connection.status === 'active';
   const actions: ReactNode[] = [];
@@ -377,6 +382,12 @@ export function ConnectionCard({ agencyId, clientId, connection, manager }: Conn
         {coverage.isSuccess && connection.status === 'active' && coverage.data.freshness === 'never_synced' ? (
           <Pending coverage={coverage.data} manager={manager} />
         ) : null}
+        {/* A store that Shopify lets read only its recent orders says so (D-118 A2). */}
+        {store && limited ? (
+          <Notice tone="warning" quiet title={<FormattedMessage id="connections.store.limited.title" values={{ days: limited.history_limit_days }} />}>
+            <FormattedMessage id="connections.store.limited.text" values={{ days: limited.history_limit_days }} />
+          </Notice>
+        ) : null}
         {coverage.isSuccess ? (
           <dl className="c-dl">
             <dt>
@@ -422,6 +433,9 @@ export function ConnectionCard({ agencyId, clientId, connection, manager }: Conn
               </>
             )}
           </dl>
+        ) : null}
+        {store && connection.status !== 'disconnecting' ? (
+          <StorePayments agencyId={agencyId} clientId={clientId} connection={connection} manager={manager} />
         ) : null}
       </div>
 

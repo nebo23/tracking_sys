@@ -158,6 +158,7 @@ describe('a Paymob source', () => {
       name: 'Online shop',
       hmac_secret: secret,
       live_integration_ids: [4567890, 4567891],
+      confirm_no_overlap: false,
     });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(cached(queryClient)).not.toContain(secret);
@@ -187,6 +188,56 @@ describe('a Paymob source', () => {
     fakeApi(serving({ [`GET ${base}/payment-sources`]: refused(503, 'payments_unavailable') }));
     openApp(page);
     expect(await screen.findByText('Paymob payments are not switched on on this server.')).toBeInTheDocument();
+  });
+
+  // 021-B1.1 (D-118 A1): while a store of the client records payments itself, a source that
+  // starts receiving payments asks first whether the same payments reach the store.
+  it('asks to confirm that a store does not record the same payments when the API asks', async () => {
+    let answers = 0;
+    const route = `POST ${base}/payment-sources`;
+    const server = fakeApi(serving({ [route]: () => (answers++ === 0 ? refused(409, 'overlap_confirmation_required') : json(201, paymob)) }));
+    const user = userEvent.setup();
+    openApp(page);
+    await user.click(await (await card('Paymob payments')).findByRole('button', { name: 'Add Paymob source' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add Paymob source' }));
+    await enter(user, dialog.getByLabelText('Name'), 'Online shop');
+    await enter(user, dialog.getByLabelText('HMAC secret'), secret);
+    await enter(user, dialog.getByLabelText('Live integration IDs'), '4567890');
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    const box = await dialog.findByRole('checkbox', { name: 'The payments this source receives are not also recorded by the store' });
+    expect(dialog.getByText(/If this source receives the same payments, each sale would be counted twice/)).toBeInTheDocument();
+    expect(dialog.getByText('Tick the box to confirm.')).toBeInTheDocument();
+    expect(server.sent(route)[0]?.body).toMatchObject({ confirm_no_overlap: false });
+
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    expect(server.sent(route)).toHaveLength(1);
+    await user.click(box);
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    await waitFor(() => expect(server.sent(route)).toHaveLength(2));
+    expect(server.sent(route)[1]?.body).toMatchObject({ name: 'Online shop', live_integration_ids: [4567890], confirm_no_overlap: true });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('asks before turning a source on again while a store records payments', async () => {
+    let answers = 0;
+    const route = `PATCH ${base}/payment-sources/${paymob.id}`;
+    const server = fakeApi(
+      serving({
+        [`GET ${base}/payment-sources`]: json(200, [{ ...paymob, status: 'disabled' }]),
+        [route]: () => (answers++ === 0 ? refused(409, 'overlap_confirmation_required') : json(200, paymob)),
+      }),
+    );
+    const user = userEvent.setup();
+    openApp(page);
+    const source = within((await screen.findByRole('heading', { name: 'Online shop', level: 3 })).closest('article') as HTMLElement);
+    await user.click((await menuOf(user, source, 'Online shop')).getByRole('menuitem', { name: 'Turn on' }));
+    const dialog = within(await screen.findByRole('alertdialog', { name: 'Turn Online shop on?' }));
+    expect(server.sent(route)[0]?.body).toEqual({ status: 'active', confirm_no_overlap: false });
+    expect(dialog.getByText(/Turn this source on only if the payments it receives are not also recorded by the store/)).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Confirm and turn on' }));
+    await waitFor(() => expect(server.sent(route)).toHaveLength(2));
+    expect(server.sent(route)[1]?.body).toEqual({ status: 'active', confirm_no_overlap: true });
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
   });
 });
 

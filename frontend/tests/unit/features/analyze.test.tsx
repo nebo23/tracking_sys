@@ -150,6 +150,7 @@ const revenueReport = () => ({
   rows: [{ block: 'verified', currency: 'EGP', exponent: 2, date: range.start, kind: 'capture', amount: { minor: 500000, decimal: '5000.00' }, postings: 2 }],
   page,
   dependencies: [],
+  store_history_limits: [],
 });
 
 const reports = `GET /agencies/${agency.id}/clients/${client.id}/reports`;
@@ -284,6 +285,18 @@ describe('revenue', () => {
     expect(declared.queryByText(/128,450\.75/)).not.toBeInTheDocument();
     const waiting = within(blocks.getByRole('heading', { name: 'Waiting to be matched' }).closest('article') as HTMLElement);
     expect(waiting.getByText('Pending').nextSibling).toHaveTextContent('2');
+    // No store of this client is limited, so nothing is said about it.
+    expect(screen.queryByText(/history is limited/)).not.toBeInTheDocument();
+  });
+
+  it('says when a store of the client is limited to its recent orders (D-118 A2)', async () => {
+    const limits = [{ connection_id: 'e1111111-1111-4111-8111-111111111111', provider: 'shopify', store: 'olive-thyme.myshopify.com', limit_days: 60, reason: 'read_all_orders_not_granted' }];
+    fakeApi(world([], { [`${reports}/revenue`]: json(200, { ...revenueReport(), store_history_limits: limits }) }) as never);
+    openApp(`${base}/revenue`);
+    expect(await screen.findByText("A store's history is limited")).toBeInTheDocument();
+    expect(
+      screen.getByText('Shopify lets Connect read only the last 60 days of olive-thyme.myshopify.com. Refunds or captures of older orders may be missing from these figures.'),
+    ).toBeInTheDocument();
   });
 
   it('says that financial access is needed, with no amount and no download', async () => {

@@ -117,7 +117,7 @@ def test_destroying_a_reference_removes_the_ciphertext():
 def test_connector_rules_block_their_features_until_reverified():
     today = date(2026, 11, 4)
     connector_rules = [rule for rule in providers.RULES if rule.provider != "google"]
-    assert len(connector_rules) == 16
+    assert len(connector_rules) == 18
     # Specification 010-C (D-055) re-verified the Meta platform data and Instagram Login rows,
     # 011-C (D-060) the two YouTube rows, and 014-D (D-064) the Meta Conversions API row and the
     # new Meta Marketing API row, and 015-B (D-067) the payment processor row and the new Paymob
@@ -135,6 +135,9 @@ def test_connector_rules_block_their_features_until_reverified():
         "calcom.webhooks": (date(2026, 11, 21), date(2027, 11, 21)),
         "whatsapp.cloud_api": (date(2026, 11, 21), date(2027, 11, 21)),
         "paddle.billing": (date(2026, 11, 28), date(2027, 11, 28)),
+        # 021-B1.1 (D-118): reviewed before the 2026-10 API version's end of support.
+        "shopify.admin_api": (date(2026, 11, 29), date(2027, 9, 30)),
+        "shopify.privacy_webhooks": (date(2026, 11, 29), date(2027, 9, 30)),
     }
     reverified = set(reviews)
     assert {rule.rule_id for rule in connector_rules if rule.rule_id not in reverified} == {

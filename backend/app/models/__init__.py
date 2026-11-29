@@ -55,6 +55,7 @@ from app.models.collection import (
     StoredTombstone,
     SubjectDeletionRequest,
 )
+from app.models.commerce import CommerceGateway, CommercePrivacyRequest, CommerceTransaction
 from app.models.connectors import (
     ConnectorCheckpoint,
     ConnectorConnection,
@@ -165,6 +166,9 @@ __all__ = [
     "LinkUtmTemplate",
     "ManagedLink",
     "ConnectorCheckpoint",
+    "CommerceGateway",
+    "CommercePrivacyRequest",
+    "CommerceTransaction",
     "ConnectorConnection",
     "ConnectorDeletionRequest",
     "ConnectorOAuthTransaction",

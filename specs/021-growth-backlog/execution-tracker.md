@@ -1,6 +1,8 @@
 # Spec 021: execution tracker
 
-Updated: 2026-11-29. This is the delivery map for the selected G01-G22 program. A1 is implemented under D-115 and its independent review is recorded below; later slices are not started. Frontend PR 24 is merged. No checkmark here is an implementation result unless accompanied by exact-head evidence.
+Updated: 2026-11-29. This is the delivery map for the selected G01-G22 program. A1 is implemented under D-115 and its independent review is recorded below; its pull request is open for review (PR 25, D-117). Wave B started under D-117 with B1.1, approved with amendments as D-118 and implemented with its [evidence](evidence-021-b1-1-shopify.md); its pull request against `main` is open for review as [PR 26](https://github.com/nebo23/tracking_sys/pull/26) and not merged. The other slices are not started. Frontend PR 24 is merged. No checkmark here is an implementation result unless accompanied by exact-head evidence.
+
+Delivery order (D-117): A2 to A7 stay pending. Wave B is delivered one unit per run in the order B1.1, B1.2, B2.1, B2.2, B2.3, B3.1, B3.2, B4.1, B4.2 and B5, unless a recorded dependency requires otherwise. Each unit prepares its fact sheet, proposal and decision request first, waits for the owner's answer, and ends with one pull request against `main` that is not merged. Before B1.2, B3 and B4 the owner is asked whether the hybrid connect engine decisions HE-01 to HE-08 are decided.
 
 ## Preparation evidence
 
@@ -17,7 +19,7 @@ Updated: 2026-11-29. This is the delivery map for the selected G01-G22 program. 
 
 | Slice | Deliverable / G IDs | Dependencies | Required decisions before application changes | Completion evidence |
 |---|---|---|---|---|
-| A1 | Connection recovery / G01,G22 | Completed 018; existing 009 API | GP-01: approved (D-115); independently reviewed and corrected on `codex/spec-021a1-connection-recovery`; publication authorized by the owner's review request | Original `0b89237` and its verified correction commit identified in the [review](review-021-a1-2026-11-29.md): 750 unit tests, all static/build checks, 12 targeted Chromium/Firefox cases after the first correction and 6 after the second; A1-01..12 and wider predecessor journeys in the [evidence](evidence-021-a1.md). PR and merge not done |
+| A1 | Connection recovery / G01,G22 | Completed 018; existing 009 API | GP-01: approved (D-115); independently reviewed and corrected on `codex/spec-021a1-connection-recovery`; publication authorized by the owner's review request | Original `0b89237` and its verified correction commit identified in the [review](review-021-a1-2026-11-29.md): 750 unit tests, all static/build checks, 12 targeted Chromium/Firefox cases after the first correction and 6 after the second; A1-01..12 and wider predecessor journeys in the [evidence](evidence-021-a1.md). [PR 25](https://github.com/nebo23/tracking_sys/pull/25), opened at `81376cc` under D-117, merged at `0335642` under D-119 |
 | A2 | Installation and continuity / G06,G22 | 003-006; approved destination contract | GP-03 and API/schema if needed | Pending T04/T06/T11 |
 | A3.1 | Tally / G02 | A2 or reviewed existing source-reference contract | GP-02 + Tally fact/field/schema packet | Pending provider and form cases |
 | A3.2 | Typeform / G02 | A3 shared boundary | GP-02 + Typeform-specific packet | Pending provider and form cases |
@@ -30,7 +32,7 @@ Updated: 2026-11-29. This is the delivery map for the selected G01-G22 program. 
 | A6.3 | Kashier / G04 | Shared payment boundary | GP-04 + Kashier packet | Pending provider-specific cases |
 | A6.4 | Paymob read/reconciliation / G04 | Existing approved callback trust | Read access/cost/backfill packet | Pending overlap/refund cases |
 | A7 | Content funnel/health / G07,G22 | Existing reports plus available A evidence | GP-05 + precise read contract | Pending coherent report cases |
-| B1.1 | Shopify / G08 | Ledger and reviewed cross-source correlation | GP-04 + Shopify/API/schema packet | Pending store/processor overlap |
+| B1.1 | Shopify / G08 | Ledger and reviewed cross-source correlation | GP-04 + Shopify/API/schema packet: approved (D-118, with amendments A1-A4; Q-015 open for cash on delivery), implemented ([fact sheet](fact-sheet-021-b1-1-shopify.md), [entry review](entry-review-021-b1-1-shopify.md) with GP-04 and SH-1 to SH-9, [evidence](evidence-021-b1-1-shopify.md)) on `codex/spec-021b1-shopify`, based on `81376cc`; [PR 26](https://github.com/nebo23/tracking_sys/pull/26) reviewed in the [merge review](merge-review-021-b1-1-shopify.md), R021B11-01 to R021B11-03 corrected at `e132774`, and merged under D-119 | Store and processor overlap covered by GP-04 authority and the A1 confirmation in both orders (T07); scale follow-ups, Q-015 and Q-012 open |
 | B1.2 | WooCommerce / G08 | B1 commerce boundary | GP-04 + WooCommerce/SSRF packet | Pending store and network cases |
 | B2.1 | Salla / G08 | B1 shared concepts; provider feasibility | GP-04 + Salla packet | Pending |
 | B2.2 | Zid / G08 | B1 shared concepts; provider feasibility | GP-04 + Zid packet | Pending |

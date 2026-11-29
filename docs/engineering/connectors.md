@@ -160,3 +160,12 @@ D-064 adds four providers, documented in the [advertising guide](advertising.md)
 - **Advertising storage.** Spend streams store their pages in `ad_accounts`, `ad_objects` and `ad_spend_facts` under the fence of the checkpoint, never in `connector_records`.
 - **Delivery providers.** A delivery provider declares no streams and is never synchronized; the worker command adds a bounded delivery step, which needs the token and tombstone keyrings and otherwise reports `not_configured` (see [Configuration](#configuration)).
 - **Teardown.** The disconnect purge also removes spend rows, cancels open deliveries and disables the destination.
+
+## Store providers (021-B1.1)
+D-118 adds `synthetic_shopify` (development, from the same state setting with the suffix `-shopify`) and the live `shopify` (`app.connectors.shopify`, GraphQL Admin API `2026-10`), which stays off unless `TRACKING_CONNECTOR_SHOPIFY_ENABLED` is set with its client ID and secret. They are documented in the [commerce guide](commerce.md). The runtime extensions they need:
+- **Named store.** A connect names the store by its `.myshopify.com` address (`named_account = "shop"`), and that address builds the authorization, exchange, refresh and revoke calls. The OAuth transaction keeps it in `requested_account`, widened to 128 characters by `0035_shopify_commerce`.
+- **Signed callback.** `callback_signature`: the callback route passes the whole query to the adapter, which verifies Shopify's HMAC and the store before anything else; a failure is the fixed outcome `connection_failed`.
+- **One live connection per store.** `exclusive_account`: under a per-store advisory lock, a store held by any connection that is not `disconnected` is refused with `account_already_connected` before the code is exchanged, backed by the partial unique index `uq_connector_connections_live_store`.
+- **Limited history.** `limited_history`: a grant without `read_all_orders` reads 60 days, reports `history_limited: true` in the coverage of its streams, and refuses backfills with `409 history_limited`.
+- **Commerce storage.** Store pages are stored as transaction facts and revenue evidence under the fence of the checkpoint, never in `connector_records`; a store's notifications only queue reads.
+- **Teardown.** The teardown erases the store's facts, evidence and dependent attribution through `erase_commerce_connection(uuid)`, and the worker rebuilds the client's ledger.

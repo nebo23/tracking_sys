@@ -49,10 +49,12 @@ export const hasOpenRun = (stream: StreamCoverage): boolean => openStates.has(st
  * Why a stream cannot read older history now, or null when it can. A stream whose limit is one
  * day keeps only its latest state (a channel, video totals, stories, the ad objects), so it has
  * no older history. A stream without a stored range has nothing to extend yet: the API answers
- * sync_required until its first read has finished.
+ * sync_required until its first read has finished. A store limited to its recent orders (021-B1.1,
+ * D-118 A2) reads no older history: the API answers history_limited.
  */
-export function backfillBlock(stream: StreamCoverage): 'snapshot' | 'not_covered' | null {
+export function backfillBlock(stream: StreamCoverage): 'snapshot' | 'limited' | 'not_covered' | null {
   if (stream.history_limit_days <= 1) return 'snapshot';
+  if (stream.history_limited) return 'limited';
   if (!stream.covered_from) return 'not_covered';
   return null;
 }
@@ -96,6 +98,7 @@ export function kindBlock(stream: StreamCoverage, kind: SyncKind): MessageId | n
   if (kind === 'backfill') {
     const block = backfillBlock(stream);
     if (block === 'snapshot') return 'connections.sync.block.snapshot';
+    if (block === 'limited') return 'connections.sync.block.historyLimited';
     if (block === 'not_covered') return 'connections.sync.block.notCovered';
   }
   return null;

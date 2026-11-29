@@ -52,6 +52,10 @@ const actions: Record<string, AuditAction> = {
   'payment_source.created': action('audit.action.payment_source.created'),
   'payment_source.updated': action('audit.action.payment_source.updated'),
   'payment_source.secret_replaced': action('audit.action.payment_source.secret_replaced'),
+  // 021-B1.1: who records a store's payment method, and the overlap confirmations (D-118 A1).
+  'payment_source.overlap_confirmed': action('audit.action.payment_source.overlap_confirmed'),
+  'commerce_gateway.updated': action('audit.action.commerce_gateway.updated'),
+  'commerce_gateway.no_overlap': action('audit.action.commerce_gateway.no_overlap'),
   'integration.created': action('audit.action.integration.created'),
   'integration.updated': action('audit.action.integration.updated'),
   'integration.secret_replaced': action('audit.action.integration.secret_replaced'),

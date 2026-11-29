@@ -17,6 +17,26 @@ import {
 
 import { coverage } from '../support/api';
 
+describe('a store limited to its recent orders (021-B1.1, D-118 A2)', () => {
+  const limited = (given: Partial<StreamCoverage> = {}): StreamCoverage => ({
+    stream: 'orders',
+    state: 'complete',
+    covered_from: '2026-09-30T00:00:00Z',
+    complete_through: '2026-11-29T00:00:00Z',
+    history_limit_days: 60,
+    history_limited: true,
+    sync: { state: 'idle', kind: null, reason: null, next_attempt_at: null },
+    ...given,
+  });
+
+  it('reads its new orders, and no older history', () => {
+    expect(backfillBlock(limited())).toBe('limited');
+    expect(kindBlock(limited(), 'backfill')).toBe('connections.sync.block.historyLimited');
+    expect(kindBlock(limited(), 'incremental')).toBeNull();
+    expect(backfillBlock(limited({ history_limited: false, history_limit_days: 730 }))).toBeNull();
+  });
+});
+
 const quiet = { state: 'idle', kind: null, reason: null, next_attempt_at: null } as const;
 
 const stream = (given: Partial<StreamCoverage> = {}): StreamCoverage => ({
@@ -25,6 +45,7 @@ const stream = (given: Partial<StreamCoverage> = {}): StreamCoverage => ({
   covered_from: '2026-10-27T00:00:00Z',
   complete_through: '2026-11-25T00:00:00Z',
   history_limit_days: 730,
+  history_limited: false,
   sync: quiet,
   ...given,
 });

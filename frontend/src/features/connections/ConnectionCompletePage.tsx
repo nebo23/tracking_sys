@@ -26,7 +26,7 @@ export function ConnectionCompletePage() {
     if (!pending) return;
     pendingConnection.clear();
     const params = { agencyId: pending.agencyId, clientId: pending.clientId };
-    const search = error ? { failed: error } : { outcome: result, connection };
+    const search = error ? { failed: error, ...(pending.store ? { store: true as const } : {}) } : { outcome: result, connection };
     if (pending.place === 'integrations') {
       void navigate({ to: '/agencies/$agencyId/clients/$clientId/integrations', params, search: { tab: 'conversions', ...search }, replace: true });
     } else {
