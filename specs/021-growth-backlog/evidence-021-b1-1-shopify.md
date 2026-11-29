@@ -1,6 +1,6 @@
 # 021-B1.1 Shopify and the shared commerce contract: execution evidence
 
-Status: implemented on `codex/spec-021b1-shopify` under D-117 and D-118, verified as recorded below, and offered in one pull request against `main` that is not merged. Only results actually observed are listed. Every run used synthetic stores, synthetic transports and disposable PostgreSQL; nothing contacted Shopify or Paymob, and the owner's native `tracking_sys` and `.env` were not used.
+Status: implemented on `codex/spec-021b1-shopify` under D-117 and D-118, verified as recorded below, and offered in [PR 26](https://github.com/nebo23/tracking_sys/pull/26) against `main`, which is not merged. Only results actually observed are listed. Every run used synthetic stores, synthetic transports and disposable PostgreSQL; nothing contacted Shopify or Paymob, and the owner's native `tracking_sys` and `.env` were not used.
 
 ## 1. Base and commits
 
