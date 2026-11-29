@@ -148,6 +148,12 @@ describe('the People tab of Attribution (C11, D-111)', () => {
     expect(await screen.findByText('No one is at this stage.')).toBeInTheDocument();
   });
 
+  it('says that customers need financial access when none is listed (review of PR 24)', async () => {
+    fakeApi(world({ [subjects]: json(200, { items: [], next_cursor: null }) }));
+    openApp(`${base}/attribution?tab=people&stage=customer`);
+    expect(await screen.findByText('No customer is listed. People who bought appear here only to members with financial access to this client.')).toBeInTheDocument();
+  });
+
   it('says that the sales are being brought up to date when the stage filter needs them', async () => {
     fakeApi(world({ [subjects]: refused(503, 'ledger_projection_unavailable') }));
     openApp(`${base}/attribution?tab=people&stage=customer`);

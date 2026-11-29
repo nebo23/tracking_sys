@@ -42,7 +42,8 @@ test('an owner finds a lead among the client\'s people and reads their journey, 
     await page.getByRole('button', { name: /All stages/ }).click();
     await page.getByRole('option', { name: 'Customer' }).click();
     await expect(page).toHaveURL(/stage=customer/);
-    await expect(page.getByText('No one is at this stage.')).toBeVisible();
+    // The owner has financial access, so an empty list of customers means that no one bought yet.
+    await expect(page.getByText(/^No customer is listed\./)).toBeVisible();
     await page.getByRole('button', { name: /Customer/ }).click();
     await page.getByRole('option', { name: 'All stages' }).click();
     await expect(row).toHaveCount(1);

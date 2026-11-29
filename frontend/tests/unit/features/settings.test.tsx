@@ -347,6 +347,19 @@ describe('the copy of a closing agency (017-B, O6)', () => {
     }
   });
 
+  it('reads the copy again when its download answers that it is gone (review of PR 24)', async () => {
+    const download = `GET ${at}/export/download`;
+    const server = fakeApi(closingWorld({ [`GET ${at}/export`]: json(200, state(copy())), [download]: refused(410, 'export_gone') }));
+    const user = userEvent.setup();
+    openApp(`/agencies/${agency.id}/closing`);
+    expect(await screen.findByText(/Ready: 3 MB, 1,200 rows/)).toBeInTheDocument();
+    server.routes[`GET ${at}/export`] = json(200, state(copy({ status: 'revoked', revoked_at: '2026-11-29T10:00:00Z' })));
+    await user.click(screen.getByRole('button', { name: 'Download the copy' }));
+    expect(await screen.findAllByText('The last copy is no longer available.')).not.toHaveLength(0);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Download the copy' })).not.toBeInTheDocument());
+    expect(server.sent(`GET ${at}/export`).length).toBeGreaterThan(1);
+  });
+
   it('says why a copy failed, and offers nothing once the time to ask has ended', async () => {
     const failed = copy({ status: 'failed', error_code: 'export_too_large', byte_size: null, row_count: null });
     fakeApi(closingWorld({ [`GET ${at}/export`]: json(200, state(failed, '2020-01-01T00:00:00Z')) }));

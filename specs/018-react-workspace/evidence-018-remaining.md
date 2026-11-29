@@ -114,3 +114,6 @@ Every check ran at `d46244c`, the head of P5, with the round's documents changed
 **The pull request.** [PR 24](https://github.com/nebo23/tracking_sys/pull/24) against `main` carries D-109 and this round; the merge is the owner's decision.
 
 **Decision numbers.** `codex/local-live-accounts` also records a D-110 (2026-11-29, the owner's own accounts). Neither branch is on `main`. The decision register and `AGENTS.md` say that the branch that merges second renumbers its decisions.
+
+## Review of PR 24
+The [merge review](merge-review-remaining.md) of 2026-11-29 found one important finding and five minor ones (R024-01 to R024-06). The important one: a paused erasure offered people of every contested identifier of the client. All six are corrected. The five behavior regressions fail at `8b5605b` and pass after the corrections, which leave 41 files and 671 unit tests passing. Journeys 21, 22, 24, 25 and 26 passed in Chromium and Firefox.

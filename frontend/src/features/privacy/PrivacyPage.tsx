@@ -15,6 +15,7 @@ import {
   type IdentityReview,
   type PersonErasure,
 } from '@/api/identity';
+import { exportsKey } from '@/api/reportDelivery';
 import { trackingKey } from '@/api/tracking';
 import { useClient } from '@/app/tenant';
 import { Checkbox } from '@/components/Choice';
@@ -103,11 +104,13 @@ export function ErasureOutcome({ erasure }: { erasure: PersonErasure }) {
   );
 }
 
-/** After an erasure, the client's people, the requests that wait and the list of erasures are read again. */
+/** After an erasure, the client's people, the requests that wait, the erasures and the saved exports are read again. */
 export async function afterErasure(queryClient: QueryClient, agencyId: string, clientId: string): Promise<void> {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: peopleKey(agencyId, clientId) }),
     queryClient.invalidateQueries({ queryKey: trackingKey(agencyId, clientId, 'erasures') }),
+    // An erasure revokes every saved export of the client (016-C, D-095 D7).
+    queryClient.invalidateQueries({ queryKey: exportsKey(agencyId, clientId) }),
   ]);
 }
 
@@ -293,6 +296,10 @@ function WaitingCard() {
   const requests = review.data?.erasure_requests ?? [];
   if (requests.length === 0 && !settled) return null;
   const keys: IdentityReview['contested_keys'] = review.data?.contested_keys ?? [];
+  // The review read names no request's identifier, so a person is offered for a paused erasure
+  // only when one erasure waits and one identifier is shared: then they can only belong together.
+  // Otherwise the people are links to their pages, where an Owner erases the one who asked.
+  const choosable = requests.filter((request) => request.status === 'paused_for_clarification').length === 1 && keys.length === 1;
 
   const decide = async (decision: Decision) => {
     const result = await resolveErasure(
@@ -340,7 +347,7 @@ function WaitingCard() {
               ) : (
                 <>
                   <p className="u-secondary">
-                    <FormattedMessage id="privacy.waiting.paused.text" />
+                    <FormattedMessage id={choosable ? 'privacy.waiting.paused.text' : 'privacy.waiting.paused.several'} />
                   </p>
                   {keys.map((key) => {
                     const shared = intl.formatMessage({ id: 'privacy.waiting.shared' }, { kind: intl.formatMessage({ id: kindWords[key.kind as ErasureKind] ?? 'people.keys.kind.other' }) });
@@ -356,11 +363,13 @@ function WaitingCard() {
                                     <FormattedMessage id="people.person" values={{ label: <bdi dir="ltr">{personLabel(candidate)}</bdi> }} />
                                   </Link>
                                 </th>
-                                <td className="is-num">
-                                  <button type="button" className="c-btn c-btn--danger-quiet c-btn--sm" onClick={() => setDeciding({ requestId: request.id, subjectId: candidate })}>
-                                    <FormattedMessage id="privacy.waiting.paused.choose" values={{ label: personLabel(candidate) }} />
-                                  </button>
-                                </td>
+                                {choosable ? (
+                                  <td className="is-num">
+                                    <button type="button" className="c-btn c-btn--danger-quiet c-btn--sm" onClick={() => setDeciding({ requestId: request.id, subjectId: candidate })}>
+                                      <FormattedMessage id="privacy.waiting.paused.choose" values={{ label: personLabel(candidate) }} />
+                                    </button>
+                                  </td>
+                                ) : null}
                               </tr>
                             ))}
                           </tbody>

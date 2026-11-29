@@ -40,8 +40,16 @@ function load(environment: 'sandbox' | 'live', token: string): Promise<PaddleCli
           reject(new Error('Paddle.js did not start.'));
           return;
         }
-        if (environment === 'sandbox') paddle.Environment.set('sandbox');
-        paddle.Initialize({ token, eventCallback: (event) => listener?.(event) });
+        try {
+          if (environment === 'sandbox') paddle.Environment.set('sandbox');
+          paddle.Initialize({ token, eventCallback: (event) => listener?.(event) });
+        } catch {
+          // A refused token or environment ends the wait; the next attempt loads the script again.
+          loading = null;
+          script.remove();
+          reject(new Error('Paddle.js did not start.'));
+          return;
+        }
         resolve(paddle);
       };
       script.onerror = () => {

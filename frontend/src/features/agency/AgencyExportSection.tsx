@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { FormattedMessage, useIntl } from 'react-intl';
 
 import { agencyExportQuery, downloadAgencyExport, requestAgencyExport, type AgencyExport } from '@/api/agencySettings';
-import { describeError, type ErrorMessage } from '@/api/errors';
+import { describeError, isApiError, type ErrorMessage } from '@/api/errors';
 import { PasswordField } from '@/components/Field';
 import { FormDialog } from '@/components/FormDialog';
 import { QueryStates } from '@/components/ListStates';
@@ -50,6 +50,7 @@ export function exportStage(item: AgencyExport | null, now: Date = new Date()): 
  */
 export function AgencyExportSection({ agencyId }: { agencyId: string }) {
   const intl = useIntl();
+  const queryClient = useQueryClient();
   const state = useQuery({
     ...agencyExportQuery(agencyId),
     refetchInterval: (query) => (query.state.data?.export?.status === 'pending' ? 5_000 : false),
@@ -58,7 +59,12 @@ export function AgencyExportSection({ agencyId }: { agencyId: string }) {
   const [problem, setProblem] = useState<ErrorMessage | null>(null);
   const download = useMutation({
     mutationFn: async () => saveFile(await downloadAgencyExport(agencyId), 'connect-agency-data.zip'),
-    onError: (error) => setProblem(describeError(error, exportErrors)),
+    onError: async (error) => {
+      setProblem(describeError(error, exportErrors));
+      if (isApiError(error) && (error.status === 404 || error.status === 410)) {
+        await queryClient.invalidateQueries({ queryKey: agencyExportQuery(agencyId).queryKey });
+      }
+    },
   });
   const day = (value: string) => intl.formatDate(new Date(value), dayFormat);
   const data = state.data;

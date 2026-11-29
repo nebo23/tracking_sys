@@ -111,9 +111,9 @@ export function agencyGroups(agencyId: string, role: Role, billing = false): Des
 
 /**
  * The client level (D11, and section 4.3 of the completion entry review): its overview, what is
- * analyzed, what the client collects, and what is managed for it, Reports included (018-G).
+ * analyzed, what the client collects, and what is managed for it, Reports included (018-G), and
+ * Privacy and data for the agency's Owners and Admins (D7 of the entry review of the remaining screens).
  */
-/** The client's menu; Privacy and data is for the agency's Owners and Admins (D7 of the entry review of the remaining screens). */
 export function clientGroups(agencyId: string, clientId: string, manager = false): DestinationGroup[] {
   const params = { agencyId, clientId };
   return [

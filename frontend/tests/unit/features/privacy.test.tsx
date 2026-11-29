@@ -1,6 +1,10 @@
+import { QueryClient } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+
+import { exportsKey } from '@/api/reportDelivery';
+import { afterErasure } from '@/features/privacy/PrivacyPage';
 
 import { agency, asRole, client, fakeApi, json, refused, withClients } from '../support/api';
 import { forgetEverything, openApp } from '../support/app';
@@ -128,6 +132,31 @@ describe('Privacy and data (B12, D-111)', () => {
     const dialog = within(await screen.findByRole('alertdialog', { name: 'Erase person B7E1-D04A?' }));
     await user.click(dialog.getByRole('button', { name: 'Erase person' }));
     await waitFor(() => expect(server.sent(resolution)[0]?.body).toEqual({ subject_id: omar }));
+  });
+
+  it('offers no person when the review cannot tell which shared identifier the request names (review of PR 24)', async () => {
+    const several = {
+      ...nothingWaits,
+      contested_keys: [
+        { key_id: 'k1', kind: 'email', reason: 'conflicting_verified', candidates: [lena, omar] },
+        { key_id: 'k2', kind: 'phone', reason: 'conflicting_verified', candidates: ['c3333333-3333-4333-8333-333333333333', 'd4444444-4444-4444-8444-444444444444'] },
+      ],
+      erasure_requests: [{ id: request, status: 'paused_for_clarification', targets: { identity_records: 'pending' } }],
+    };
+    const server = fakeApi(world({ [review]: json(200, several) }));
+    openApp(privacy);
+    expect(await screen.findByText(/so Connect cannot tell which person this request names\./)).toBeInTheDocument();
+    // The people are links to their own pages, and none can be erased from here.
+    expect(screen.getByRole('link', { name: 'Person A3F2-C91D' })).toHaveAttribute('href', `${base}/attribution/people/${lena}`);
+    expect(screen.queryByRole('button', { name: /^Erase person / })).not.toBeInTheDocument();
+    expect(server.sent(`POST ${base}/identity/erasures/${request}/resolution`)).toHaveLength(0);
+  });
+
+  it('has the saved exports read again after an erasure, which revokes them (review of PR 24)', async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(exportsKey(agency.id, client.id), []);
+    await afterErasure(queryClient, agency.id, client.id);
+    expect(queryClient.getQueryState(exportsKey(agency.id, client.id))?.isInvalidated).toBe(true);
   });
 
   it('lists what Connect keeps and for how long, as provisional periods', async () => {

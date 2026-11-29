@@ -62,7 +62,7 @@ export function PeopleTab({ agencyId, clientId, stage, onStage }: PeopleTabProps
       )}
       {people.isSuccess && items.length === 0 ? (
         <ListNone>
-          <FormattedMessage id={stage ? 'people.none.stage' : 'people.none'} />
+          <FormattedMessage id={stage === 'customer' ? 'people.none.customer' : stage ? 'people.none.stage' : 'people.none'} />
         </ListNone>
       ) : null}
       {items.length > 0 ? (

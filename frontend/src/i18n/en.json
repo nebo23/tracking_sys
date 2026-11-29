@@ -1432,6 +1432,8 @@
   "people.refused": "Your access to this client does not include its people. Owners and admins of the agency see them.",
   "people.none": "No one has been identified yet. A person appears here once the client's website or server identifies a visitor who agreed to it.",
   "people.none.stage": "No one is at this stage.",
+  "people.none.customer": "No customer is listed. People who bought appear here only to members with financial access to this client.",
+  "privacy.waiting.paused.several": "More than one identifier of this client is shared, or more than one erasure waits, so Connect cannot tell which person this request names. Open the people below and erase the one who asked from their own page.",
   "people.column.person": "Person",
   "people.column.stage": "Stage",
   "people.column.notes": "Notes",
