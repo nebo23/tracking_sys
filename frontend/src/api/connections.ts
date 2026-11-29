@@ -9,6 +9,8 @@ export type Connection = components['schemas']['ConnectionResponse'];
 export type Coverage = components['schemas']['CoverageResponse'];
 export type StreamCoverage = components['schemas']['StreamCoverage'];
 export type SyncState = components['schemas']['SyncState'];
+export type SyncInput = components['schemas']['SyncInput'];
+export type SyncRequest = components['schemas']['SyncRequestResponse'];
 export type CostState = components['schemas']['CostState'];
 export type ConnectInput = components['schemas']['ConnectInput'];
 export type ProviderId = ConnectInput['provider'];
@@ -64,12 +66,17 @@ export function reconnect(agencyId: string, clientId: string, connectionId: stri
   );
 }
 
-/** Queues a read of the newest data. An open run of the same kind is returned as it is. */
-export function requestSync(agencyId: string, clientId: string, connectionId: string) {
+/**
+ * Queues a read of one stream: its newest data (incremental), or `days` of history before the
+ * oldest stored day (backfill). Without an input the API reads the newest data of the provider's
+ * first stream. An open run of the same kind on the stream is returned as it is; an open run of
+ * the other kind is refused with sync_in_progress.
+ */
+export function requestSync(agencyId: string, clientId: string, connectionId: string, input: SyncInput | null = null) {
   return call(
     api.POST('/agencies/{agency_id}/clients/{client_id}/connections/{connection_id}/sync', {
       ...one(agencyId, clientId, connectionId),
-      body: null,
+      body: input,
     }),
   );
 }

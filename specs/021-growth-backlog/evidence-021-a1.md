@@ -1,6 +1,6 @@
 # 021-A1 connection recovery: execution evidence
 
-Status: Phase 0 complete at `24d4dc8`; GP-01 approved as recommended on 2026-11-29 (D-115); implementation in progress on `codex/spec-021a1-connection-recovery`. Results below are only those actually observed; later phases append their own sections.
+Status: Phase 0 complete at `24d4dc8`; GP-01 approved as recommended on 2026-11-29 (D-115); implemented and verified locally on `codex/spec-021a1-connection-recovery` (sections 6 to 10). Not reviewed, not in a pull request, not merged. Results below are only those actually observed; later phases append their own sections.
 
 ## 1. Phase 0 starting point (2026-11-29, Africa/Cairo)
 
@@ -60,12 +60,72 @@ Frontend at `59b338c`:
 - L2: there is no capability or preflight read that tells the browser which providers the server has enabled. A1 reports `provider_unavailable` and `connector_not_configured` honestly when an operation returns them and does not infer server configuration from `syntheticProvidersEnabled`.
 - L3: the connection-level `sync` reports only the latest run of any stream. A1 reads the per-stream `sync` already returned; no field is missing.
 
-## 6. Proposed delivery (subject to GP-01)
+## 6. Delivery (approved as GP-01, D-115)
 
-- Branch: `codex/spec-021a1-connection-recovery`, created from the preparation head, whose application tree equals `main` `59b338c`, so the Spec 021 packet and its records come along without application changes (D-023).
-- Files: `frontend/src/api/connections.ts`; `frontend/src/features/connections/ConnectionCard.tsx`, a new `SyncDialog.tsx`, a new pure `syncRules.ts`, `coverage.ts`, `errors.ts`; `frontend/src/i18n/en.json` and `ar.json`; tests in `frontend/tests/unit/` and journey `frontend/tests/browser/14-connections.spec.ts`; this evidence file, the tracker and the decision register.
-- Not changed: backend, `contracts/openapi.json`, `frontend/src/api/schema.d.ts`, migrations, packages, environment files, live accounts.
+- Branch: `codex/spec-021a1-connection-recovery`, created from the preparation head `24d4dc8`, whose application tree equals `main` `59b338c`, so the Spec 021 packet and its records come along without application changes (D-023). D-115 is recorded at `3830fab`.
+- Changed: `frontend/src/api/connections.ts`; `frontend/src/features/connections/ConnectionCard.tsx`, the new `SyncDialog.tsx` and `syncRules.ts`, `coverage.ts`, `errors.ts`; `frontend/src/i18n/en.json` and `ar.json`; `frontend/src/styles/app.css` (one rule for a choice that cannot be taken, from existing tokens); `frontend/tests/unit/features/connections.test.tsx`, the new `frontend/tests/unit/lib/syncRules.test.ts`, `frontend/tests/unit/i18n.test.ts`; journeys `frontend/tests/browser/10-accessibility.spec.ts` and `14-connections.spec.ts`; this file, the tracker, the first-slice status, the decision packet and the register.
+- Not changed: backend, `contracts/openapi.json`, `frontend/src/api/schema.d.ts`, migrations, `package.json` and the lockfile, the browser stack (`frontend/tests/browser/support`), environment files and live accounts.
 
-## 7. Planned checks (not yet run)
+## 7. What was built
 
-Unit and component cases for A1-01 to A1-12; `npm run typecheck`, `npm run lint`, `npm run api:check`, `npm run build`, `npm run build:check`; journey 14 and the adjacent journeys that touch connections, in Chromium and Firefox; `git diff --check`, a link check and a diff review for secrets and unintended API, schema or dependency changes.
+- `requestSync` takes an optional generated `SyncInput`; without one it still sends no body.
+- The card's "Sync" button (Arabic "مزامنة") opens a dialog with the server-returned streams. Each option shows its name (unknown names in the API's own word), its stored range or "Nothing stored yet", and its history limit or "Latest state only". A stream with an open run (queued, running, delayed or paused) cannot be chosen and shows its state; the dialog starts on the first stream that can be read.
+- "New data" sends `{"kind":"incremental","stream":...}`. "Older history" sends `{"kind":"backfill","stream":...,"days":n}` and is offered only for a stream with a stored range and a limit above one day; the reason is shown otherwise. The days field starts blank; whole numbers from 1 to min(3650, limit) are accepted, Arabic-Indic digits included; signs, decimals, exponents and text are refused with a sentence and focus, and nothing is sent. The hint names the limit, the oldest stored day and that the provider stops at its own limit.
+- The button is disabled while the coverage is not loaded or every stream has an open run. A second submit while a request is on its way is ignored. Refusals (`sync_required`, `sync_in_progress`, `invalid_backfill`, `invalid_stream`, `connection_not_active`, 403, 404) keep the dialog open with a sentence and read the coverage and the list again; when the account stops being active the dialog closes and Sync is no longer offered.
+- After an accepted request the card says which stream was asked for, the number of older days, and the returned state ("It is waiting to start" or "It is running now"), never that data is ready. The notice ends once a coverage read after the request shows that stream without an open run.
+- An active connection that was never synchronized says "Connected. No data has been read yet." with whether the first read is under way, failed, or still to be requested (by the person or by an owner or admin).
+- A connection with several streams shows each stream's latest run with its reason and next attempt; a failed run whose reason has no sentence says "The sync did not finish." The card asks again every 5 seconds while the connection or any stream has a queued or running run.
+- A stand-in connection shows "For testing" on its own card.
+
+## 8. Checks at the final tree (2026-11-29)
+
+All commands ran in `.worktrees/spec-021a1-connection-recovery/frontend`, with `node_modules` linked to the `main` worktree's installed copy (same `package-lock.json`). The tree is the commit that adds this section; its parent is `3830fab`.
+
+| Check | Result |
+|---|---|
+| `npx vitest run` (all unit and component tests) | 42 files, 738 tests passed; the connection file has 87 cases, the new rules file 31 |
+| `npm run typecheck`, `npm run lint` | passed, no finding |
+| `npm run api:check` | "The contract types match contracts/openapi.json." |
+| `npm run build`, `npm run build:check` | passed; first page 7 script files, 831.41 kB; "No secret, key, token or backend setting was found." |
+| Chromium journeys 10 and 14 together | 24 passed (7.3 min) |
+| Chromium journeys 13, 14, 16, 20, 23 | 8 passed (1.8 min) |
+| Firefox journey 10, English light and dark | 10 passed (4.4 min) |
+| Firefox journey 10 Arabic light and dark and the phone cases, with journey 14 | 14 passed (5.8 min) |
+| Firefox journeys 13, 16, 20, 23 | 6 passed (1.3 min) |
+| `git diff --check` | passed |
+
+Journey 10 scans the new dialog with axe-core (WCAG 2.2 AA tags) in English and Arabic, light and dark, and at 390 pixels, with no finding and no horizontal overflow. Journey 14 requests a sync of the stand-in provider's one stream, checks that one request was sent, and requests 30 older days of the stand-in channel's days after checking that the snapshot stream offers no older history; the stored range then moves back.
+
+Failures seen on the way, and what was done:
+
+- Unit: the first run of the refusal cases looked for the card through the page that an open dialog hides from assistive technology (`aria-hidden`); the assertion now reads the page text. The i18n sample gained the `stream` and `max` arguments.
+- Journey 14, first Chromium run: the success notice kept saying "It is waiting to start" after the run had finished, and Playwright's text match is a substring. The stale sentence was a defect: the notice now ends once a later coverage read shows the stream without an open run (unit case "ends the news of a request"; with the clearing line removed that case fails, checked by a temporary mutation that was reverted). Run-state checks in the journey are now exact.
+- Journey 14 after journey 10 in one Chromium run: a worker pass reads at most ten runs of every account of the stack, so the stand-in channel's multi-page first reads were still open when the journey compared ranges. The journey now runs passes until one finds nothing to read before and after the backfill; the order 10 then 14 then passed in both browsers.
+
+Environment deviation: another session's disposable stack (`tracking-e2e-frontend`, ports 56434, 8010, 5183) was running, so a scratch runner outside the repository replaced only the project name, database name and ports in `frontend/tests/browser/support/stack.ts` (`tracking-e2e-a1`, 56444, 8020, 5193) for each run and wrote the original bytes back afterwards, checking the SHA-256. `stack.ts` has no change in the commit. Playwright 1.64.1 browsers came from `PLAYWRIGHT_BROWSERS_PATH` as `frontend/README.md` describes. Each run's global teardown removed its stack; the other session's stack was not touched.
+
+No backend test was run: A1 changes no backend file. No live provider, native `tracking_sys`, `.env` or real account was used.
+
+## 9. Acceptance cases
+
+| ID | Evidence |
+|---|---|
+| A1-01 | Unit "an account authorized but not read yet": queued, delayed, failed and idle first reads, a member's sentence, no request other than reads; journey 14 before the first read |
+| A1-02 | Unit "sends exactly the data chosen, and no days with a read of new data" |
+| A1-03 | Unit first sync case and "asks for older history in whole days ..."; journey 14 backfill step |
+| A1-04 | Unit refusals of blank, 0, -3, 1.5, 1e2, "30 days", 731 and 3651, and acceptance of 1, 730, 3650 and Arabic-Indic 30; rules test |
+| A1-05 | Unit "offers older history only where a stored range can be extended" and the `sync_required` race |
+| A1-06 | Unit open-run streams, every stream open, one request for repeated submits, `sync_in_progress`, a running answer and the end of the notice; journey 14 |
+| A1-07 | Unit `connection_not_active` while open, 403 and 404; the existing read-only roles case |
+| A1-08 | Unit "keeps a late answer for one client off the page of the next client" |
+| A1-09 | Unit per-stream delayed, paused and unknown failure, connection-level unknown failure, and an unreadable coverage (`provider_unavailable`) |
+| A1-10 | Unit stand-in and product cards; journey 14 |
+| A1-11 | Unit Arabic case (RTL, Arabic digits, Escape returns focus); journey 10 in both languages and themes and at 390 pixels |
+| A1-12 | Existing reconnect, disconnect and OAuth-return unit cases and journeys 13, 14, 16, 20 and 23 pass; no API, schema or dependency change |
+
+## 10. Remaining limitations and next steps
+
+- L1 to L3 of section 5 remain. A stream already at its provider's limit can accept a backfill that adds no day; the dialog says the provider stops at its limit but cannot say in advance that nothing is left to read.
+- The Sync button is not offered while the coverage cannot be read; the card then shows the coverage error with Retry.
+- The success notice can end early when a coverage read that started before the request answers after it; the stream's own row still shows the run.
+- Review, a pull request and a merge are not done: they are separate decisions (D-115). The next slices of the program keep their own gates (GP-02 to GP-12).

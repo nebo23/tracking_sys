@@ -1,6 +1,6 @@
 # 021-A1: actionable connection status and historical sync
 
-Status: implementation-ready proposal, pending GP-01. Covers G01 and the connection part of G22. No new endpoint, schema, dependency, provider permission, live call or native migration. Build on the completed Spec 018 interface.
+Status: approved as GP-01 (D-115) and implemented on `codex/spec-021a1-connection-recovery`; verified locally and awaiting review ([evidence](evidence-021-a1.md)). Covers G01 and the connection part of G22. No new endpoint, schema, dependency, provider permission, live call or native migration. Build on the completed Spec 018 interface.
 
 ## Problem and outcome
 

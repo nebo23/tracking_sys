@@ -4,6 +4,13 @@ import { newPerson, recordRequests, registered, signedInBrowser, withAgency } fr
 import { stack } from './support/stack.ts';
 import { answerAtProvider, standInAccount, withClient, workerPass } from './support/tenants.ts';
 
+/** Runs worker passes until one finds nothing to read, at most ten. */
+function drainWorker(): void {
+  for (let pass = 0; pass < 10; pass += 1) {
+    if (Object.keys(workerPass().sync ?? {}).length === 0) return;
+  }
+}
+
 // The stand-in provider keeps made-up accounts in a file and contacts nobody. The journey stands
 // in for its consent page, which no browser can open, and for the worker that reads and removes.
 
@@ -31,6 +38,8 @@ test('an owner connects an account, watches it synchronize and disconnects it', 
     await expect(page.getByText('The account is connected.')).toBeVisible();
     await expect(card.getByText('@olive.thyme')).toBeVisible();
     await expect(card.getByText('Connected', { exact: true })).toBeVisible();
+    // A stand-in says so on its own card.
+    await expect(card.getByText('For testing', { exact: true })).toBeVisible();
     // The outcome leaves the address at once, and the record of the start is gone.
     await expect(page).toHaveURL(new RegExp(`${connections}$`));
     expect(await page.evaluate(() => window.sessionStorage.getItem('connect.pendingConnection'))).toBeNull();
@@ -45,10 +54,13 @@ test('an owner connects an account, watches it synchronize and disconnects it', 
   });
 
   await test.step('before the first read, nothing is called fresh and no figure is invented', async () => {
+    await expect(card.getByText('Connected. No data has been read yet.')).toBeVisible();
+    await expect(card.getByText('The first sync is waiting or running.', { exact: false })).toBeVisible();
     await expect(card.getByText('Not synced').first()).toBeVisible();
-    await expect(card.getByText('Waiting to start')).toBeVisible();
+    await expect(card.getByText('Waiting to start', { exact: true })).toBeVisible();
     await expect(card.getByText('Fresh')).toHaveCount(0);
-    await expect(card.getByRole('button', { name: 'Sync now' })).toBeDisabled();
+    // Its one stream already has a read waiting, so there is nothing more to ask for.
+    await expect(card.getByRole('button', { name: 'Sync' })).toBeDisabled();
   });
 
   await test.step('a reload does not repeat the news', async () => {
@@ -62,17 +74,25 @@ test('an owner connects an account, watches it synchronize and disconnects it', 
     await expect(card.getByText('Fresh')).toBeVisible({ timeout: 20_000 });
     await expect(card.getByText('Complete')).toBeVisible();
     await expect(card.getByRole('img', { name: /used today$/ })).toBeVisible();
-    await expect(card.getByText('Waiting to start')).toHaveCount(0);
+    await expect(card.getByText('Waiting to start', { exact: true })).toHaveCount(0);
+    await expect(card.getByText('Connected. No data has been read yet.')).toHaveCount(0);
   });
 
-  await test.step('a sync is requested once, and a second one waits for the first', async () => {
-    await card.getByRole('button', { name: 'Sync now' }).click();
-    await expect(card.getByText('A sync was requested. New data appears here when it finishes.')).toBeVisible();
-    await expect(card.getByText('Waiting to start')).toBeVisible();
-    await expect(card.getByRole('button', { name: 'Sync now' })).toBeDisabled();
+  await test.step('a sync of the one stream is requested once, and a second one waits for the first', async () => {
+    const before = requests.filter((request) => request.startsWith('POST ') && request.endsWith('/sync')).length;
+    await card.getByRole('button', { name: 'Sync' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Sync Sample provider' });
+    await expect(dialog.getByRole('radio', { name: /^Records/ })).toBeChecked();
+    await expect(dialog.getByRole('radio', { name: /^New data/ })).toBeChecked();
+    await dialog.getByRole('button', { name: 'Request sync' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(card.getByRole('status')).toContainText('A read of new data was requested for Records.');
+    await expect(card.getByText('Waiting to start', { exact: true })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Sync' })).toBeDisabled();
+    expect(requests.filter((request) => request.startsWith('POST ') && request.endsWith('/sync')).length - before).toBe(1);
     expect(workerPass().sync).toMatchObject({ succeeded: 1 });
-    await expect(card.getByText('Waiting to start')).toHaveCount(0, { timeout: 20_000 });
-    await expect(card.getByRole('button', { name: 'Sync now' })).toBeEnabled();
+    await expect(card.getByText('Waiting to start', { exact: true })).toHaveCount(0, { timeout: 20_000 });
+    await expect(card.getByRole('button', { name: 'Sync' })).toBeEnabled();
   });
 
   await test.step('the list of clients shows the client as connected', async () => {
@@ -151,4 +171,37 @@ test('the approval of the account holder is asked for where the provider needs i
   await expect(card.getByText('Channel days')).toBeVisible({ timeout: 20_000 });
   await expect(card.getByText('Video totals')).toBeVisible();
   await expect(card.getByRole('img', { name: /used today$/ })).toHaveCount(2);
+
+  await test.step('older history is read for the one stream chosen, and the stored range grows (021-A1)', async () => {
+    const sync = page.getByRole('dialog', { name: 'Sync Sample YouTube' });
+    // The first reads of the channel take several pages, and a pass reads a few runs of every account of the stack.
+    drainWorker();
+    await expect(card.getByText('Waiting to start', { exact: true })).toHaveCount(0, { timeout: 20_000 });
+    await expect(card.getByRole('button', { name: 'Sync' })).toBeEnabled({ timeout: 20_000 });
+    await card.getByRole('button', { name: 'Sync' }).click();
+    // The channel itself keeps only its latest state.
+    await sync.getByRole('radio', { name: /^Channel(?! days)/ }).check();
+    await expect(sync.getByRole('radio', { name: /^Older history/ })).toBeDisabled();
+    const daily = sync.getByRole('radio', { name: /^Channel days/ });
+    await daily.check();
+    const stored = await daily.evaluate((input) => input.closest('label')?.textContent ?? '');
+    await sync.getByRole('radio', { name: /^Older history/ }).check();
+    const days = sync.getByRole('textbox', { name: 'Days of older history' });
+    await days.fill('0');
+    await sync.getByRole('button', { name: 'Request sync' }).click();
+    await expect(sync.getByText('Read at least 1 day.')).toBeVisible();
+    await days.fill('30');
+    await sync.getByRole('button', { name: 'Request sync' }).click();
+    await expect(sync).toBeHidden();
+    await expect(card.getByRole('status')).toContainText('A read of 30 older days was requested for Channel days.');
+
+    drainWorker();
+    await expect(card.getByText('Waiting to start', { exact: true })).toHaveCount(0, { timeout: 20_000 });
+    await card.getByRole('button', { name: 'Sync' }).click();
+    const grown = await daily.evaluate((input) => input.closest('label')?.textContent ?? '');
+    expect(grown).toContain('Stored');
+    expect(grown).not.toEqual(stored);
+    await page.keyboard.press('Escape');
+    await expect(sync).toBeHidden();
+  });
 });
