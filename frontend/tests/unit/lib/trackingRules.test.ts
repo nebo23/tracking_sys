@@ -155,9 +155,10 @@ describe('the values of an integration', () => {
   });
 
   it('send conversions only to the dataset connections', async () => {
-    const { connectable, datasetProviders, isDataset } = await import('@/features/connections/providers');
-    expect(datasetProviders.map((provider) => provider.id)).toEqual(['meta_capi']);
-    expect(connectable.some((provider) => isDataset(provider.id))).toBe(false);
+    const { accountOffers, datasetOffers, isDataset } = await import('@/features/connections/providers');
+    const { providerCatalog } = await import('../support/api');
+    expect(datasetOffers(providerCatalog()).map((offer) => offer.id)).toEqual(['meta_capi']);
+    expect(accountOffers(providerCatalog()).some((offer) => isDataset(offer.id))).toBe(false);
     expect(isDataset('meta_capi') && isDataset('synthetic_meta_capi')).toBe(true);
     expect(isDataset('meta_ads')).toBe(false);
   });

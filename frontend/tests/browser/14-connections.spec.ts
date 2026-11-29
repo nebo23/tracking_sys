@@ -32,6 +32,12 @@ test('an owner connects an account, watches it synchronize and disconnects it', 
     await page.getByRole('button', { name: 'Connect account' }).click();
     const dialog = page.getByRole('dialog', { name: 'Connect an account' });
     await expect(dialog.getByText('never receives the password')).toBeVisible();
+    // The API's catalog lists the live adapters, switched off on this stack, with the reason and
+    // no way to choose them (021-H1).
+    const instagram = dialog.getByRole('radio', { name: /^Instagram/ });
+    await expect(instagram).toBeDisabled();
+    await expect(instagram).toHaveAccessibleDescription('This server does not offer it yet.');
+    await expect(dialog.getByRole('radio', { name: /^Shopify/ })).toBeDisabled();
     await dialog.getByRole('radio', { name: /^Sample provider/ }).check();
     await dialog.getByRole('button', { name: 'Continue to the provider' }).click();
 

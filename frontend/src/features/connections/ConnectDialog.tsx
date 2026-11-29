@@ -1,14 +1,15 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
-import { FormattedMessage } from 'react-intl';
+import { FormattedMessage, useIntl } from 'react-intl';
 
-import { connect, type ConnectInput } from '@/api/connections';
+import { connect, connectionProvidersQuery, type ConnectInput } from '@/api/connections';
 import { describeError, type ErrorMessage } from '@/api/errors';
 import { Badge } from '@/components/Badge';
 import { Checkbox } from '@/components/Choice';
 import { Field, FieldError } from '@/components/Field';
 import { FormDialog } from '@/components/FormDialog';
-import { ErrorNotice } from '@/components/Notice';
+import { ErrorNotice, Notice } from '@/components/Notice';
+import { Skeleton } from '@/components/Skeleton';
 import type { MessageId } from '@/i18n';
 import { focusFirstInvalid } from '@/lib/focusFirstInvalid';
 
@@ -16,32 +17,75 @@ import { connectionErrors } from './errors';
 import { leaveForProvider } from './leaveForProvider';
 import { ProviderMark } from './ProviderMark';
 import type { ConnectionPlace } from './pendingConnection';
-import { connectable, isStore, type Provider } from './providers';
+import { accountOffers, datasetOffers, isStore, type Offer } from './providers';
 
 interface ConnectDialogProps {
   agencyId: string;
   clientId: string;
   clientName: string;
   onClose: () => void;
-  /** The providers to choose from: the accounts of a client, or the datasets of its conversions. */
-  providers?: readonly Provider[];
-  /** The page the return from the provider leads back to. */
+  /** The page the return from the provider leads back to, and what it offers: the accounts of a client, or the datasets of its conversions. */
   place?: ConnectionPlace;
 }
 
+/** Why an offer cannot be chosen now, in one sentence (021-H1). */
+function unavailable(offer: Offer): MessageId | null {
+  switch (offer.item.availability) {
+    case 'plan_limit_reached':
+      return 'connections.availability.plan';
+    case 'not_enabled':
+      return offer.item.reason === 'rules_not_current' ? 'connections.availability.reason.rules_not_current' : 'connections.availability.reason.switched_off';
+    default:
+      return null;
+  }
+}
+
+function AvailabilityBadge({ offer }: { offer: Offer }) {
+  switch (offer.item.availability) {
+    case 'test_accounts_only':
+      return (
+        <Badge tone="info" icon="info">
+          <FormattedMessage id="connections.availability.test_accounts_only" />
+        </Badge>
+      );
+    case 'plan_limit_reached':
+      return (
+        <Badge tone="warning" icon="triangle-alert">
+          <FormattedMessage id="connections.availability.plan_limit_reached" />
+        </Badge>
+      );
+    case 'not_enabled':
+      return (
+        <Badge tone="plain">
+          <FormattedMessage id="connections.availability.not_enabled" />
+        </Badge>
+      );
+    default:
+      return null;
+  }
+}
+
 /**
- * Chooses the account to connect and asks for what its provider needs before the person is
- * sent there: the number of an ad account, or the account holder's approval of the agency and
- * the client's members as their agents. It is drawn only while open.
+ * Chooses the account to connect from the API's provider catalog and asks for what its provider
+ * needs before the person is sent there: the number of an ad account, a store's address, or the
+ * account holder's approval of the agency and the client's members as their agents. A provider
+ * that cannot be connected now is shown with the reason instead of a button that fails, and the
+ * account types a provider accepts are stated before the person leaves. It is drawn only while
+ * open.
  */
-export function ConnectDialog({ agencyId, clientId, clientName, onClose, providers = connectable, place = 'connections' }: ConnectDialogProps) {
-  const [provider, setProvider] = useState<Provider | undefined>(providers[0]);
+export function ConnectDialog({ agencyId, clientId, clientName, onClose, place = 'connections' }: ConnectDialogProps) {
+  const intl = useIntl();
+  const catalog = useQuery(connectionProvidersQuery(agencyId, clientId));
+  const offers = catalog.data ? (place === 'integrations' ? datasetOffers(catalog.data) : accountOffers(catalog.data)) : [];
+  const [chosen, setChosen] = useState<string | null>(null);
   const [account, setAccount] = useState('');
   const [approved, setApproved] = useState(false);
   const [errors, setErrors] = useState<{ account?: MessageId | null; approval?: MessageId | null }>({});
   const [problem, setProblem] = useState<ErrorMessage | null>(null);
   const accountRef = useRef<HTMLInputElement>(null);
   const approvalRef = useRef<HTMLInputElement>(null);
+  const provider = offers.find((offer) => offer.id === chosen && offer.connectable) ?? offers.find((offer) => offer.connectable);
+  const nameOf = (offer: Offer) => (offer.name ? intl.formatMessage({ id: offer.name }) : offer.id);
 
   const request = useMutation({
     mutationFn: (input: ConnectInput) => connect(agencyId, clientId, input),
@@ -57,8 +101,8 @@ export function ConnectDialog({ agencyId, clientId, clientName, onClose, provide
     onError: (failure) => setProblem(describeError(failure, connectionErrors)),
   });
 
-  const choose = (next: Provider) => {
-    setProvider(next);
+  const choose = (next: Offer) => {
+    setChosen(next.id);
     setErrors({});
     setProblem(null);
   };
@@ -81,6 +125,8 @@ export function ConnectDialog({ agencyId, clientId, clientName, onClose, provide
     });
   };
 
+  const professional = provider?.item.requirements.account_types.length ? provider.item.requirements.account_types : null;
+
   return (
     <FormDialog
       isOpen
@@ -98,37 +144,71 @@ export function ConnectDialog({ agencyId, clientId, clientName, onClose, provide
         <FormattedMessage id={place === 'integrations' ? 'connections.connect.leadDataset' : 'connections.connect.lead'} values={{ client: clientName }} />
       </p>
       <ErrorNotice message={problem} />
-      <fieldset className="a-fieldset">
-        <legend className="c-field__label">
-          <FormattedMessage id="connections.connect.provider" />
-        </legend>
-        <div className="l-stack l-stack--tight">
-          {providers.map((option) => (
-            <label key={option.id} className="c-choice a-choice--card">
-              <input
-                className="c-radio"
-                type="radio"
-                name="connect-provider"
-                value={option.id}
-                checked={option.id === provider?.id}
-                onChange={() => choose(option)}
-              />
-              <ProviderMark provider={option.id} />
-              <span className="u-strong">
-                <FormattedMessage id={option.name} />
-              </span>
-              {option.synthetic ? (
-                <Badge>
-                  <FormattedMessage id="provider.synthetic.badge" />
-                </Badge>
-              ) : null}
-              <span className="u-secondary a-choice__more">
-                <FormattedMessage id={option.reads} />
-              </span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      {catalog.isError ? (
+        <Notice tone="danger">
+          <FormattedMessage id="connections.connect.catalogFailed" />
+        </Notice>
+      ) : null}
+      {catalog.isPending ? <Skeleton lines={3} /> : null}
+      {catalog.data && !provider ? (
+        <Notice tone="warning">
+          <FormattedMessage id="connections.connect.none" />
+        </Notice>
+      ) : null}
+      {offers.length > 0 ? (
+        <fieldset className="a-fieldset">
+          <legend className="c-field__label">
+            <FormattedMessage id="connections.connect.provider" />
+          </legend>
+          <div className="l-stack l-stack--tight">
+            {offers.map((option) => {
+              const reason = unavailable(option);
+              return (
+                <label key={option.id} className="c-choice a-choice--card" aria-disabled={option.connectable ? undefined : true}>
+                  <input
+                    className="c-radio"
+                    type="radio"
+                    name="connect-provider"
+                    value={option.id}
+                    checked={option.id === provider?.id}
+                    disabled={!option.connectable}
+                    aria-describedby={reason ? `connect-reason-${option.id}` : undefined}
+                    onChange={() => choose(option)}
+                  />
+                  <ProviderMark provider={option.id} />
+                  <span className="u-strong">{nameOf(option)}</span>
+                  {option.synthetic ? (
+                    <Badge>
+                      <FormattedMessage id="provider.synthetic.badge" />
+                    </Badge>
+                  ) : null}
+                  <AvailabilityBadge offer={option} />
+                  <span className="u-secondary a-choice__more">
+                    {reason ? (
+                      <span id={`connect-reason-${option.id}`}>
+                        <FormattedMessage id={reason} />
+                      </span>
+                    ) : option.reads ? (
+                      <FormattedMessage id={option.reads} />
+                    ) : null}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+      ) : null}
+
+      {provider && professional ? (
+        <p className="u-secondary">
+          <FormattedMessage id="connections.connect.accountTypes" values={{ provider: nameOf(provider) }} />
+        </p>
+      ) : null}
+      {provider?.item.availability === 'test_accounts_only' ? (
+        <Notice tone="info" quiet>
+          <FormattedMessage id="connections.connect.testAccounts" values={{ provider: nameOf(provider) }} />
+        </Notice>
+      ) : null}
 
       {provider?.account ? (
         <Field
