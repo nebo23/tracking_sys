@@ -38,7 +38,8 @@ def test_migrated_schema_matches_registry(db):
     # (0031), whose user_agreements.user_id is the eleventh single-column user reference;
     # 016-C the export, content, schedule, recipient and branding tables (0032); 017-B the
     # agency export, export part and purge tables (0033); 017-C the eight billing tables
-    # (0034), none of which references a user.
-    assert len(schema) == 107
+    # (0034), none of which references a user; 021-B1.1 the three commerce tables (0035),
+    # none of which references a user.
+    assert len(schema) == 110
     assert len(references) == 11
     assert registry_problems(schema, [tuple(row) for row in references]) == []

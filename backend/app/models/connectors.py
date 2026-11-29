@@ -46,8 +46,12 @@ CONNECTION_FK = (
 MATERIAL = ("kek_id", "wrap_nonce", "wrapped_dek", "nonce", "ciphertext")
 PROVIDERS = (
     "provider IN ('synthetic', 'synthetic_instagram', 'instagram', 'synthetic_youtube', "
-    "'youtube', 'synthetic_meta_ads', 'synthetic_meta_capi', 'meta_ads', 'meta_capi')"
+    "'youtube', 'synthetic_meta_ads', 'synthetic_meta_capi', 'meta_ads', 'meta_capi', "
+    "'synthetic_shopify', 'shopify')"
 )
+# 021-B1.1 (D-118): a store can be live in only one connection of the whole platform,
+# because a new authorization of a store retires the tokens of the previous one.
+COMMERCE_PROVIDERS = ("synthetic_shopify", "shopify")
 # 011-A (D8): media product types of Instagram and YouTube.
 PRODUCT_TYPES = (
     "product_type IS NULL OR product_type IN ('FEED', 'REELS', 'STORY', 'SHORTS', "
@@ -129,6 +133,15 @@ class ConnectorConnection(Base):
             "external_account_id",
             unique=True,
             postgresql_where=text("status <> 'disconnected'"),
+        ),
+        Index(
+            "uq_connector_connections_live_store",
+            "provider",
+            "external_account_id",
+            unique=True,
+            postgresql_where=text(
+                "status <> 'disconnected' AND provider IN ('synthetic_shopify', 'shopify')"
+            ),
         ),
         Index("ix_connector_connections_agency_client", "agency_id", "client_id"),
         Index(

@@ -198,6 +198,16 @@ class Settings(DatabaseSettings):
     meta_ads_app_id: str = ""
     meta_ads_app_secret: SecretStr = SecretStr("")
     meta_ads_config_id: str = ""
+    # Shopify stores (specification 021-B1.1, D-118). The live adapter stays off unless
+    # explicitly enabled with the Connect app's client ID and secret from ignored .env, and it
+    # is registered only while the Shopify provider rules are current. read_all_orders is
+    # requested only while shopify_all_orders_approved states that Shopify approved the scope
+    # for the app (amendment A2); otherwise a store's history is limited to 60 days. B1.1 makes
+    # no live call.
+    connector_shopify_enabled: bool = False
+    shopify_client_id: str = ""
+    shopify_client_secret: SecretStr = SecretStr("")
+    shopify_all_orders_approved: bool = False
     # Paymob payments (specification 015-B, D-067 decision D12). The Paymob source type stays
     # off unless explicitly enabled, and it is usable only while the payments.processor_records
     # and paymob.accept provider rules are current. Merchant HMAC secrets are entered through
@@ -390,6 +400,19 @@ class Settings(DatabaseSettings):
                     "The Meta advertising connectors require the app ID, secret and login "
                     "configuration ID."
                 )
+        if self.connector_shopify_enabled:
+            client = self.shopify_client_id
+            secret = self.shopify_client_secret.get_secret_value()
+            if not (
+                client.isascii()
+                and client.isalnum()
+                and 1 <= len(client) <= 64
+                and secret.isascii()
+                and secret.isprintable()
+                and secret.strip() == secret
+                and 8 <= len(secret) <= 128
+            ):
+                raise ValueError("The Shopify connector requires the app's client ID and secret.")
         if self.whatsapp_enabled:
             secrets = (
                 self.whatsapp_app_secret.get_secret_value(),
@@ -565,6 +588,10 @@ class LifecycleSettings(DatabaseSettings):
     deal_retention_days: int = Field(default=395, ge=0, le=395)
     # 015-E (D-068 E9): WhatsApp referral messages 395 days after receipt.
     whatsapp_message_retention_days: int = Field(default=395, ge=0, le=395)
+    # 021-B1.1 (D-118, provisional development values under Q-012): store transaction facts
+    # 395 days after their last read, and compliance request receipts 395 days after receipt.
+    commerce_fact_retention_days: int = Field(default=395, ge=0, le=395)
+    commerce_request_retention_days: int = Field(default=395, ge=0, le=395)
     # 017-C (D-103 D7, provisional under Q-012): Paddle events 395 days after receipt, and open
     # or expired checkouts 30 days after their expiry.
     billing_event_retention_days: int = Field(default=395, ge=0, le=395)

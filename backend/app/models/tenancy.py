@@ -230,7 +230,9 @@ class AuditEvent(Base):
             "'billing_price.registered', 'billing_price.retired', 'billing.granted', "
             "'billing.grant_ended', 'billing.trial_extended', 'billing.reconciled', "
             "'billing.checkout_created', 'billing.plan_change_requested', "
-            "'billing.cancel_scheduled', 'billing.cancel_removed')",
+            "'billing.cancel_scheduled', 'billing.cancel_removed', "
+            "'commerce_gateway.updated', 'commerce_gateway.overlap_confirmed', "
+            "'payment_source.overlap_confirmed')",
             name="valid_action",
         ),
         CheckConstraint(
@@ -242,7 +244,8 @@ class AuditEvent(Base):
             "'identity_subject', 'revenue_issue', 'revenue_association', "
             "'attribution_model', 'plan', 'plan_assignment', 'agency_closure', "
             "'report_export', 'report_schedule', 'agency_branding', 'agency_export', "
-            "'billing_price', 'agency_billing', 'billing_checkout', 'agency_subscription')",
+            "'billing_price', 'agency_billing', 'billing_checkout', 'agency_subscription', "
+            "'commerce_gateway')",
             name="valid_resource",
         ),
         CheckConstraint(
