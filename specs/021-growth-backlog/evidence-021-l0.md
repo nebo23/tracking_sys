@@ -51,6 +51,10 @@ Claude's merge review of PR 26 saw A1-11 (focus returns to the Sync button after
 
 The owner's `python -m app.local_live` was running from the main checkout (on `codex/local-live-accounts`, `9c3187e`) on ports 8000, 5173 and 443 throughout. Its preflight passed when it started, so `tracking_sys` recorded that branch's head, `0034_saas_billing`, at that time; this is inferred from the running command, not read from the database. Nothing in L0 touched those processes or the database. Upgrading to `0035_shopify_commerce` follows steps 1 to 5 of section 4 of the [guide](../../docs/engineering/local-live.md) and is the owner's action.
 
-## 6. Gates that stay closed
+## 6. Publication
+
+Pushed under D-051 and opened against `main` as [PR 27](https://github.com/nebo23/tracking_sys/pull/27) at `e383031`, not merged (D-120 (e)).
+
+## 7. Gates that stay closed
 
 The merge of the L0 pull request (after Claude's review), the native upgrade itself (the owner runs it), customer accounts, the publishing status of `connectapp`, App Review and verification (010-D, 011-D), live Meta advertising calls, public webhooks and callbacks, and deployment (020).
