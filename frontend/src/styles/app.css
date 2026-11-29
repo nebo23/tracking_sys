@@ -415,6 +415,62 @@ body {
   padding: 0;
 }
 
+/* ---------------------------------------------------------------- People -- */
+/* What the API says beside a person's stage, one sentence a line (C11). */
+.a-notes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-secondary);
+  font-size: calc(var(--type-body-sm-size) + var(--script-size-bump));
+}
+
+/* ------------------------------------------------------ Privacy and data -- */
+/* An erasure that waits for a decision, one under the other in its card (B12). */
+.a-waiting {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-block-start: var(--space-5);
+  border-block-start: 1px solid var(--border-subtle);
+}
+.a-waiting:first-child {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+.a-waiting__title {
+  margin: 0;
+  font-size: calc(var(--type-body-size) + var(--script-size-bump));
+  font-weight: 600;
+}
+.a-waiting__caption {
+  padding-block-end: var(--space-3);
+  color: var(--text-secondary);
+  font-size: calc(var(--type-body-sm-size) + var(--script-size-bump));
+  text-align: start;
+}
+
+/* ---------------------------------------------------- The agency's brand -- */
+/* A client viewer sees the agency's name and logo in place of Connect's, in Connect's colours (D8). */
+/* The brand's name is the link's own text; like Connect's logo, it is not underlined. */
+.a-brand {
+  text-decoration: none;
+}
+.a-brand__name {
+  overflow: hidden;
+  font-weight: 600;
+  font-size: calc(var(--type-title-sm-size) + var(--script-size-bump));
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.a-brand__mark {
+  display: block;
+  block-size: 28px;
+  inline-size: auto;
+  max-inline-size: 96px;
+  object-fit: contain;
+}
+
 /* ------------------------------------------------------ Agency settings -- */
 /* The accent color: a swatch to pick it and its text beside it (018-F). */
 .a-color {
@@ -453,9 +509,36 @@ body {
 .a-closing {
   max-inline-size: 560px;
 }
+/* The copy of the agency's data, under the actions of the closing page (017-B). */
+.a-closing__export {
+  margin-block-start: var(--space-8);
+  padding-block-start: var(--space-8);
+  border-block-start: 1px solid var(--border-subtle);
+  text-align: start;
+}
 /* The shell of a closing agency (B15): its top bar and its one page, without a sidebar. */
 .a-app--single {
   flex-direction: column;
+}
+
+/* -------------------------------------------------------------- Billing -- */
+/* The plans on offer side by side, wrapping on narrow screens (017-C). */
+.a-plans {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.a-plans__item {
+  padding: var(--space-6);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+}
+.a-plans__limits {
+  margin: 0;
+  padding-inline-start: var(--space-6);
 }
 
 /* -------------------------------------------------------------- Reports -- */

@@ -180,6 +180,8 @@ interface AnalyzeHeadProps {
   compare: boolean;
   /** False where the page has no comparison, as for a content cohort. */
   comparable?: boolean;
+  /** False where the view reads no days, as for the People tab: no range, comparison or notice of today. */
+  ranged?: boolean;
   onRange: (range: DayRange) => void;
   onCompare: (compare: boolean) => void;
   csv?: { scope: ReportScope; family: ReportFamily; parameters: Record<string, string>; name: string } | null;
@@ -187,7 +189,7 @@ interface AnalyzeHeadProps {
 }
 
 /** The head of an Analyze page: its title, the days it covers, the comparison and the CSV. */
-export function AnalyzeHead({ title, lead, range, compare, comparable = true, onRange, onCompare, csv, children }: AnalyzeHeadProps) {
+export function AnalyzeHead({ title, lead, range, compare, comparable = true, ranged = true, onRange, onCompare, csv, children }: AnalyzeHeadProps) {
   const [problem, setProblem] = useState<ErrorMessage | null>(null);
   const [saved, setSaved] = useState<ReportExport | null>(null);
   const download = useMutation({
@@ -208,8 +210,8 @@ export function AnalyzeHead({ title, lead, range, compare, comparable = true, on
         </div>
         <div className="l-cluster">
           {children}
-          <RangeChoice range={range} onChange={onRange} />
-          {comparable ? (
+          {ranged ? <RangeChoice range={range} onChange={onRange} /> : null}
+          {ranged && comparable ? (
             <label className="c-choice">
               <input className="c-switch" type="checkbox" checked={compare} onChange={(event) => onCompare(event.target.checked)} />
               <span>
@@ -243,7 +245,7 @@ export function AnalyzeHead({ title, lead, range, compare, comparable = true, on
           <FormattedMessage id="reports.save.saved" values={{ until: <Moment value={saved.expires_at} /> }} />
         </Notice>
       ) : null}
-      {endsToday(range) ? (
+      {ranged && endsToday(range) ? (
         <Notice tone="info">
           <FormattedMessage id="analyze.range.todayNotice" />
         </Notice>

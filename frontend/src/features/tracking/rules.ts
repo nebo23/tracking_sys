@@ -222,7 +222,18 @@ export const erasureStates = [
   'verified',
 ] as const;
 export const requesterKinds = ['client_admin', 'agency_admin', 'provider_callback', 'platform_operator', 'consent_withdrawal', 'data_subject'] as const;
-export const erasureTargets = ['collected_events', 'collection_subjects', 'consent_records', 'event_diagnostics', 'booking_links'] as const;
+// The targets of an erasure: a visitor's (004) and, since 006, an identified person's.
+export const erasureTargets = [
+  'collected_events',
+  'collection_subjects',
+  'consent_records',
+  'event_diagnostics',
+  'booking_links',
+  'identity_records',
+  'financial_associations',
+  'attribution',
+  'report_exports',
+] as const;
 
 export const SUBJECT_TOKEN = /^sbj_[A-Za-z0-9_-]{43}$/;
 export const EVENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

@@ -2633,6 +2633,12 @@ export interface components {
              * @enum {string}
              */
             status: "active" | "closing";
+            /**
+             * Membership Id
+             * Format: uuid
+             * @description The caller's own membership in the agency (D-111), so that an interface can tell the caller's own records, such as the exports they saved.
+             */
+            membership_id: string;
         };
         /** AgencyBillingView */
         AgencyBillingView: {

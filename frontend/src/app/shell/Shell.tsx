@@ -4,19 +4,22 @@ import { useState } from 'react';
 import { FormattedMessage, useIntl } from 'react-intl';
 
 import { agencyQuery } from '@/api/agencies';
+import { billingQuery } from '@/api/billing';
 import { clientQuery } from '@/api/clients';
 import type { ErrorMessage } from '@/api/errors';
 import { sessionQuery } from '@/api/session';
 import { Icon } from '@/components/Icon';
 import { Logo } from '@/components/Logo';
 import { Main } from '@/components/Main';
-import { ErrorNotice } from '@/components/Notice';
+import { ErrorNotice, Notice } from '@/components/Notice';
 
-import { useCurrentAgency, useTenantAddress } from '../agency';
+import { isManager, useCurrentAgency, useTenantAddress } from '../agency';
+import { billingEnabled } from '../config';
 import { useForgetWhatWasLeft } from '../tenant';
 import { useSignOut } from '../useSignOut';
 
 import { AccountMenu } from './AccountMenu';
+import { BrandMark, BrandWordmark, useAgencyBrand } from './AgencyBrand';
 import {
   type Destination,
   type DestinationGroup,
@@ -71,6 +74,12 @@ export function Shell() {
   const closingPage = closingAgency && address.agencyId === access.agency_id;
   const agency = useQuery({ ...agencyQuery(agencyId), enabled: mayNameAgency });
   const client = useQuery({ ...clientQuery(agencyId, clientId ?? ''), enabled: clientId !== undefined });
+  // An agency on hold (017-C) says so on every page to its Owners and Admins, who may read its
+  // billing (O7). Nothing stops; only new clients, people, connections and links are refused.
+  const billing = useQuery({ ...billingQuery(agencyId), enabled: billingEnabled && !closingAgency && isManager(access?.role), retry: false });
+  const onHold = billing.data?.standing === 'hold';
+  // A client viewer sees the agency's own name and logo in place of Connect's (D8).
+  const brand = useAgencyBrand(agencyId, access?.role === 'client_viewer' && !closingAgency);
 
   const pathname = useLocation({ select: (location) => location.pathname });
   const [problem, setProblem] = useState<ErrorMessage | null>(null);
@@ -79,7 +88,7 @@ export function Shell() {
   if (!session) return null;
 
   let groups: DestinationGroup[] = [{ key: 'start', items: [firstAgencyDestination] }];
-  if (access) groups = clientId ? clientGroups(access.agency_id, clientId) : closingAgency ? [] : agencyGroups(access.agency_id, access.role);
+  if (access) groups = clientId ? clientGroups(access.agency_id, clientId, isManager(access.role)) : closingAgency ? [] : agencyGroups(access.agency_id, access.role, billingEnabled);
   const level = groups.flatMap((group) => group.items);
   // On a phone the way back to the list of clients is a tab of its own. Five tabs share the width:
   // inside a client the rest of its menu is under More (D5); at the agency level, when there are
@@ -136,8 +145,8 @@ export function Shell() {
 
       <aside className="l-sidebar" aria-label={intl.formatMessage({ id: 'shell.sidebar' })}>
         {/* The start page is no page of its own: the logo never marks itself as the current page. */}
-        <Link className="c-logo" to="/" activeOptions={{ exact: true }} activeProps={{}}>
-          <Logo />
+        <Link className={brand ? 'c-logo a-brand' : 'c-logo'} to="/" activeOptions={{ exact: true }} activeProps={{}}>
+          {brand ? <BrandWordmark brand={brand} /> : <Logo />}
         </Link>
         {access ? <Switcher current={access} clientId={clientId} /> : null}
         <nav className="c-nav u-grow" aria-label={intl.formatMessage({ id: 'shell.nav.primary' })}>
@@ -167,7 +176,7 @@ export function Shell() {
       <div className="l-main">
         <header className="l-topbar">
           <Link className="a-phone" to="/" activeOptions={{ exact: true }} activeProps={{}}>
-            <Logo variant="mark" height={28} />
+            {brand ? <BrandMark brand={brand} /> : <Logo variant="mark" height={28} />}
           </Link>
           <div className="a-phone u-grow">{access ? <Switcher current={access} clientId={clientId} compact /> : null}</div>
           <nav className="c-crumbs a-desktop" aria-label={intl.formatMessage({ id: 'shell.breadcrumb' })}>
@@ -204,6 +213,14 @@ export function Shell() {
 
         <Main className="l-page a-shell__page" id="main" tabIndex={-1}>
           <ErrorNotice message={problem} />
+          {onHold && access ? (
+            <Notice tone="warning">
+              <FormattedMessage id="billing.holdNotice" />{' '}
+              <Link to="/agencies/$agencyId/billing" params={{ agencyId: access.agency_id }}>
+                <FormattedMessage id="billing.holdNotice.link" />
+              </Link>
+            </Notice>
+          ) : null}
           <Outlet />
         </Main>
 

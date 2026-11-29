@@ -60,7 +60,7 @@ export const clientsDestination = (agencyId: string): Destination => ({
  * people who manage the agency its team, keys and audit log; and Agency settings for everyone
  * but client viewers (D7). Destinations of later slices are absent, not disabled.
  */
-export function agencyGroups(agencyId: string, role: Role): DestinationGroup[] {
+export function agencyGroups(agencyId: string, role: Role, billing = false): DestinationGroup[] {
   const groups: DestinationGroup[] = [{ key: 'start', items: [clientsDestination(agencyId)] }];
   const items: Destination[] = [];
   if (isManager(role)) {
@@ -96,15 +96,25 @@ export function agencyGroups(agencyId: string, role: Role): DestinationGroup[] {
       link: linkOptions({ to: '/agencies/$agencyId/settings', params: { agencyId } }),
     });
   }
+  // Billing (017-C) for Owners and Admins, while the build has it switched on (D-111).
+  if (billing && isManager(role)) {
+    items.push({
+      key: 'billing',
+      icon: 'credit-card',
+      label: 'shell.nav.billing',
+      link: linkOptions({ to: '/agencies/$agencyId/billing', params: { agencyId } }),
+    });
+  }
   if (items.length > 0) groups.push({ key: 'agency', label: 'shell.nav.group.agency', items });
   return groups;
 }
 
 /**
  * The client level (D11, and section 4.3 of the completion entry review): its overview, what is
- * analyzed, what the client collects, and what is managed for it, Reports included (018-G).
+ * analyzed, what the client collects, and what is managed for it, Reports included (018-G), and
+ * Privacy and data for the agency's Owners and Admins (D7 of the entry review of the remaining screens).
  */
-export function clientGroups(agencyId: string, clientId: string): DestinationGroup[] {
+export function clientGroups(agencyId: string, clientId: string, manager = false): DestinationGroup[] {
   const params = { agencyId, clientId };
   return [
     {
@@ -191,6 +201,16 @@ export function clientGroups(agencyId: string, clientId: string): DestinationGro
           label: 'shell.nav.reports',
           link: linkOptions({ to: '/agencies/$agencyId/clients/$clientId/reports', params }),
         },
+        ...(manager
+          ? [
+              {
+                key: 'privacy',
+                icon: 'shield-check' as const,
+                label: 'shell.nav.privacy' as const,
+                link: linkOptions({ to: '/agencies/$agencyId/clients/$clientId/privacy', params }),
+              },
+            ]
+          : []),
       ],
     },
   ];

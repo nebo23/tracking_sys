@@ -174,14 +174,20 @@ class AgencyResponse(Output):
     created_at: datetime
 
 
-# Membership summary for the agency list: agency identifier, the caller's role and the agency's
-# status. A closing agency (017-A, D8) is listed only for its Owners, who can still read and
-# cancel its closure; suspended and closed agencies are not listed.
+# Membership summary for the agency list: agency identifier, the caller's role, the agency's
+# status and the caller's own membership. A closing agency (017-A, D8) is listed only for its
+# Owners, who can still read and cancel its closure; suspended and closed agencies are not listed.
 class AgencyAccess(Output):
     agency_id: UUID
     role: Role
     status: Literal["active", "closing"] = Field(
         description="active, or closing for an Owner whose agency awaits its closure."
+    )
+    membership_id: UUID = Field(
+        description=(
+            "The caller's own membership in the agency (D-111), so that an interface can tell "
+            "the caller's own records, such as the exports they saved."
+        )
     )
 
 

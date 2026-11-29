@@ -18,6 +18,9 @@ describe('the sign-in screen', () => {
     expect(await screen.findByRole('heading', { name: 'Sign in', level: 1 })).toBeInTheDocument();
     expect(agreementBox()).not.toBeChecked();
     expect(screen.queryByRole('button', { name: 'Sign in with Google' })).not.toBeInTheDocument();
+    // Without a support address in the build, there is no line that writes to one (D-109).
+    expect(screen.queryByText('Trouble signing in?', { exact: false })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Create an agency account' }).closest('p')).toHaveClass('l-auth__foot');
     expect(document.title).toBe('Sign in · Connect');
   });
 
@@ -94,6 +97,22 @@ describe('the sign-in screen', () => {
     const sent = server.sent('POST /auth/login').map((request) => (request.body as { agreements?: unknown }).agreements);
     expect(sent).toEqual([accepted, changed]);
     expect(server.sent('GET /auth/agreements')).toHaveLength(2);
+  });
+
+  it('sends the versions read when the page opened, so terms changed meanwhile are refused, not accepted (O8)', async () => {
+    const server = fakeApi({ ...acceptsSignIn(), 'POST /auth/login': refused(422, 'agreement_required') });
+    const user = userEvent.setup();
+    openApp('/sign-in');
+    await screen.findByRole('heading', { name: 'Sign in', level: 1 });
+    await waitFor(() => expect(server.sent('GET /auth/agreements')).toHaveLength(1));
+
+    // The terms change while the page is open; the person ticked the box for the ones shown.
+    server.routes['GET /auth/agreements'] = json(200, { terms: 'draft-2', privacy: 'draft-1', published: true });
+    await signIn(user);
+
+    expect(await screen.findByText('The terms changed while this page was open.')).toBeInTheDocument();
+    const sent = server.sent('POST /auth/login').map((request) => (request.body as { agreements?: unknown }).agreements);
+    expect(sent).toEqual([accepted]);
   });
 
   it('says one sentence for a wrong email or a wrong password, and does not doubt the session', async () => {

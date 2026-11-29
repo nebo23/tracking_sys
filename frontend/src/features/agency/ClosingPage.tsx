@@ -14,6 +14,8 @@ import { PageHeading, usePageTitle } from '@/components/PageHeading';
 import { dayFormat } from '@/components/Time';
 import type { MessageId } from '@/i18n';
 
+import { AgencyExportSection } from './AgencyExportSection';
+
 // The refusals of keeping a closing agency, each in words (017-A, section 5.2 of its design).
 export const keepErrors = {
   closure_not_open: 'closing.error.closure_not_open',
@@ -74,6 +76,7 @@ export function ClosingPage() {
             <FormattedMessage id="closing.account" />
           </Link>
         </div>
+        {open ? <AgencyExportSection agencyId={agencyId} /> : null}
       </div>
     </PageMessage>
   );

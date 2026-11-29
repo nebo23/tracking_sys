@@ -105,7 +105,7 @@ describe('the exports of a client', () => {
   it('shows each export with its state, its expiry, its size and its downloads', async () => {
     fakeApi(reporting());
     openApp(reportsPath);
-    expect(await screen.findByText('1 of 50 kept. Each one is deleted 7 days after it was made.')).toBeInTheDocument();
+    expect(await screen.findByText('1 kept; a client keeps at most 50. Each one is deleted 7 days after it was made.')).toBeInTheDocument();
     const ready = within(screen.getByRole('row', { name: /^Revenue/ }));
     expect(ready.getByText('Ready')).toBeInTheDocument();
     expect(ready.getByText('Schedule: Weekly revenue')).toBeInTheDocument();
@@ -134,6 +134,32 @@ describe('the exports of a client', () => {
     } finally {
       restore();
     }
+  });
+
+  it('offers Revoke to an analyst only on the exports they saved (O1)', async () => {
+    const mine = 'b2222222-2222-4222-8222-222222222222';
+    const saved = { source: 'manual', schedule_id: null };
+    fakeApi(
+      reporting({
+        'GET /agencies': json(200, [{ agency_id: agency.id, role: 'analyst', status: 'active', membership_id: mine }]),
+        [exportsRoute]: json(200, {
+          exports: [
+            exported({ ...saved, requested_by_membership_id: mine }),
+            exported({ ...saved, id: 'e2222222-2222-4222-8222-222222222222', family: 'spend', parameters: { compare: false, connection_id: 'k2', level: 'campaign' } }),
+          ],
+          limit: 100,
+          offset: 0,
+        }),
+      }),
+    );
+    const user = userEvent.setup();
+    openApp(reportsPath);
+    await user.click(await screen.findByRole('button', { name: /^Actions for Revenue/ }));
+    expect(await screen.findByRole('menuitem', { name: 'Revoke' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: /^Actions for Ad spend/ }));
+    expect(await screen.findByRole('menuitem', { name: 'Open' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Revoke' })).not.toBeInTheDocument();
   });
 
   it('revokes an export after asking', async () => {

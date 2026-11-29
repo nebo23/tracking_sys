@@ -166,7 +166,12 @@ def test_sv12_cancellation_restores_the_agency_and_its_connections(lab, api):
     read = owner.get(f"/agencies/{w.a}/closure")
     assert read.status_code == 200 and read.json() == state
     listed = {item["agency_id"]: item for item in owner.get("/agencies").json()}
-    assert listed[str(w.a)] == {"agency_id": str(w.a), "role": "owner", "status": "closing"}
+    assert listed[str(w.a)] == {
+        "agency_id": str(w.a),
+        "role": "owner",
+        "status": "closing",
+        "membership_id": str(w.owner_a),
+    }
     admin = w.signed_in("admin")
     assert str(w.a) not in {item["agency_id"] for item in admin.get("/agencies").json()}
     assert admin.get(f"/agencies/{w.a}/closure").status_code == 403

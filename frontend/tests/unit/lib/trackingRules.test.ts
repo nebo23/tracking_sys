@@ -40,8 +40,9 @@ describe('the rules of event collection, as the API states them', () => {
     const values = (name: string) => [...(new RegExp(`class ${name}\\(StrEnum\\):([\\s\\S]*?)\\n\\n`).exec(deletion)?.[1] ?? '').matchAll(/= "([a-z_]+)"/g)].map((match) => match[1]);
     expect([...erasureStates].sort()).toEqual(values('RequestStatus').sort());
     expect([...requesterKinds].sort()).toEqual(values('RequesterKind').sort());
-    const service = backend('services', 'collection.py');
-    for (const target of erasureTargets) expect(service, target).toContain(`"${target}": TargetStatus`);
+    // A visitor's erasure (004) reports its targets in collection.py, an identified person's (006) in identity_admin.py.
+    const services = backend('services', 'collection.py') + backend('services', 'identity_admin.py');
+    for (const target of erasureTargets) expect(services, target).toMatch(new RegExp(`"${target}"(: TargetStatus|: \\(|\\])`));
   });
 
   it('install the version of the tracker package that the repository holds', () => {

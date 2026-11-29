@@ -1,9 +1,9 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useRef, useState, type FormEvent } from 'react';
 import { FormattedMessage } from 'react-intl';
 
-import { currentAgreements, forgetAgreements, isAgreementRequired } from '@/api/agreements';
+import { isAgreementRequired, useOpenedAgreements } from '@/api/agreements';
 import { describeError, type ErrorMessage } from '@/api/errors';
 import { register } from '@/api/session';
 import { AgreementBox } from '@/components/AgreementBox';
@@ -26,7 +26,7 @@ interface Errors {
 
 export function RegisterPage() {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
+  const agreements = useOpenedAgreements();
   usePageTitle('register.title');
 
   const [name, setName] = useState('');
@@ -44,14 +44,14 @@ export function RegisterPage() {
   // The versions changed while the page was open (A03): forget them so that the next attempt
   // reads the new ones, untick the box and keep what was typed.
   const refuseOutdatedTerms = () => {
-    forgetAgreements(queryClient);
+    agreements.forget();
     setAgreed(false);
     setTermsChanged(true);
     agreementRef.current?.focus();
   };
 
   const request = useMutation({
-    mutationFn: async () => register(name.trim(), email.trim(), password, await currentAgreements(queryClient)),
+    mutationFn: async () => register(name.trim(), email.trim(), password, await agreements.read()),
     // The API answers the same way for every address, and so does this screen.
     onSuccess() {
       pendingEmail.set(email.trim());

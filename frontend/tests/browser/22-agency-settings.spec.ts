@@ -1,35 +1,21 @@
-import { crc32, deflateSync } from 'node:zlib';
-
 import { expect, test } from '@playwright/test';
 
 import { linkIn } from './support/mail.ts';
 import { newPerson, recordRequests, registered, send, signedIn, signedInBrowser, withAgency } from './support/people.ts';
-import { stack } from './support/stack.ts';
+import { png } from './support/png.ts';
+import { runOffboardingWorker, stack, type BackendEnvironment } from './support/stack.ts';
 import { acceptInvitation, inviteAs, withClient } from './support/tenants.ts';
+
+/** The interpreter and the settings of the disposable stack that the global setup started. */
+function runningStack(): { python: string; backend: BackendEnvironment } {
+  const python = process.env.CONNECT_E2E_PYTHON;
+  const backend = process.env.CONNECT_E2E_BACKEND;
+  if (!python || !backend) throw new Error('The disposable stack is not running.');
+  return { python, backend: JSON.parse(backend) as BackendEnvironment };
+}
 
 // Agency settings (018-F; D7 and D8 of the completion entry review) on the real API: the plan and
 // its use, the branding profile with a PNG logo, and closing the agency, then keeping it.
-
-/** A small PNG that the API accepts: the signature, IHDR, one IDAT of plain rows, and IEND. */
-function png(width: number, height: number): Buffer {
-  const chunk = (type: string, data: Buffer) => {
-    const length = Buffer.alloc(4);
-    length.writeUInt32BE(data.length);
-    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
-    const check = Buffer.alloc(4);
-    check.writeUInt32BE(crc32(body));
-    return Buffer.concat([length, body, check]);
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
-  header[8] = 8; // bits per sample
-  header[9] = 2; // truecolor; compression, filter and interlace stay 0
-  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, 0x7b)]);
-  const pixels = deflateSync(Buffer.concat(Array.from({ length: height }, () => row)));
-  const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  return Buffer.concat([signature, chunk('IHDR', header), chunk('IDAT', pixels), chunk('IEND', Buffer.alloc(0))]);
-}
 
 test('an owner reads the plan, brands the agency, and closes it, then keeps it', async ({ page, context, browser }, testInfo) => {
   const owner = await registered(newPerson(testInfo));
@@ -127,6 +113,25 @@ test('an owner reads the plan, brands the agency, and closes it, then keeps it',
     await expect(page).toHaveURL(new RegExp(`/agencies/${agencyId}/closing$`));
     await expect(page.getByRole('heading', { name: 'Lumen Studio is closing', level: 1 })).toBeVisible();
     await expect(page.getByText(/The agency closes for good on/)).toBeVisible();
+  });
+
+  await test.step('the owner prepares a copy of the agency\'s data and downloads it (017-B)', async () => {
+    await expect(page.getByText(/every connection is then disconnected and its data deleted/)).toBeVisible();
+    await page.getByRole('button', { name: 'Prepare a copy' }).click();
+    const dialog = page.getByRole('dialog', { name: "Prepare a copy of the agency's data?" });
+    await dialog.getByLabel('Your password', { exact: true }).fill(owner.password);
+    await dialog.getByRole('button', { name: 'Prepare the copy' }).click();
+    await expect(page.getByText('The copy is being prepared. It appears here when it is ready.')).toBeVisible();
+
+    const { python, backend } = runningStack();
+    runOffboardingWorker(python, backend);
+    // The page asks again every five seconds while the copy is being made.
+    await expect(page.getByText(/^Ready: .+ rows\. You can download it until/)).toBeVisible({ timeout: 15_000 });
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download the copy' }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toBe('connect-agency-data.zip');
+    await expect(page.getByRole('button', { name: 'Prepare a new copy' })).toBeVisible();
   });
 
   await test.step('while it closes, only its owner sees the agency, and its pages lead to the closing page', async () => {

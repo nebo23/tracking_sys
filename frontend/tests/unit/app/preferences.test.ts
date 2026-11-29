@@ -43,7 +43,7 @@ describe('the language', () => {
     window.localStorage.setItem('connect.language', 'tlh');
     window.localStorage.setItem('connect.theme', 'neon');
     const { preferences } = await load();
-    expect(preferences.get()).toEqual({ language: 'en', theme: 'system' });
+    expect(preferences.get()).toEqual({ language: 'en', theme: 'light' });
   });
 
   it('switches the text direction with the language and remembers the choice', async () => {
@@ -67,10 +67,11 @@ describe('the language', () => {
 });
 
 describe('the theme', () => {
-  it('follows the device until the person chooses', async () => {
+  it('opens in light until the person chooses, and follows the device when asked to (D-109)', async () => {
     const { applyPreferences, preferences } = await load();
     applyPreferences();
-    expect(root().hasAttribute('data-theme')).toBe(false);
+    expect(preferences.get().theme).toBe('light');
+    expect(root().getAttribute('data-theme')).toBe('light');
 
     preferences.setTheme('dark');
     expect(root().getAttribute('data-theme')).toBe('dark');
@@ -80,6 +81,14 @@ describe('the theme', () => {
     expect(root().getAttribute('data-theme')).toBe('light');
 
     preferences.setTheme('system');
+    expect(root().hasAttribute('data-theme')).toBe(false);
+  });
+
+  it('keeps following the device for a person who chose that before', async () => {
+    window.localStorage.setItem('connect.theme', 'system');
+    const { applyPreferences, preferences } = await load();
+    applyPreferences();
+    expect(preferences.get().theme).toBe('system');
     expect(root().hasAttribute('data-theme')).toBe(false);
   });
 

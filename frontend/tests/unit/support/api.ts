@@ -183,7 +183,7 @@ export const clientList = (active: unknown[], archived: unknown[] = []) => (sent
 
 export const signedIn = (): Record<string, Answer> => ({
   'GET /auth/me': json(200, session),
-  'GET /agencies': json(200, [{ agency_id: agency.id, role: 'owner', status: 'active' }]),
+  'GET /agencies': json(200, [{ agency_id: agency.id, role: 'owner', status: 'active', membership_id: member().id }]),
   [`GET /agencies/${agency.id}`]: json(200, agency),
   [`GET /agencies/${agency.id}/clients`]: clientList([]),
   [`GET /agencies/${agency.id}/members`]: json(200, [member()]),

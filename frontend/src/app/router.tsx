@@ -15,6 +15,7 @@ import { useEffect } from 'react';
 import { agenciesQuery, type AgencyAccess } from '@/api/agencies';
 import { clientQuery } from '@/api/clients';
 import { isApiError } from '@/api/errors';
+import { personQuery } from '@/api/identity';
 import { exportQuery } from '@/api/reportDelivery';
 import { sessionQuery } from '@/api/session';
 import { AcceptInvitationPage } from '@/features/auth/AcceptInvitationPage';
@@ -35,6 +36,7 @@ import { isIdentifier } from '@/lib/identifier';
 import { captureLinkToken, heldLinkToken } from '@/lib/linkToken';
 
 import { agencyChoice, currentAccess, isManager } from './agency';
+import { billingEnabled } from './config';
 import { ErrorPage, LegalPage, NotFoundPage, PendingPage } from './pages';
 import { signInNotices, type SignInNotice } from './sessionLifecycle';
 
@@ -58,8 +60,11 @@ const ContentPage = lazyRouteComponent(() => import('@/features/analyze/ContentP
 const RevenuePage = lazyRouteComponent(() => import('@/features/analyze/RevenuePage'), 'RevenuePage');
 const AdSpendPage = lazyRouteComponent(() => import('@/features/analyze/AdSpendPage'), 'AdSpendPage');
 const AttributionPage = lazyRouteComponent(() => import('@/features/attribution/AttributionPage'), 'AttributionPage');
+const PersonPage = lazyRouteComponent(() => import('@/features/attribution/PersonPage'), 'PersonPage');
 const SettingsPage = lazyRouteComponent(() => import('@/features/settings/SettingsPage'), 'SettingsPage');
+const BillingPage = lazyRouteComponent(() => import('@/features/billing/BillingPage'), 'BillingPage');
 const ReportsPage = lazyRouteComponent(() => import('@/features/reports/ReportsPage'), 'ReportsPage');
+const PrivacyPage = lazyRouteComponent(() => import('@/features/privacy/PrivacyPage'), 'PrivacyPage');
 const ExportPage = lazyRouteComponent(() => import('@/features/reports/ExportPage'), 'ExportPage');
 
 interface RouterContext {
@@ -308,6 +313,18 @@ const settingsRoute = createRoute({
   component: SettingsPage,
 });
 
+// Billing (017-C; D4 of the entry review of the remaining screens): Owners act and Admins read, while
+// the build has billing switched on. The billing emails link here (O5).
+const billingRoute = createRoute({
+  getParentRoute: () => agencyRoute,
+  path: 'billing',
+  loader: (match) => {
+    if (!billingEnabled) throw notFound();
+    managersOnly(match);
+  },
+  component: BillingPage,
+});
+
 // ------------------------------------------------------------- A client --
 const clientRoute = createRoute({
   getParentRoute: () => agencyRoute,
@@ -361,6 +378,32 @@ const attributionRoute = createRoute({
   path: 'attribution',
   validateSearch: attributionSearch,
   component: AttributionPage,
+});
+
+// One person's journey (C11; D6 of the entry review of the remaining screens). As for an export,
+// an address is not permission: a person the reader may not see answers as an unknown one does.
+const personRoute = createRoute({
+  getParentRoute: () => clientRoute,
+  path: 'attribution/people/$personId',
+  loader: async ({ context, params }) => {
+    if (!isIdentifier(params.personId)) throw notFound();
+    try {
+      await context.queryClient.ensureQueryData(personQuery(params.agencyId, params.clientId, params.personId));
+    } catch (error) {
+      if (isApiError(error) && (error.status === 403 || error.status === 404 || error.status === 422)) throw notFound();
+      throw error;
+    }
+  },
+  component: PersonPage,
+});
+
+// Privacy and data (B12; D7 of the entry review of the remaining screens): erasing an identified
+// person and what Connect keeps, for Owners and Admins only. Not the legal page at /privacy.
+const clientPrivacyRoute = createRoute({
+  getParentRoute: () => clientRoute,
+  path: 'privacy',
+  loader: managersOnly,
+  component: PrivacyPage,
 });
 
 // Reports (E03 to E08; 016-C): exports and schedules, for every member who may read the client.
@@ -487,18 +530,21 @@ const routeTree = rootRoute.addChildren([
       keysRoute,
       auditRoute,
       settingsRoute,
+      billingRoute,
       clientRoute.addChildren([
         clientIndexRoute,
         contentRoute,
         revenueRoute,
         adSpendRoute,
         attributionRoute,
+        personRoute,
         reportsRoute,
         exportRoute,
         linksRoute,
         trackingRoute,
         integrationsRoute,
         connectionsRoute,
+        clientPrivacyRoute,
       ]),
     ]),
   ]),

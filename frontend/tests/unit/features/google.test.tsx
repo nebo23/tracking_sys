@@ -9,7 +9,7 @@ import { fakeApi, json, refused, session, signedIn, signedOut } from '../support
 import { forgetEverything, openApp } from '../support/app';
 
 // A build with Google sign-in switched on (VITE_GOOGLE_SIGN_IN=true).
-vi.mock('@/app/config', () => ({ apiOrigin: 'http://127.0.0.1:8000', googleSignInEnabled: true, syntheticProvidersEnabled: false }));
+vi.mock('@/app/config', () => ({ apiOrigin: 'http://127.0.0.1:8000', googleSignInEnabled: true, syntheticProvidersEnabled: false, supportEmail: '', billingEnabled: false }));
 
 // Leaving the application is recorded instead of done.
 vi.mock('@/lib/browser', async (original) => ({ ...(await original<typeof import('@/lib/browser')>()), goTo: vi.fn() }));
@@ -22,7 +22,13 @@ describe('Google sign-in, when the build enables it', () => {
     const user = userEvent.setup();
     openApp('/sign-in');
 
-    await user.click(await screen.findByRole('button', { name: 'Sign in with Google' }));
+    // Google comes first, then the email form under "Or with email" (D-109).
+    const google = await screen.findByRole('button', { name: 'Sign in with Google' });
+    const divider = screen.getByText('Or with email');
+    expect(google.compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(divider.compareDocumentPosition(screen.getByLabelText('Email')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    await user.click(google);
     expect(await screen.findByText('Tick the box to agree before you continue.')).toBeInTheDocument();
     expect(agreementBox()).toHaveFocus();
     expect(goTo).not.toHaveBeenCalled();
