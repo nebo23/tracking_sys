@@ -1,6 +1,17 @@
 # Spec 021-B1.1: Shopify and the shared commerce contract, entry review
 
-Prepared: 2026-11-29, Africa/Cairo, under D-117 on `codex/spec-021b1-shopify`. Status: **proposal, waiting for the owner's answer.** GP-04 and SH-1 to SH-9 below are recommendations; the answer is recorded under the next free decision number before any application change. This document authorizes no application code, migration, dependency, Shopify account or app, live call, real store data, native `tracking_sys` migration or spending.
+Prepared: 2026-11-29, Africa/Cairo, under D-117 on `codex/spec-021b1-shopify`. Status: **approved under D-118 with four amendments** (below). The sections that follow were the proposal; where an amendment changes one, the amendment governs and the section says so. This document authorizes no Shopify account or app, live call, real store data, native `tracking_sys` migration or spending.
+
+## Owner decision (D-118, 2026-11-29)
+
+GP-04 and SH-1 to SH-9 are approved as recommended, with these amendments:
+
+| Amendment | Effect on this design |
+|---|---|
+| A1, reverse overlap (GP-04) | Giving a gateway store authority while the client has an active payment source (such as Paymob), and adding a payment source to a client whose store has gateways with store authority, both answer `409 overlap_confirmation_required` until the request carries `"confirm_no_overlap": true`. The interface shows a warning that asks the Owner or Admin to confirm that the same payments do not also reach that source. Reactivating a disabled payment source is treated as adding one, because it starts posting again. The confirmation is audited. Both orders are tested (sections 5.4 and 8.1). |
+| A2, store history (SH-3) | `read_all_orders` is requested only while `TRACKING_SHOPIFY_ALL_ORDERS_APPROVED` is true, the operator's statement that Shopify approved the scope. Otherwise the adapter requests `read_orders` alone and accepts that grant. A connection whose grant lacks `read_all_orders` is limited: its store card, its commerce summary, its coverage and the revenue coverage state that history is limited to 60 days and that later refunds or captures may be missing, and a backfill answers `409 history_limited`. The smoke check therefore never waits for Shopify's approval (sections 4.1, 6.1 and 8.3). |
+| A3, cash on delivery (SH-5) | As recommended for B1.1: manual gateways post as declared revenue. How cash on delivery becomes verified for Egyptian stores (an audited per-store attestation or a courier source confirming collection) is the open decision **Q-015**, settled before any real store connects. |
+| A4, disconnect wording (SH-7) | A store's disconnect confirmation states that disconnecting erases the store's sales and refunds from Connect and recalculates attribution (section 9). |
 
 Base: the reviewed A1 head `81376cc`, because A1 is not merged (its pull request is open under D-117). Merged main is `59b338c`. Provider facts: [fact sheet](fact-sheet-021-b1-1-shopify.md), read on 2026-11-29. Slice requirements: [021-B](slices/021-b-commerce-advertising.md#b1-shopify-and-woocommerce--g08). Shared rules: [design](design.md), [GP-04](decision-packet.md), [verification matrix](verification-matrix.md).
 
@@ -69,7 +80,7 @@ Webhooks only trigger reads. The state is always read from the Admin API under t
 1. `POST /agencies/{a}/clients/{c}/connections` with `{"provider": "shopify", "account": "example-store.myshopify.com"}`. The name is lowercased and must match Shopify's documented pattern, anchored, at most 128 characters; otherwise `422 invalid_account`. The plan's connection limit applies (017-A). The answer reveals nothing about other tenants: a store already connected elsewhere is refused only after the merchant has approved on Shopify (step 3).
 2. The adapter builds `https://<store>/admin/oauth/authorize` with the client ID, the scopes of SH-3, the registered callback and the state; never `grant_options[]=per-user`.
 3. On `GET /connectors/oauth/callback`, after the existing state and browser-binding checks, the adapter verifies the query HMAC (sorted parameters without `hmac`, HMAC-SHA256 with the client secret, hexadecimal, constant time) and that `shop` equals the store named at step 1. Then, holding a per-store advisory lock, the runtime refuses with `account_already_connected` when any connection that is not `disconnected` holds the store, other than the connection being reconnected. **No code is exchanged in that case**, because an exchange would retire the existing connection's tokens.
-4. Still under the lock, the code is exchanged with `expiring=1`. A grant without every required scope is refused (`scopes_missing`) and disposed of. The adapter reads `shop { id myshopifyDomain name currencyCode ianaTimezone plan { partnerDevelopment } }`; a store that cannot be read ends the connect with `account_unavailable`.
+4. Still under the lock, the code is exchanged with `expiring=1`. The required scope is `read_orders`, with `read_all_orders` as well while the approval setting is on (A2); a grant without the required scopes is refused (`scopes_missing`) and disposed of. The adapter reads `shop { id myshopifyDomain name currencyCode ianaTimezone plan { partnerDevelopment } }`; a store that cannot be read ends the connect with `account_unavailable`.
 5. The connection is installed as today, with the store domain as its account reference, the store name as its label, `development` as its account kind for a development store and the store's time zone as its day zone. A partial unique index on `(provider, external_account_id)` for live commerce connections backs the check of step 3 against races. The first read is queued.
 
 ### 4.2 Tokens
@@ -157,7 +168,7 @@ Each gateway name that a store's transactions carry gets one row per connection 
 - `store`: an Owner or Admin states that Shopify records these payments. The next read of the store first posts the held facts of that gateway, from the stored facts and in their processed order, then reads new pages.
 - `other_source`: an Owner or Admin states that another connected source records them, optionally naming the client's payment source (for example its Paymob source). Shopify then posts nothing for that gateway.
 
-Once a gateway has posted evidence its authority can no longer change (`409 authority_locked`): already appended evidence cannot be withdrawn, and the remedy is a disconnect (which erases under SH-7) and a new connect. No Shopify transaction is matched to a Paymob callback by amount, time, email or order number. Shopify documents no field in which a payment app such as Paymob records its own reference, and Paymob's documentation could not be read (fact sheet section 5), so an automatic match is a later option once the owner smoke check shows a stable reference.
+Store authority while the client has an active payment source, and a payment source added while a store has store-authority gateways, both need the overlap confirmation of amendment A1. Once a gateway has posted evidence its authority can no longer change (`409 authority_locked`): already appended evidence cannot be withdrawn, and the remedy is a disconnect (which erases under SH-7) and a new connect. No Shopify transaction is matched to a Paymob callback by amount, time, email or order number. Shopify documents no field in which a payment app such as Paymob records its own reference, and Paymob's documentation could not be read (fact sheet section 5), so an automatic match is a later option once the owner smoke check shows a stable reference.
 
 ### 5.5 Currency (SH-6)
 
@@ -172,7 +183,7 @@ Disputes and chargebacks (a Shopify Payments object with its own scope), gift ca
 ### 6.1 Stream `orders`
 
 - Windows over `updatedAt`, read one UTC day at a time with `sortKey: UPDATED_AT`, so no query reaches Shopify's 25,000-object pagination cap. The opaque cursor carries the day and Shopify's end cursor (`<day>:<cursor>`); any other cursor is refused as `invalid_cursor`. A day whose read still reaches the cap is split into hours, and an hour that reaches it fails the run as `permanent` with `window_too_large`, never silently.
-- At connect: the last 60 days. Incremental reads start one day before `complete_through` and run every 6 hours as well as after each notification, so a notification that coalesces with a running read waits at most 6 hours. Backfill: up to 730 days (SH-3), the existing connector history limit.
+- At connect: the last 60 days. Incremental reads start one day before `complete_through` and run every 6 hours as well as after each notification, so a notification that coalesces with a running read waits at most 6 hours. Backfill: up to 730 days (SH-3), the existing connector history limit, for a connection whose grant includes `read_all_orders`; a limited connection refuses every backfill with `409 history_limited` and reports a 60-day history limit (A2).
 - A page asks for 10 orders with up to 20 transactions each (about 811 cost points of Shopify's 1,000 per query); an order that returns 20 is read again alone with up to 200; an order with 200 or more keeps a `transactions_truncated` outcome and posts nothing.
 - Each page's facts, its evidence and the checkpoint cursor commit together under the run's fence (the 009-B rule), so a failed or superseded page never advances coverage and a repeated page stores nothing twice.
 
@@ -218,7 +229,8 @@ The answer is the same whether or not any connection matched. Bodies are never s
 | `ConnectInput.provider` adds `shopify` and `synthetic_shopify`; `account` also accepts a `.myshopify.com` name (at most 128 characters) | Owner or Admin session (existing) |
 | `GET /connectors/oauth/callback` accepts Shopify's additional query parameters (`shop`, `hmac`, `host`, `timestamp`) and passes them to the adapter | Public, state and binding protected (existing) |
 | `GET /agencies/{a}/clients/{c}/connections/{id}/commerce`: the store's summary: last read, counts per fact outcome, held and posted amounts per currency, and each gateway with its authority, manual flag and counts | `finance:read` |
-| `PUT /agencies/{a}/clients/{c}/connections/{id}/commerce/gateways`: `{"gateway", "authority": "store" \| "other_source", "payment_source_id"?}`; audited `commerce_gateway.updated`; `409 authority_locked` once posted | Owner or Admin session |
+| `PUT /agencies/{a}/clients/{c}/connections/{id}/commerce/gateways`: `{"gateway", "authority": "store" \| "other_source", "payment_source_id"?, "confirm_no_overlap"?}`; audited `commerce_gateway.updated`; `409 authority_locked` once posted; `409 overlap_confirmation_required` for store authority while the client has an active payment source, until confirmed (A1) | Owner or Admin session |
+| `POST .../payment-sources` and `PATCH .../payment-sources/{id}` (reactivation) accept `"confirm_no_overlap"`; `409 overlap_confirmation_required` while a store of the client has gateways with store authority, until confirmed (A1) | Owner or Admin session (existing) |
 | `POST /connectors/webhooks/shopify` (existing route) with a 256 KiB body limit | Public, HMAC verified |
 
 The records route returns nothing for a store connection, as for advertising streams.
@@ -242,6 +254,7 @@ The data class registry (`app.data_policy`), the PostgreSQL table inventory test
 |---|---|---|
 | `TRACKING_CONNECTOR_SHOPIFY_ENABLED` | `false` | Registers the live adapter when the client ID and secret are set and its provider rules are current; off is the kill switch |
 | `TRACKING_SHOPIFY_CLIENT_ID`, `TRACKING_SHOPIFY_CLIENT_SECRET` | blank | The Connect app's credentials, in the ignored `.env` only |
+| `TRACKING_SHOPIFY_ALL_ORDERS_APPROVED` | `false` | The operator's statement that Shopify approved `read_all_orders` for the app; only then is the scope requested and required (A2) |
 | `TRACKING_COMMERCE_FACT_RETENTION_DAYS`, `TRACKING_COMMERCE_REQUEST_RETENTION_DAYS` | 395 | Lifecycle periods; a deployment may shorten them, not extend them |
 
 The API version `2026-10` is fixed in the adapter (`shopify-admin-graphql-2026-10`). Two provider rules, `shopify.admin_api` and `shopify.privacy_webhooks`, record this fact sheet with a review date of **2027-09-30**, before the version's end of support on 2027-10-16, so the live adapter leaves the registry if nobody re-verifies it in time.
@@ -265,6 +278,9 @@ In the existing Connections surfaces, with existing components, English and Arab
 - The store's card: name, state, last read and per-stream sync controls (A1).
 - A Payments panel for readers with financial access: each gateway with its authority, manual flag and counts, held items as an exception, and for Owners and Admins the choice "Shopify records these payments" or "Another connected source records these payments", with an optional payment source, behind a confirmation that says the choice is final once payments post.
 - A plain store icon until Shopify's brand rules for its mark are reviewed (third-party notices).
+- A limited store (no `read_all_orders`) says on its card that history is limited to 60 days and that later refunds or captures may be missing (A2).
+- The disconnect confirmation of a store says that disconnecting erases the store's sales and refunds from Connect and recalculates attribution (A4).
+- Giving a gateway store authority while the client has an active payment source asks for the overlap confirmation (A1).
 
 ## 10. Compatibility with the hybrid connect engine
 

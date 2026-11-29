@@ -32,7 +32,7 @@ Delivery order (D-117): A2 to A7 stay pending. Wave B is delivered one unit per 
 | A6.3 | Kashier / G04 | Shared payment boundary | GP-04 + Kashier packet | Pending provider-specific cases |
 | A6.4 | Paymob read/reconciliation / G04 | Existing approved callback trust | Read access/cost/backfill packet | Pending overlap/refund cases |
 | A7 | Content funnel/health / G07,G22 | Existing reports plus available A evidence | GP-05 + precise read contract | Pending coherent report cases |
-| B1.1 | Shopify / G08 | Ledger and reviewed cross-source correlation | GP-04 + Shopify/API/schema packet: awaiting named decision ([fact sheet](fact-sheet-021-b1-1-shopify.md), [entry review](entry-review-021-b1-1-shopify.md) with GP-04 and SH-1 to SH-9) on `codex/spec-021b1-shopify`, based on `81376cc` | Pending store/processor overlap; no application code yet |
+| B1.1 | Shopify / G08 | Ledger and reviewed cross-source correlation | GP-04 + Shopify/API/schema packet: approved (D-118, with amendments A1-A4; Q-015 open for cash on delivery), implementing ([fact sheet](fact-sheet-021-b1-1-shopify.md), [entry review](entry-review-021-b1-1-shopify.md) with GP-04 and SH-1 to SH-9) on `codex/spec-021b1-shopify`, based on `81376cc` | Pending store/processor overlap; no application code yet |
 | B1.2 | WooCommerce / G08 | B1 commerce boundary | GP-04 + WooCommerce/SSRF packet | Pending store and network cases |
 | B2.1 | Salla / G08 | B1 shared concepts; provider feasibility | GP-04 + Salla packet | Pending |
 | B2.2 | Zid / G08 | B1 shared concepts; provider feasibility | GP-04 + Zid packet | Pending |
