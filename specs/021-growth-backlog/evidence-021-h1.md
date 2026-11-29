@@ -39,7 +39,7 @@ The contract diff against `main`: one added path, two added schemas (`Connection
 
 ## 4. Publication
 
-Pushed under D-051. The pull request is stacked on PR 27 and says so (D-120 (a)); it is not merged.
+Pushed under D-051 and opened against `main` as [PR 28](https://github.com/nebo23/tracking_sys/pull/28) at `561c319`, stacked on PR 27 as its description states (D-120 (a)); it is not merged. With PR 27 and PR 28 open, the stacking limit of D-120 (two unmerged unit pull requests) is reached: the next unit is prepared but opens its pull request only after one of them merges.
 
 ## 5. Gates that stay closed
 
