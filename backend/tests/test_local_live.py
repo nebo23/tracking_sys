@@ -89,6 +89,55 @@ def test_only_registered_live_providers_are_listed(settings: Settings) -> None:
         check_providers(configured, {"synthetic": object()})
 
 
+def test_a_store_that_is_switched_on_without_its_rules_is_noted(settings: Settings) -> None:
+    configured = _with(settings)
+    configured.connector_shopify_enabled = True
+    live, notes = check_providers(configured, {"youtube": object()})
+    assert live == ["youtube"]
+    assert any(note.startswith("shopify is switched on") for note in notes)
+
+
+def test_the_billing_worker_joins_only_when_billing_is_switched_on(settings: Settings) -> None:
+    assert local_live.billing_jobs(_with(settings)) == ()
+    switched_on = _with(settings)
+    switched_on.billing_enabled = True
+    assert local_live.billing_jobs(switched_on) == (local_live.BILLING,)
+    assert local_live.BILLING.module == "app.billing_worker"
+
+
+def test_the_check_prints_the_plan_and_starts_nothing(settings: Settings, monkeypatch, capsys):
+    plan = local_live.Plan(
+        _with(settings, **KEYRING, **RELAYED),
+        ["instagram", "youtube"],
+        443,
+        "node",
+        local_live.JOBS + (local_live.LIFECYCLE,),
+        ["TRACKING_TOMBSTONE_KEYRING is not set: erasure and conversion delivery stay off."],
+    )
+    monkeypatch.setattr(local_live, "preflight", lambda: plan)
+
+    def never(*args, **kwargs):
+        raise AssertionError("--check must not start anything")
+
+    monkeypatch.setattr(local_live, "launch", never)
+    monkeypatch.setattr(local_live.callback_relay, "start", never)
+    assert local_live.main(["--check"]) == 0
+    printed = capsys.readouterr().out
+    assert "Every check passed" in printed
+    assert "Providers   instagram, youtube" in printed
+    assert "lifecycle every 60 min" in printed
+    assert "Press Ctrl+C" not in printed
+
+
+def test_a_refused_check_names_the_reason(monkeypatch, capsys) -> None:
+    def refuse():
+        raise Refusal("tracking_sys records 0004_identity, and this checkout needs 0035.")
+
+    monkeypatch.setattr(local_live, "preflight", refuse)
+    assert local_live.main(["--check"]) == 2
+    assert "Not started: tracking_sys records 0004_identity" in capsys.readouterr().err
+
+
 def test_the_frontend_talks_to_this_api_without_stand_ins(settings: Settings) -> None:
     base = {"PATH": "x", "VITE_SYNTHETIC_PROVIDERS": "true", "VITE_SUPPORT_EMAIL": "help@x.test"}
     environment = frontend_environment(_with(settings, **GOOGLE), base)

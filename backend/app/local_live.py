@@ -21,7 +21,10 @@ Then, until Ctrl+C, it runs:
   https://localhost/connectors/oauth/callback;
 - each one-pass worker on its own rhythm (JOBS), printing its counts when a pass did something
   and writing failures to local-data/live/workers.log. The lifecycle runner joins when
-  TRACKING_LIFECYCLE_PASSWORD is set.
+  TRACKING_LIFECYCLE_PASSWORD is set, and the billing worker when TRACKING_BILLING_ENABLED is.
+
+With --check it runs the checks, prints what it would start and stops, so that an upgrade of
+tracking_sys can be confirmed without starting anything.
 
 It is a convenience for one person on one workstation, not a production scheduler or process
 supervisor (020): when the API or the frontend stops, everything stops.
@@ -86,6 +89,9 @@ JOBS = (
     Job("offboarding", "app.offboarding_worker", 600),
 )
 LIFECYCLE = Job("lifecycle", "app.lifecycle", 3600)
+# 017-C: ends trials and grants, runs pending provider actions and reconciles subscriptions; it
+# changes nothing while billing is not allowed, so it joins only when billing is switched on.
+BILLING = Job("billing", "app.billing_worker", 300)
 
 
 class Refusal(Exception):
@@ -204,6 +210,7 @@ def check_providers(
         "youtube": settings.connector_youtube_enabled,
         "meta_ads": settings.connector_meta_ads_enabled,
         "meta_capi": settings.connector_meta_ads_enabled,
+        "shopify": settings.connector_shopify_enabled,
     }
     notes = [
         f"{name} is switched on, but its provider rules are not current: it is not registered."
@@ -261,6 +268,10 @@ def lifecycle_jobs() -> tuple[tuple[Job, ...], str | None]:
     return (LIFECYCLE,), None
 
 
+def billing_jobs(settings: Settings) -> tuple[Job, ...]:
+    return (BILLING,) if settings.billing_enabled else ()
+
+
 def preflight() -> Plan:
     settings = load_settings()
     relay_port, notes = check_settings(settings)
@@ -270,7 +281,9 @@ def preflight() -> Plan:
     node = check_frontend()
     lifecycle, lifecycle_note = lifecycle_jobs()
     notes += provider_notes + ([lifecycle_note] if lifecycle_note else [])
-    return Plan(settings, providers, relay_port, node, JOBS + lifecycle, notes)
+    return Plan(
+        settings, providers, relay_port, node, JOBS + billing_jobs(settings) + lifecycle, notes
+    )
 
 
 # The frontend talks to this API, shows Google sign-in when the API offers it, and never offers
@@ -451,10 +464,15 @@ def run_job(
         stopping.wait(job.every)
 
 
-def banner(plan: Plan) -> str:
+def banner(plan: Plan, *, checked: bool = False) -> str:
+    heading = (
+        "Every check passed. Without --check, this command starts:"
+        if checked
+        else "Connect is running with your real accounts."
+    )
     lines = [
         "",
-        "Connect is running with your real accounts.",
+        heading,
         f"  App         {WEB_ORIGIN}",
         f"  API         {API_ORIGIN}  (ready: {API_ORIGIN}/health/ready)",
     ]
@@ -473,20 +491,29 @@ def banner(plan: Plan) -> str:
     lines.append(f"  Workers     {rhythm}")
     lines.append("  Logs        local-data/live/")
     lines += [f"  Note        {note}" for note in plan.notes]
-    lines += ["Press Ctrl+C to stop everything.", ""]
+    lines += ["" if checked else "Press Ctrl+C to stop everything.", ""]
     return "\n".join(lines)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    argparse.ArgumentParser(
+    parser = argparse.ArgumentParser(
         prog="python -m app.local_live",
         description="Run Connect with the owner's real accounts on this workstation (D-121).",
-    ).parse_args(argv)
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="run the checks, print what would start and stop without starting anything",
+    )
+    arguments = parser.parse_args(argv)
     try:
         plan = preflight()
     except Refusal as refusal:
         print(f"Not started: {refusal}", file=sys.stderr)
         return 2
+    if arguments.check:
+        print(banner(plan, checked=True), flush=True)
+        return 0
     LOG_DIRECTORY.mkdir(parents=True, exist_ok=True)
     console = Console()
     stopping = threading.Event()
