@@ -1,6 +1,6 @@
 # Spec 021-IG-P: evidence for Instagram public profiles
 
-Date: 2026-11-30, Africa/Cairo. Authority: D-122, which approves IP-1 to IP-7 of the [entry review](entry-review-021-igp.md) as recommended, after the [fact sheet](fact-sheet-021-igp.md). D-124 adds the owner's Shopify requests delivered with this unit. Branch: `codex/spec-021igp-instagram-public-profiles`, stacked on the head of unit H1 (`b6a2757`, PR 28), which is stacked on L0 (PR 27).
+Date: 2026-11-30, Africa/Cairo. Authority: D-122, which approves IP-1 to IP-7 of the [entry review](entry-review-021-igp.md) as recommended, after the [fact sheet](fact-sheet-021-igp.md). D-124 adds the owner's Shopify requests delivered with this unit, and D-125 sets what this workstation runs while its memory is low. Branch: `codex/spec-021igp-instagram-public-profiles`. It was built on the head of unit H1 (`b6a2757`) and brought up to date with `main` at `39ce897` (PR 27 and PR 28 merged, D-123) in `2e38fb6`.
 
 ## 1. What changed
 
@@ -33,7 +33,9 @@ The contract diff against H1: three added paths (five operations), ten added sch
 | Frontend unit suite | `npx vitest run` (packages linked from the `connect-main` worktree), Node 24.17.0 | 44 files, 811 passed; new cases for the section (reader states, offers, counts, read, add, remove, roles, the reader's refusal, Arabic), the panel, the reader offers and the store address forms |
 | Frontend static checks and build | `npm run typecheck`, `lint`, `api:check`, `build`, `build:check` | All passed; the first page loads 866.03 kB (H1: 849.58 kB), the growth being the 89 new messages of each language; no secret in the build |
 | Browser journeys | `npx playwright test` on this session's own stack (`tracking-e2e-h1`, 56464/8040/5213, `stack.ts` restored by SHA-256), Playwright 1.64.1 browsers | Chromium: 10 (22), 13 (3), 14 (2), 16 (1), 20 (1), 28 (1) and the new 29 (1), all passed. Firefox: the same, all passed. Journey 20 in Firefox failed once while the API answered 503 for a moment under load and passed when run again. Journey 29 first found `label-content-name-mismatch` on the read button and passes after its name begins with its visible words. Journey 20's ad account number could start with 0 about one run in ten, which the stand-in refused; it now starts with 1 |
-| Mutation check | `mutations_igp.py`: 18 mutations of the adapter, the kit, the service, the lifecycle and the interface, each restored byte for byte | **Not run yet**: its database mutations need the disposable database and memory, and wait with the integration batches |
+| Mutation check | `mutations_igp.py`: 18 mutations of the adapter, the kit, the service, the lifecycle and the interface, each restored byte for byte | **Not run** (D-125): it runs when the owner says that the workstation's memory is free |
+| After taking `main` (D-125) | The merge brought only `main`'s records of PR 27 and PR 28. The renumbering changed comments and text | The three corrected modules on a fresh disposable database (the stopped run had left rows, so the Compose project was recreated): 9 passed. Backend lint and format: passed. Backend unit suite: 1,203 passed. Frontend `typecheck`, `lint` and `api:check`: passed. The four frontend test files whose text changed (stores, tenant rules, public profiles, messages): 105 passed. Links of the changed documents: 227 checked |
+| Not run after taking `main` (D-125) | | The full backend integration suite, which Claude runs during the review; batches 11 to 15 of the stopped run; the mutation check; the full frontend unit suite, build, bundle check and browser journeys again (the update changed no code) |
 
 ## 3. Limits
 
@@ -45,7 +47,7 @@ The contract diff against H1: three added paths (five operations), ten added sch
 
 ## 4. Publication
 
-The commits are pushed to `codex/spec-021igp-instagram-public-profiles` under D-051. No pull request is opened: PR 27 and PR 28 are open, Claude reviews them, nothing is pushed to their branches (D-124), and the stacking limit of D-120 applies. After they merge, this branch is brought up to date with `main` and its pull request is opened. D-122 and D-124 are renumbered then, if a merge record took them.
+Pushed under D-051. After the merges of PR 27 and PR 28 (D-123), the branch was brought up to date with `main` and opened against it as pull request PR_NUMBER (D-120, D-125). It is not merged. Its description states what was and was not run. Claude runs the full integration suite during the review.
 
 ## 5. Gates that stay closed
 
