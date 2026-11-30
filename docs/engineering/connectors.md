@@ -163,7 +163,7 @@ D-064 adds four providers, documented in the [advertising guide](advertising.md)
 - **Teardown.** The disconnect purge also removes spend rows, cancels open deliveries and disables the destination.
 
 ## Provider manifest and catalog (021-H1)
-D-120 approves the hybrid connect engine's catalog (HE-02 to HE-04; see the [proposal](../../specs/021-growth-backlog/hybrid-connect-engine.md)). Every provider is declared once in `app.connectors.manifest`: its identifier, family (`social`, `advertising`, `conversions`, `commerce`, `test`), lane (`authorized`, `guided`, `public_profile`, `import`), synthetic twin, the operator switch, the provider rules of `LIVE_RULES`, how its adapter and capability are built, the account types it needs and whether `app.connector_purge` applies to it. `build_providers` registers, in manifest order, every entry whose switch is on and whose rules are current.
+D-120 approves the hybrid connect engine's catalog (HE-02 to HE-04; see the [proposal](../../specs/021-growth-backlog/hybrid-connect-engine.md)). Every provider is declared once in `app.connectors.manifest`: its identifier, family (`social`, `advertising`, `conversions`, `commerce`, `public`, `test`), lane (`authorized`, `guided`, `public_profile`, `import`), synthetic twin, the operator switch, the provider rules of `LIVE_RULES`, how its adapter and capability are built, the account types it needs and whether `app.connector_purge` applies to it. `build_providers` registers, in manifest order, every entry whose switch is on and whose rules are current.
 
 `GET /agencies/{agency_id}/clients/{client_id}/connection-providers`, for readers with `client:read`, describes what a client's members may be offered: each provider's family, lane, availability (`available`, `test_accounts_only`, `not_enabled` with `switched_off` or `rules_not_current`, `plan_limit_reached`), its requirements (the named account, the agent approval version, the account types) and whether it is a stand-in. The connect dialog renders from it, so a provider that cannot be connected shows its reason before the click, and the Analyze pages find social and advertising accounts by family. `ConnectInput.provider` is any provider name of the form `^[a-z][a-z0-9_]{0,31}$`; one that is not registered answers `404 provider_unavailable`.
 
@@ -187,3 +187,38 @@ D-118 adds `synthetic_shopify` (development, from the same state setting with th
 - **Limited history.** `limited_history`: a grant without `read_all_orders` reads 60 days, reports `history_limited: true` in the coverage of its streams, and refuses backfills with `409 history_limited`.
 - **Commerce storage.** Store pages are stored as transaction facts and revenue evidence under the fence of the checkpoint, never in `connector_records`; a store's notifications only queue reads.
 - **Teardown.** The teardown erases the store's facts, evidence and dependent attribution through `erase_commerce_connection(uuid)`, and the worker rebuilds the client's ledger.
+
+## Instagram public profiles (021-IG-P)
+D-122 approves IP-1 to IP-7 of the [IG-P entry review](../../specs/021-growth-backlog/entry-review-021-igp.md), after the [fact sheet](../../specs/021-growth-backlog/fact-sheet-021-igp.md) showed that Business Discovery is not available through Instagram Login.
+
+**The reader.** The reader is the provider `instagram_public` (`app.connectors.instagram_public`), with its stand-in `synthetic_instagram_public` (from the synthetic state setting with the suffix `-instagram-public`).
+- Its family is `public` and its lane is `authorized`.
+- Its capability declares `reader`: it has no stream, so the runtime schedules no synchronization for it, and nothing of the reader's own account is stored.
+- It connects through Facebook Login for Business on the owner's Meta app, with a configuration that grants a user token with `instagram_basic`, `pages_show_list`, `pages_read_engagement` and `instagram_manage_insights` (`config_id`, `response_type=code`).
+- The exchange turns the short-lived token into the 60-day long-lived one (`fb_exchange_token`), checks it with `debug_token`, and keeps the one Instagram professional account of the granted Pages (`/me/accounts`). No linked account, or several, ends the connect with `account_unavailable`; the interface then names the rule.
+- There is no refresh and no revocation endpoint. An expired or refused token makes the reader `reconnect_required`, and the person removes the app in Facebook's settings.
+- The adapter stays off unless `TRACKING_CONNECTOR_INSTAGRAM_PUBLIC_ENABLED` is set with `TRACKING_INSTAGRAM_PUBLIC_APP_ID`, `TRACKING_INSTAGRAM_PUBLIC_APP_SECRET` and `TRACKING_INSTAGRAM_PUBLIC_CONFIG_ID` (digits), and it is registered only while the rules `meta.platform_data` and `instagram.business_discovery` are current (verified 2026-11-30, reviewed by 2027-11-30).
+
+**Reads.** `discover` reads one username with the allowlisted fields only: the account's `id`, `followers_count`, `follows_count` and `media_count`; and for each of its 25 most recent posts, its `id`, `media_type`, `media_product_type`, `timestamp`, `permalink`, `like_count`, `comments_count` and `view_count`. No caption, biography, website or media file is requested.
+- Every count carries a state. `hidden` is a like, comment or reel view count that the owner hides. `not_returned` is a `follows_count` that Meta does not mark public, or the views of a post that is not a reel. A missing count is never 0.
+- An account that Meta does not return (age-gated, personal, private, unknown or refused) is `unavailable`.
+- Platform Rate Limiting codes, and an `X-App-Usage` of 80 percent or more, raise a rate-limited error, which defers the provider's reads in that pass.
+- The worker step of `app.services.connectors.process_connectors` (`read_public_profiles`, 20 profiles per pass) reads each profile once a day. The reader of a profile is the active reader connected for its own client, or otherwise the agency's earliest connected active reader of an active client (IP-2); the API names a reader only to the client that holds it.
+
+**Routes.** All routes are under `/agencies/{agency_id}/clients/{client_id}/public-profiles` (`contracts/openapi.json`):
+- `GET` (client:read) lists the profiles, the reader's state and the limits. The agency's use is shown to Owners and Admins only.
+- `POST` (Owner or Admin) adds `{"platform": "instagram", "username": ...}`. The username has 1 to 30 characters `[A-Za-z0-9._]` and is kept in lower case. The refusals are `409 profile_exists` and `409 profile_limit_reached` (10 per client, 50 per agency, under the agency lock). The action is audited as `public_profile.added`.
+- `GET /{id}?days=1..90` (client:read) returns the daily counts and the 25 most recent posts with their latest counts.
+- `DELETE /{id}` (Owner or Admin) deletes the profile with every observation and post at once, audited as `public_profile.removed`.
+- `POST /{id}/read` (Owner or Admin) queues one more read, at most one per hour. A read asked within the hour answers `429 read_too_soon` with `Retry-After`; without a usable reader the answer is `409 reader_missing` or `409 reader_reconnect_required`.
+
+**Storage and lifecycle.** Migration `0036_public_profiles` adds `public_profiles`, `public_profile_observations` (one row per day; the day's last read wins), `public_media` and `public_media_observations`. Each count has a state column, checked by the database.
+- If another Instagram account now holds a followed username, the earlier account's observations and posts are cleared.
+- The lifecycle job deletes observations 395 days after their day, and posts 395 days after they were last seen (`TRACKING_PUBLIC_PROFILE_RETENTION_DAYS`, IP-4).
+- The agency purge deletes all four tables. They are public data, so they are excluded from the agency export, and they are never joined to people, consent, events, the ledger or attribution.
+
+**Interface.** The Connections page has a Public profiles section: the reader's state, with connect, reconnect and disconnect for this client's reader; the followed accounts with their counts; adding by username, with or without the @; one manual read per hour; and removal after a confirmation. The reader does not appear in the account grid or in the account dialog. Analyze, Content has a Public profiles panel with the latest counts and the recent posts. Both name every hidden or missing value.
+
+**Conformance.** The kit's declaration checks hold that `reader` is declared exactly for the `public` family, without streams, delivery or a named account. Its behavior checks read a public profile through each reader: every count has a state, and a value only when observed. They also confirm that an unknown username is unavailable and that a rate limit is rate-limited or retryable.
+
+**Follow-ups.** Meta's Unified Login is "the recommended setup for new integrations" (fact sheet section 1). D-122 records an evaluation of it for later; IG-P uses Facebook Login for Business (IP-1). The owner's live check is in [live-checks/instagram-public.md](live-checks/instagram-public.md).

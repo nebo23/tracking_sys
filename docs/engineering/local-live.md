@@ -150,6 +150,11 @@ It answers that one path with a temporary redirect (307) to the same path and qu
 
 `https://localhost/` answers with a short page. Every other path is 404. Nothing is logged or stored, and the answers are neither cached nor sent with a referrer. With a loopback HTTP callback, as in the sandbox, no relay is needed.
 
+## Provider live checks
+Each provider unit of Spec 021 adds an owner-operated, read-only check on top of this guide (D-120 f). Run a check only after its unit is merged on `main` and `tracking_sys` is upgraded to that migration as in step 4.
+- [Shopify](live-checks/shopify.md) (021-B1.1, D-123): a development store, the Dev Dashboard app with the irreversible public distribution of SH-2, the workstation's IP allowlist entry, protected customer data Level 1, and the read-only checks.
+- [Instagram public profiles](live-checks/instagram-public.md) (021-IG-P, D-122): the Instagram professional account linked to a Facebook Page, Facebook Login for Business on the Meta app, the reader and one followed public account. It needs `0036_public_profiles`.
+
 ## Limits
 - **YouTube reconnects.** While `connectapp` is in Testing, a YouTube connection needs a new consent every 7 days. It then shows `reconnect_required`, and its data is purged after 14 more days without a reconnect. Changing the publishing status removes that limit, but it affects Google sign-in and the Gmail sender too, and it is a separate owner decision.
 - **Instagram tokens.** The long-lived Instagram token lasts about 60 days. The connector worker refreshes it while the command runs.
