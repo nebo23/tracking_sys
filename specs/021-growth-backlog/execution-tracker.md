@@ -45,7 +45,7 @@ Delivery order (D-120, replacing the order of D-117): L0 (the local live runner)
 | B4.1 | Facebook Pages / G10 | 009 runtime | GP-06 + provider metric packet | Pending |
 | B4.2 | TikTok / G10 | 009 runtime; correct API product | GP-06 + provider metric packet | Pending |
 | B5 | Organic/paid outcomes / G11,G22 | Compatible spend, ledger and mappings; C2 for qualification | GP-05 + report contract | Pending deduplicated totals |
-| B1.F | B1.1 follow-ups / G08,G22 | Merged B1.1 (`8e77e40`) | Wave B request: R021B11-04 (re-authorizing a limited store), the overlap-check race, Q-015 (cash on delivery), the per-run turn of the 009 runtime and the bulk 007-B projection | Pending |
+| B1.F | B1.1 follow-ups / G08,G22 | Merged B1.1 (`8e77e40`) | Wave B request: R021B11-04 (re-authorizing a limited store), the overlap-check race, Q-015 (cash on delivery), the per-run turn of the 009 runtime and the bulk 007-B projection; D-123: the owner live-check guide of B1.1 and the store address forms (a full address and `admin.shopify.com/store/<name>`, converted to `<name>.myshopify.com`) | The D-123 guide and address forms are delivered with IG-P, the next unit that changes the connect dialog; the other follow-ups are pending |
 | C1 | Aggregate audience / G12 | Approved 010/011 audience capabilities | GP-07 + dimensions/schema/privacy | Pending aggregate/suppression cases |
 | C2 | Intent and declared fit / G13 | 006, qualified source events, offer config | GP-08 + rules/fields/retention/schema | Pending no-proxy and lifecycle cases |
 | C3 | Observed value/cohorts / G14 | 007/008 and eligible associations | GP-08 + report/cohort definitions | Pending ledger/maturity cases |
