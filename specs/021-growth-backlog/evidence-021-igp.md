@@ -47,7 +47,7 @@ The contract diff against H1: three added paths (five operations), ten added sch
 
 ## 4. Publication
 
-Pushed under D-051. After the merges of PR 27 and PR 28 (D-123), the branch was brought up to date with `main` and opened against it as pull request PR_NUMBER (D-120, D-125). It is not merged. Its description states what was and was not run. Claude runs the full integration suite during the review.
+Pushed under D-051. After the merges of PR 27 and PR 28 (D-123), the branch was brought up to date with `main` and opened against it as [PR 29](https://github.com/nebo23/tracking_sys/pull/29) at `cb2381a` (D-120, D-125). It is not merged. Its description states what was and was not run. Claude runs the full integration suite during the review.
 
 ## 5. Gates that stay closed
 
