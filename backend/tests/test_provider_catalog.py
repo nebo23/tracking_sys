@@ -69,7 +69,15 @@ def test_the_registry_follows_the_manifest(settings, tmp_path) -> None:
 
 
 def test_the_manifest_states_the_rules_the_purge_and_the_customer_access_names() -> None:
-    assert list(LIVE_RULES) == ["instagram", "youtube", "meta_ads", "meta_capi", "shopify"]
+    assert list(LIVE_RULES) == [
+        "instagram",
+        "youtube",
+        "meta_ads",
+        "meta_capi",
+        "shopify",
+        "instagram_public",
+    ]
+    assert LIVE_RULES["instagram_public"] == ("meta.platform_data", "instagram.business_discovery")
     assert connectors.LIVE_RULES is LIVE_RULES
     assert set(CUSTOMER_ACCESS_PROVIDERS) == set(LIVE_RULES)
     assert set(PURGEABLE) == {"youtube", "synthetic_youtube"}

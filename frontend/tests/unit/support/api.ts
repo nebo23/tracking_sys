@@ -204,8 +204,42 @@ export const withClients = (
       [`GET /agencies/${agency.id}/clients/${item.id}`, json(200, item)],
       [`GET /agencies/${agency.id}/clients/${item.id}/connections`, json(200, connections[item.id] ?? [])],
       [`GET /agencies/${agency.id}/clients/${item.id}/connection-providers`, json(200, providerCatalog())],
+      [`GET /agencies/${agency.id}/clients/${item.id}/public-profiles`, json(200, publicProfileList())],
     ]),
   ),
+});
+
+type PublicProfileItem = components['schemas']['PublicProfileItem'];
+type PublicProfileList = components['schemas']['PublicProfileList'];
+
+/** A tracked public profile (021-IG-P), read today with its counts' states, as the API lists it. */
+export const publicProfile = (given: Partial<PublicProfileItem> = {}): PublicProfileItem => ({
+  id: 'f1111111-1111-4111-8111-111111111111',
+  platform: 'instagram',
+  username: 'olive.brand',
+  state: 'active',
+  added_at: '2026-11-29T08:00:00Z',
+  last_read_at: '2026-11-30T08:00:00Z',
+  last_outcome: 'observed',
+  next_read_at: '2026-12-01T08:00:00Z',
+  read_available_at: null,
+  latest: {
+    observed_on: '2026-11-30',
+    observed_at: '2026-11-30T08:00:00Z',
+    followers: { value: 1200, state: 'observed' },
+    follows: { value: null, state: 'not_returned' },
+    media: { value: 48, state: 'observed' },
+  },
+  actions: { read: true, remove: true },
+  ...given,
+});
+
+/** A client's public profiles: none, and no reader, unless a test says otherwise. */
+export const publicProfileList = (given: Partial<PublicProfileList> = {}): PublicProfileList => ({
+  reader: { state: 'missing', connection_id: null, account: null },
+  limits: { client: 10, agency: 50, agency_used: 0 },
+  profiles: [],
+  ...given,
 });
 
 type CatalogItem = components['schemas']['ConnectionProviderItem'];
@@ -231,6 +265,7 @@ export const providerCatalog = (given: Record<string, Partial<CatalogItem>> = {}
     catalogEntry('meta_ads', 'advertising', 'guided', { account: 'ad_account' }),
     catalogEntry('meta_capi', 'conversions', 'guided', { account: 'dataset' }),
     catalogEntry('shopify', 'commerce', 'guided', { account: 'shop' }),
+    catalogEntry('instagram_public', 'public', 'authorized', { account_types: ['business', 'creator'] }),
     ...extra,
   ].map((item) => ({ ...item, ...given[item.provider] }));
 

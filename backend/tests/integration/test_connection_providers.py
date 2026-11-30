@@ -12,7 +12,7 @@ from test_saas_plans import _limits
 
 pytestmark = pytest.mark.integration
 
-LIVE = ["instagram", "youtube", "meta_ads", "meta_capi", "shopify"]
+LIVE = ["instagram", "youtube", "meta_ads", "meta_capi", "shopify", "instagram_public"]
 STAND_INS = [
     "synthetic",
     "synthetic_instagram",
@@ -20,6 +20,7 @@ STAND_INS = [
     "synthetic_meta_ads",
     "synthetic_meta_capi",
     "synthetic_shopify",
+    "synthetic_instagram_public",
 ]
 
 
@@ -62,6 +63,11 @@ def test_members_with_client_read_see_the_catalog_before_the_click(lab) -> None:
     assert found["meta_capi"]["requirements"]["account"] == "dataset"
     assert found["shopify"]["requirements"]["account"] == "shop"
     assert (found["shopify"]["family"], found["shopify"]["lane"]) == ("commerce", "guided")
+    # 021-IG-P (D-122): the reader of public profiles, a family of its own.
+    assert (found["instagram_public"]["family"], found["instagram_public"]["lane"]) == (
+        "public",
+        "authorized",
+    )
     assert (found["youtube"]["family"], found["youtube"]["lane"]) == ("social", "authorized")
     assert found["meta_capi"]["family"] == "conversions"
     assert found["synthetic"]["family"] == "test"

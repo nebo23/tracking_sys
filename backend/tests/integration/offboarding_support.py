@@ -146,6 +146,8 @@ def populate_direct(
                 "destination",
                 "delivery",
                 "agency_export",
+                "public_profile",
+                "public_media",
             )
         }
     )
@@ -305,6 +307,34 @@ def populate_direct(
         (
             "INSERT INTO invitation_client_grants (agency_id, invitation_id, client_id) VALUES "
             "(:agency, :invitation, :client)",
+            {},
+        ),
+        # 021-IG-P (D-122): a tracked public profile with a day's counts and one post.
+        (
+            "INSERT INTO public_profiles (id, agency_id, client_id, platform, username, state, "
+            "added_by_membership_id, next_read_at) VALUES (:public_profile, :agency, :client, "
+            "'instagram', :username, 'active', :member, now() + interval '1 day')",
+            {"username": f"synthetic.{secrets.token_hex(4)}"},
+        ),
+        (
+            "INSERT INTO public_profile_observations (id, agency_id, client_id, profile_id, "
+            "observed_on, observed_at, followers_count, followers_state, follows_count, "
+            "follows_state, media_count, media_state) VALUES "
+            f"({common}, :public_profile, current_date, now(), 10, 'observed', NULL, "
+            "'not_returned', 1, 'observed')",
+            {},
+        ),
+        (
+            "INSERT INTO public_media (id, agency_id, client_id, profile_id, media_id, "
+            "first_seen_at, last_seen_at) VALUES (:public_media, :agency, :client, "
+            ":public_profile, '18000000000000001', now(), now())",
+            {},
+        ),
+        (
+            "INSERT INTO public_media_observations (id, agency_id, client_id, media_row_id, "
+            "observed_on, observed_at, like_count, like_state, comments_count, comments_state, "
+            f"view_count, view_state) VALUES ({common}, :public_media, current_date, now(), "
+            "NULL, 'hidden', 2, 'observed', NULL, 'not_returned')",
             {},
         ),
     ]

@@ -6,6 +6,7 @@ import { expectStatus, send, signedIn, type Person, type Signed } from './api.ts
 import {
   approveAtProvider,
   defineAdAccount,
+  definePublicProfile,
   defineStore,
   runAttributionWorker,
   runConnectorWorker,
@@ -13,6 +14,7 @@ import {
   type BackendEnvironment,
   type StandInAccount,
   type StandInAdObject,
+  type StandInPublicProfile,
   type StandInStoreOrder,
 } from './stack.ts';
 
@@ -88,6 +90,19 @@ export const standInStore = (label: string): StandInAccount => ({
 export function defineStandInStore(account: StandInAccount, orders: StandInStoreOrder[]): void {
   const { python, backend } = runningStack();
   defineStore(python, backend, account.account, account.label, orders);
+}
+
+/** The agency's reader of public profiles at the stand-in (021-IG-P): an Instagram professional account ID and its username. */
+export const standInReader = (label: string): StandInAccount => ({
+  provider: 'synthetic_instagram_public',
+  account: `1784140${String(Date.now()).slice(-10)}`,
+  label,
+});
+
+/** Makes up a public account at the stand-in reader, before it is followed. */
+export function defineStandInPublicProfile(username: string, profile: StandInPublicProfile): void {
+  const { python, backend } = runningStack();
+  definePublicProfile(python, backend, username, profile);
 }
 
 /** A Paymob source of the client, made through the API by its owner. Returns its id. */
@@ -247,7 +262,9 @@ export const analyzeDays = { from: '2026-10-20', to: '2026-11-09' } as const;
  */
 export async function withAnalyzeData(owner: Who, agencyId: string, clientId: string): Promise<{ instagram: string; ads: string }> {
   const instagram = await withConnection(owner, agencyId, clientId, standInAccount('@olive.thyme', 'synthetic_instagram'));
-  const account = { provider: 'synthetic_meta_ads' as const, account: `act_${Date.now().toString().slice(-9)}`, label: 'Olive ads' };
+  // The stand-in takes act_ followed by a number without a leading zero: the time of day alone
+  // starts with 0 about one run in ten.
+  const account = { provider: 'synthetic_meta_ads' as const, account: `act_1${Date.now().toString().slice(-9)}`, label: 'Olive ads' };
   const ads = await withAdAccount(owner, agencyId, clientId, account, [
     { id: '1201', level: 'campaign', name: 'Ramadan offers' },
     { id: '1202', level: 'adset', name: 'Cairo women 25-34', campaign: '1201' },

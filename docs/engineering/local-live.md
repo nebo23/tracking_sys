@@ -39,7 +39,7 @@ Run every command in a PowerShell window in the owner's main checkout, `C:\Code\
    git switch --detach origin/main
    ```
 
-   Until the L0 pull request is merged, use `origin/codex/spec-021l0-local-live` instead of `origin/main`. Untracked files, such as notes in `reports/`, stay as they are. If `backend/requirements.txt` or `frontend/package-lock.json` changed since the last run, install them first: `.\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt`, and `npm ci` in `frontend`. Neither changed between `codex/local-live-accounts` and L0.
+   The owner upgrades `tracking_sys` only to migrations merged on `main` (D-122), so this step always uses `origin/main`. Untracked files, such as notes in `reports/`, stay as they are. If `backend/requirements.txt` or `frontend/package-lock.json` changed since the last run, install them first: `.\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt`, and `npm ci` in `frontend`. Neither changed between `codex/local-live-accounts` and L0.
 
 2. **See where the database is.** From `backend`:
 
@@ -149,6 +149,11 @@ A pass that did something prints its counts. A failing worker is reported when i
 It answers that one path with a temporary redirect (307) to the same path and query on `http://127.0.0.1:8000`. There the browser holds its session and binding cookies, so the API checks the single-use state, the binding cookie and PKCE exactly as for a direct callback. The API then exchanges the code with the registered redirect URI.
 
 `https://localhost/` answers with a short page. Every other path is 404. Nothing is logged or stored, and the answers are neither cached nor sent with a referrer. With a loopback HTTP callback, as in the sandbox, no relay is needed.
+
+## Provider live checks
+Each provider unit of Spec 021 adds an owner-operated, read-only check on top of this guide (D-120 f). Run a check only after its unit is merged on `main` and `tracking_sys` is upgraded to that migration as in step 4.
+- [Shopify](live-checks/shopify.md) (021-B1.1, D-124): a development store, the Dev Dashboard app with the irreversible public distribution of SH-2, the workstation's IP allowlist entry, protected customer data Level 1, and the read-only checks.
+- [Instagram public profiles](live-checks/instagram-public.md) (021-IG-P, D-122): the Instagram professional account linked to a Facebook Page, Facebook Login for Business on the Meta app, the reader and one followed public account. It needs `0036_public_profiles`.
 
 ## Limits
 - **YouTube reconnects.** While `connectapp` is in Testing, a YouTube connection needs a new consent every 7 days. It then shows `reconnect_required`, and its data is purged after 14 more days without a reconnect. Changing the publishing status removes that limit, but it affects Google sign-in and the Gmail sender too, and it is a separate owner decision.

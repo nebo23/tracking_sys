@@ -32,7 +32,14 @@ PADDLE_CLIENT_TOKEN = re.compile(r"(test|live)_[A-Za-z0-9]{27}")
 PADDLE_WEBHOOK_SECRET = re.compile(r"pdl_ntfset_[!-~]{5,245}")
 # The live providers that TRACKING_CONNECTOR_CUSTOMER_ACCESS may name (021-H1); a unit test
 # keeps this list equal to the live entries of app.connectors.manifest.
-CUSTOMER_ACCESS_PROVIDERS = ("instagram", "youtube", "meta_ads", "meta_capi", "shopify")
+CUSTOMER_ACCESS_PROVIDERS = (
+    "instagram",
+    "youtube",
+    "meta_ads",
+    "meta_capi",
+    "shopify",
+    "instagram_public",
+)
 
 
 # Read and validate database connection settings shared by the API, worker, and migrations.
@@ -213,6 +220,16 @@ class Settings(DatabaseSettings):
     # requested only while shopify_all_orders_approved states that Shopify approved the scope
     # for the app (amendment A2); otherwise a store's history is limited to 60 days. B1.1 makes
     # no live call.
+    # 021-IG-P (D-122 IP-1): the Instagram public-profile reader through Facebook Login for
+    # Business on the owner's Meta app, off by default and registered only while the
+    # meta.platform_data and instagram.business_discovery rules are current. The Meta app ID
+    # and secret and the login configuration ID (a user-token configuration granting
+    # instagram_basic, pages_show_list, pages_read_engagement and instagram_manage_insights)
+    # stay in ignored .env.
+    connector_instagram_public_enabled: bool = False
+    instagram_public_app_id: str = ""
+    instagram_public_app_secret: SecretStr = SecretStr("")
+    instagram_public_config_id: str = ""
     connector_shopify_enabled: bool = False
     shopify_client_id: str = ""
     shopify_client_secret: SecretStr = SecretStr("")
@@ -418,6 +435,25 @@ class Settings(DatabaseSettings):
                     "The Meta advertising connectors require the app ID, secret and login "
                     "configuration ID."
                 )
+        if self.connector_instagram_public_enabled:
+            app_id, config_id = self.instagram_public_app_id, self.instagram_public_config_id
+            secret = self.instagram_public_app_secret.get_secret_value()
+            if not (
+                app_id.isascii()
+                and app_id.isdigit()
+                and len(app_id) <= 32
+                and config_id.isascii()
+                and config_id.isdigit()
+                and len(config_id) <= 32
+                and secret.isascii()
+                and secret.isprintable()
+                and secret.strip() == secret
+                and 1 <= len(secret) <= 128
+            ):
+                raise ValueError(
+                    "The Instagram public-profile reader requires the Meta app ID, secret and "
+                    "login configuration ID."
+                )
         if self.connector_shopify_enabled:
             client = self.shopify_client_id
             secret = self.shopify_client_secret.get_secret_value()
@@ -610,6 +646,9 @@ class LifecycleSettings(DatabaseSettings):
     # 395 days after their last read, and compliance request receipts 395 days after receipt.
     commerce_fact_retention_days: int = Field(default=395, ge=0, le=395)
     commerce_request_retention_days: int = Field(default=395, ge=0, le=395)
+    # 021-IG-P (D-122 IP-4): public profile and post observations 395 days after their day, and
+    # posts 395 days after they were last seen.
+    public_profile_retention_days: int = Field(default=395, ge=0, le=395)
     # 017-C (D-103 D7, provisional under Q-012): Paddle events 395 days after receipt, and open
     # or expired checkouts 30 days after their expiry.
     billing_event_retention_days: int = Field(default=395, ge=0, le=395)

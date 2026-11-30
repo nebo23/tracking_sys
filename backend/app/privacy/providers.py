@@ -75,6 +75,9 @@ REVIEW_017 = date(2027, 11, 28)
 # leaves the registry first.
 VERIFIED_021B = date(2026, 11, 29)
 REVIEW_021B = date(2027, 9, 30)
+# Specification 021-IG-P verification (D-122) and the annual review it sets.
+VERIFIED_021P = date(2026, 11, 30)
+REVIEW_021P = date(2027, 11, 30)
 
 RULES: tuple[ProviderRule, ...] = (
     ProviderRule(
@@ -338,6 +341,27 @@ RULES: tuple[ProviderRule, ...] = (
         VERIFIED_017,
         RuleStatus.CURRENT,
         REVIEW_017,
+    ),
+    ProviderRule(
+        "instagram",
+        "instagram.business_discovery",
+        "public_profile.observation",
+        "Public counts of tracked Business or Creator accounts and of their 25 most recent "
+        "posts, 395 days after their day (D-122 IP-4); no caption, biography, website or "
+        "media file",
+        "Removing the profile, the account owner's request or the agency purge: delete at "
+        "once (Platform Terms 3.d)",
+        "Facebook Login for Business user token (instagram_basic, pages_show_list, "
+        "pages_read_engagement, instagram_manage_insights), 60 days, no refresh; Platform "
+        "Rate Limiting with X-App-Usage; age-gated accounts are not returned",
+        "Public data labelled public, never joined to people, consent or revenue; "
+        "development mode with the owner's role; Advanced Access and Business "
+        "Verification before customer agencies (owner access track)",
+        ("fact-sheet-021-igp sections 1, 2, 4 and 6",),
+        "021-IG-P, 020",
+        VERIFIED_021P,
+        RuleStatus.CURRENT,
+        REVIEW_021P,
     ),
     ProviderRule(
         "shopify",

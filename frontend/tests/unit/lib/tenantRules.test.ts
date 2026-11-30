@@ -10,7 +10,7 @@ import { summarize } from '@/features/clients/summary';
 import { coverageBar, runReason, statusReason, streamName } from '@/features/connections/coverage';
 import { connectionErrors } from '@/features/connections/errors';
 import { pendingConnection } from '@/features/connections/pendingConnection';
-import { accountOffers, datasetOffers, offerOf, providerLabel, type Offer } from '@/features/connections/providers';
+import { accountOffers, datasetOffers, isReader, offerOf, providerLabel, readerOffers, storeAddress, type Offer } from '@/features/connections/providers';
 import { returnErrorMessage, returnErrors } from '@/features/connections/returnErrors';
 import { keyState } from '@/features/keys/KeysPage';
 import { activeGrants, assignableRoles, clientAccess, isRestricted, mayChange, peopleWithAccess } from '@/features/team/members';
@@ -280,6 +280,16 @@ describe('the providers a person can choose', () => {
     expect(contract.components.schemas.ServiceKeyInput?.properties.name?.maxLength).toBe(KEY_NAME_MAX);
   });
 
+  // 021-IG-P (D-122): the reader of public profiles is offered in its own section, never as an account.
+  it('offer the reader of public profiles apart from the accounts', () => {
+    const catalog = providerCatalog({}, [standInEntry('synthetic_instagram_public', 'public', 'authorized')]);
+    expect(readerOffers(catalog).map((item) => item.id)).toEqual(['instagram_public']);
+    expect(accountOffers(catalog).some((item) => item.item.family === 'public')).toBe(false);
+    expect(datasetOffers(catalog).some((item) => item.item.family === 'public')).toBe(false);
+    expect(readerOffers(catalog)[0]).toMatchObject({ name: 'provider.instagram_public', account: null, approval: null, connectable: true });
+    expect([isReader('instagram_public'), isReader('synthetic_instagram_public'), isReader('instagram')]).toEqual([true, true, false]);
+  });
+
   it('name a connection of a kind this page does not start, and leave an unknown one to its own word', () => {
     expect(providerLabel('meta_capi')).toEqual({ name: 'provider.meta_capi', glyph: 'meta' });
     expect(providerLabel('something_new')).toEqual({ name: null, glyph: null });
@@ -414,5 +424,36 @@ describe('the audit log', () => {
       expect(messages.en[found?.message ?? 'error.unknown'], code).toMatch(/\S/);
       expect(messages.ar[found?.message ?? 'error.unknown'], code).toMatch(/\S/);
     }
+  });
+});
+
+// D-124: the store field takes the myshopify address, a full address with http:// or https:// and a
+// trailing slash, and the admin address admin.shopify.com/store/<name>; a custom domain is refused.
+describe('the address of a store', () => {
+  it.each([
+    ['olive-thyme.myshopify.com', 'olive-thyme.myshopify.com'],
+    [' Olive-Thyme.MyShopify.com ', 'olive-thyme.myshopify.com'],
+    ['https://olive-thyme.myshopify.com/', 'olive-thyme.myshopify.com'],
+    ['http://olive-thyme.myshopify.com//', 'olive-thyme.myshopify.com'],
+    ['admin.shopify.com/store/olive-thyme', 'olive-thyme.myshopify.com'],
+    ['https://admin.shopify.com/store/Olive-Thyme/', 'olive-thyme.myshopify.com'],
+    ['https://admin.shopify.com/store/olive-thyme/orders/1001?inbox=1#top', 'olive-thyme.myshopify.com'],
+  ])('turns %s into %s', (typed, address) => {
+    expect(storeAddress(typed)).toBe(address);
+  });
+
+  it.each([
+    '',
+    'olive-thyme.example',
+    'https://www.olive-thyme.example/',
+    'admin.shopify.com/store/',
+    'admin.shopify.com/store/-olive',
+    'admin.shopify.com/olive-thyme',
+    'olive.myshopify.com.evil',
+    'olive.myshopify.com/admin',
+    'ftp://olive.myshopify.com',
+    'olive_thyme.myshopify.com',
+  ])('refuses %s', (typed) => {
+    expect(storeAddress(typed)).toBeNull();
   });
 });

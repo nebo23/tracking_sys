@@ -13,6 +13,10 @@ export interface AccountField {
   error: MessageId;
   text?: boolean;
   maxLength?: number;
+  /** Turns what the person typed into the value the API takes; the pattern then checks it. */
+  normalize?: (value: string) => string;
+  /** How much the field takes while typing, when a pasted form is longer than the value it becomes. */
+  typedMaxLength?: number;
 }
 
 /**
@@ -42,11 +46,41 @@ const presentations: Record<string, Presentation> = {
   synthetic_meta_ads: { name: 'provider.synthetic_meta_ads', reads: 'provider.synthetic.reads', glyph: 'meta', family: 'advertising', synthetic: true },
   synthetic_meta_capi: { name: 'provider.synthetic_meta_capi', reads: 'provider.synthetic.reads', glyph: 'meta', family: 'conversions', synthetic: true },
   synthetic_shopify: { name: 'provider.synthetic_shopify', reads: 'provider.synthetic.reads', glyph: null, family: 'commerce', synthetic: true },
+  // 021-IG-P (D-122): the agency's reader of public Instagram profiles, which holds no data of its own.
+  instagram_public: { name: 'provider.instagram_public', reads: 'provider.instagram_public.reads', glyph: 'instagram', family: 'public', synthetic: false },
+  synthetic_instagram_public: {
+    name: 'provider.synthetic_instagram_public',
+    reads: 'provider.synthetic.reads',
+    glyph: 'instagram',
+    family: 'public',
+    synthetic: true,
+  },
 };
+
+const STORE = /^[a-z0-9][a-z0-9-]{0,99}\.myshopify\.com$/;
+const ADMIN = /^admin\.shopify\.com\/store\/([a-z0-9][a-z0-9-]{0,99})(\/.*)?$/;
+
+/**
+ * A Shopify store's address as the API takes it, <name>.myshopify.com, from what a person may paste
+ * (D-124): the address itself, a full address with http:// or https:// and a trailing slash, or the
+ * admin address admin.shopify.com/store/<name>, whose name is the store's myshopify name. Anything
+ * else, a custom domain included, is null: Connect never looks a custom domain up.
+ */
+export function storeAddress(typed: string): string | null {
+  const text = typed
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/[?#].*$/, '');
+  const admin = ADMIN.exec(text);
+  if (admin) return `${admin[1]}.myshopify.com`;
+  const host = text.replace(/\/+$/, '');
+  return STORE.test(host) ? host : null;
+}
 
 // The fields of the named accounts (contracts/openapi.json, ConnectInput): a Meta ad account with or
 // without its "act_" prefix, a Meta dataset (a pixel or conversions dataset), digits only, and a
-// store's .myshopify.com address (021-B1.1), typed as text.
+// store's .myshopify.com address (021-B1.1), typed as text in any of the forms of storeAddress.
 const accountFields: Record<AccountKind, AccountField> = {
   ad_account: {
     label: 'connections.connect.adAccount',
@@ -67,6 +101,9 @@ const accountFields: Record<AccountKind, AccountField> = {
     error: 'connections.connect.storeError',
     text: true,
     maxLength: 128,
+    // Room for a pasted admin address such as https://admin.shopify.com/store/<name>/orders.
+    typedMaxLength: 256,
+    normalize: (typed) => storeAddress(typed) ?? typed.trim().toLowerCase(),
   },
 };
 
@@ -107,7 +144,11 @@ const shown = (item: ConnectionProviderItem) => syntheticProvidersEnabled || !it
 
 /** What the Connections page offers: the accounts whose data Connect reads, connectable ones first. */
 export const accountOffers = (catalog: readonly ConnectionProviderItem[]): Offer[] =>
-  ordered(catalog.filter((item) => shown(item) && item.family !== 'conversions').map(offerOf));
+  ordered(catalog.filter((item) => shown(item) && item.family !== 'conversions' && item.family !== 'public').map(offerOf));
+
+/** What the Public profiles section offers: the readers of public profiles (021-IG-P). */
+export const readerOffers = (catalog: readonly ConnectionProviderItem[]): Offer[] =>
+  ordered(catalog.filter((item) => shown(item) && item.family === 'public').map(offerOf));
 
 /** What the conversions page offers: the datasets that Connect sends verified sales to. */
 export const datasetOffers = (catalog: readonly ConnectionProviderItem[]): Offer[] =>
@@ -125,6 +166,9 @@ export function familyOf(provider: string, catalog?: readonly ConnectionProvider
 
 /** True for a store connection, whose card shows the Payments panel and whose disconnect erases what Connect recorded (D-118 A4). */
 export const isStore = (provider: string): boolean => presentations[provider]?.family === 'commerce';
+
+/** True for the agency's reader of public profiles, shown in the Public profiles section rather than with the accounts (021-IG-P). */
+export const isReader = (provider: string): boolean => presentations[provider]?.family === 'public';
 
 /** True for a connection that conversion destinations can send to. */
 export const isDataset = (provider: string): boolean => presentations[provider]?.family === 'conversions';

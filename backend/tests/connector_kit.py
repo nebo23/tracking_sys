@@ -11,7 +11,8 @@ Declaration checks (no calls) run for every manifest entry:
 - a live provider has a synthetic twin with the same family, lane, named account, agent
   approval, streams and stream metrics;
 - streams, metrics and the named account are coherent, and the provider rules exist;
-- a social provider's declared metrics have exactly one reporting catalog entry each.
+- a social provider's declared metrics have exactly one reporting catalog entry each;
+- a public-profile reader (021-IG-P) declares the reader capability and no stream.
 
 Behavior checks run for every Subject:
 - the authorization URL carries the state and the redirect URI, and a PKCE challenge exactly
@@ -24,6 +25,9 @@ Behavior checks run for every Subject:
   never doubles as a value, and the covered window is ordered;
 - a rate limit answers ProviderError with a rate-limited or retryable kind;
 - revocation answers "done" or "unsupported" as the capability's revocation scope says;
+- a reader reads a public profile with its grant, every count with a state and a value only
+  when observed, an unknown username as unavailable, and a rate limit as rate-limited or
+  retryable;
 - a declared webhook accepts its signed body and rejects a changed one, a declared signed
   request accepts a valid one and rejects a forged one, and a declared callback signature
   accepts the provider's query and rejects a changed code.
@@ -87,6 +91,8 @@ class Subject:
     # For a capability that declares a callback signature: the signed callback query of an
     # authorization URL.
     callback: Callable[[str], tuple[tuple[str, str], ...]] | None = None
+    # For a reader (021-IG-P): a username the stand-in holds as a public account.
+    public: str | None = None
 
     def _ready(self, step: str) -> None:
         hook = self.prepare.get(step)
@@ -139,6 +145,9 @@ def check_manifest_entry(entry: ProviderManifest, settings: Settings) -> None:
         assert {spec.storage for spec in capability.stream_specs()} == {"commerce"}
     if entry.family == "advertising":
         assert {spec.storage for spec in capability.stream_specs()} == {"advertising"}
+    assert capability.reader == (entry.family == "public")
+    if capability.reader:
+        assert not streams and not capability.delivery and capability.named_account is None
 
 
 def check_twin(entry: ProviderManifest, settings: Settings) -> None:
@@ -312,6 +321,35 @@ def check_rate_limit(subject: Subject, granted: TokenGrant) -> None:
     assert raised.value.kind in {ErrorKind.RATE_LIMITED, ErrorKind.RETRYABLE}
 
 
+def _count_ok(count) -> bool:
+    return count.state in {"observed", "hidden", "not_returned"} and (
+        (count.value is None) == (count.state != "observed")
+    )
+
+
+def check_reader(subject: Subject, granted: TokenGrant) -> None:
+    if not subject.provider.capability.reader:
+        assert subject.public is None
+        return
+    assert subject.public is not None, "a reader needs a public account to read"
+    provider, account = subject.provider, granted.external_account_id
+    found = provider.discover(granted.access_token, account, subject.public)
+    assert found.state == "observed" and found.account_id
+    assert all(_count_ok(item) for item in (found.followers, found.follows, found.media_count))
+    assert 1 <= len(found.media) <= 25
+    for media in found.media:
+        assert media.media_id.isdigit()
+        assert all(_count_ok(item) for item in (media.likes, media.comments, media.views))
+        if media.product_type != "REELS":
+            assert media.views.state == "not_returned"
+    missing = provider.discover(granted.access_token, account, "kit.no_such_account")
+    assert missing.state == "unavailable" and not missing.media
+    subject.throttle()
+    with pytest.raises(ProviderError) as raised:
+        provider.discover(granted.access_token, account, subject.public)
+    assert raised.value.kind in {ErrorKind.RATE_LIMITED, ErrorKind.RETRYABLE}
+
+
 def check_revocation(subject: Subject, granted: TokenGrant) -> None:
     capability = subject.provider.capability
     subject._ready("revoke")
@@ -368,6 +406,7 @@ def behavior_checks(subject: Subject) -> None:
     granted = check_grant(subject)
     check_paging(subject, granted)
     check_rate_limit(subject, granted)
+    check_reader(subject, granted)
     check_refresh(subject, granted)
     check_revocation(subject, check_grant(subject))
 

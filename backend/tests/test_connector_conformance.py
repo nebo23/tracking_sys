@@ -14,6 +14,11 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from connector_kit import Subject, behavior_checks, declaration_checks, manifest_ids
+from discovery_graph import APP_ID as PUBLIC_APP_ID
+from discovery_graph import APP_SECRET as PUBLIC_SECRET
+from discovery_graph import CODE as PUBLIC_CODE
+from discovery_graph import CONFIG_ID as PUBLIC_CONFIG_ID
+from discovery_graph import DiscoveryGraph, public_profile
 from instagram_graph import APP_ID, APP_SECRET, USER_ID, FakeGraph
 from meta_graph import APP_ID as META_APP_ID
 from meta_graph import APP_SECRET as META_SECRET
@@ -28,12 +33,14 @@ from app.commerce import shopify_api as api
 from app.config import Settings
 from app.connectors import meta_ads
 from app.connectors.instagram import InstagramProvider, Reply
+from app.connectors.instagram_public import InstagramPublicProvider
 from app.connectors.manifest import MANIFESTS
 from app.connectors.meta_ads import MetaAdsProvider, MetaCapiProvider
 from app.connectors.shopify import Reply as StoreReply
 from app.connectors.shopify import ShopifyProvider
 from app.connectors.synthetic import WEBHOOK_HEADER, SyntheticProvider
 from app.connectors.synthetic_instagram import SyntheticInstagramProvider
+from app.connectors.synthetic_instagram_public import SyntheticInstagramPublicProvider
 from app.connectors.synthetic_meta_ads import SyntheticMetaAdsProvider
 from app.connectors.synthetic_meta_capi import SyntheticMetaCapiProvider
 from app.connectors.synthetic_shopify import SyntheticShopifyProvider
@@ -67,6 +74,10 @@ def every_switch_on(settings: Settings, tmp_path) -> Settings:
                 "connector_shopify_enabled": True,
                 "shopify_client_id": "syntheticclient1",
                 "shopify_client_secret": SecretStr(STORE_SECRET),
+                "connector_instagram_public_enabled": True,
+                "instagram_public_app_id": PUBLIC_APP_ID,
+                "instagram_public_app_secret": SecretStr(PUBLIC_SECRET),
+                "instagram_public_config_id": PUBLIC_CONFIG_ID,
             }
         ),
     )
@@ -273,6 +284,38 @@ def _meta_capi(tmp_path) -> Subject:
     )
 
 
+# 021-IG-P (D-122): the public-profile reader and its stand-in.
+def _synthetic_instagram_public(tmp_path) -> Subject:
+    provider = SyntheticInstagramPublicProvider(tmp_path / "synthetic-public.sqlite3")
+    provider.define_profile("kit.public", follows=None)
+    provider.add_media("kit.public", "18000000000000011", likes=None)
+    provider.add_media("kit.public", "18000000000000012", product="REELS", views=500)
+    return Subject(
+        "synthetic_instagram_public",
+        provider,
+        consent=lambda url: provider.approve(url, "17841400000000777", "kit.reader"),
+        refuse=lambda: "syn_public_code_never_issued",
+        throttle=lambda: provider.set_behavior("discover_script", "rate_limited"),
+        public="kit.public",
+    )
+
+
+def _instagram_public(tmp_path) -> Subject:
+    graph = DiscoveryGraph()
+    graph.profiles["kit.public"] = public_profile()
+    provider = InstagramPublicProvider(
+        PUBLIC_APP_ID, PUBLIC_SECRET, PUBLIC_CONFIG_ID, transport=graph
+    )
+    return Subject(
+        "instagram_public",
+        provider,
+        consent=lambda url: PUBLIC_CODE,
+        refuse=lambda: "never-issued-code",
+        throttle=lambda: graph.fail_next(400, {"error": {"code": 4, "type": "OAuthException"}}),
+        public="kit.public",
+    )
+
+
 STORE_SECRET = "synthetic-shopify-secret"
 
 
@@ -348,11 +391,13 @@ SUBJECTS = {
     "synthetic_meta_ads": _synthetic_meta_ads,
     "synthetic_meta_capi": _synthetic_meta_capi,
     "synthetic_shopify": _synthetic_shopify,
+    "synthetic_instagram_public": _synthetic_instagram_public,
     "instagram": _instagram,
     "youtube": _youtube,
     "meta_ads": _meta_ads,
     "meta_capi": _meta_capi,
     "shopify": _shopify,
+    "instagram_public": _instagram_public,
 }
 
 

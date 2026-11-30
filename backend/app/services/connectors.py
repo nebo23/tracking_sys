@@ -2745,6 +2745,13 @@ def process_connectors(
             **schedule_syncs(engine, settings, registry, now=now),
         }
     result["sync"] = run_syncs(engine, settings, registry, limit=limit, now=now)
+    # 021-IG-P (D-122 IP-5): the bounded read of due public profiles; reports only when a
+    # reader is registered.
+    from app.services.public_profiles import read_public_profiles
+
+    public = read_public_profiles(engine, settings, registry, now=now)
+    if public:
+        result["public"] = public
     return result
 
 

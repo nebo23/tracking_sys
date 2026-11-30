@@ -1108,6 +1108,6 @@ describe('the connections of a client in the cache', () => {
       .getQueryCache()
       .findAll({ queryKey: clientKey(agency.id, client.id) })
       .map((query) => query.queryKey.slice(4).join('/'));
-    expect(keys.sort()).toEqual(['connections', `connections/${connection().id}/coverage`, 'profile']);
+    expect(keys.sort()).toEqual(['connections', `connections/${connection().id}/coverage`, 'profile', 'public-profiles']);
   });
 });

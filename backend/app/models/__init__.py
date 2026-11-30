@@ -110,6 +110,12 @@ from app.models.links import (
 )
 from app.models.offboarding import AgencyExport, AgencyExportPart, AgencyPurge
 from app.models.payments import PaymentCallbackDiagnostic, PaymentSource, PaymentSourceSecret
+from app.models.public_profiles import (
+    PublicMedia,
+    PublicMediaObservation,
+    PublicProfile,
+    PublicProfileObservation,
+)
 from app.models.report_delivery import (
     AgencyBranding,
     ReportExport,
@@ -240,4 +246,8 @@ __all__ = [
     "BillingEvent",
     "BillingPayment",
     "BillingPrice",
+    "PublicMedia",
+    "PublicMediaObservation",
+    "PublicProfile",
+    "PublicProfileObservation",
 ]

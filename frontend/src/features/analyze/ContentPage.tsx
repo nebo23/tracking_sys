@@ -12,6 +12,7 @@ import { QueryStates } from '@/components/ListStates';
 import { Notice } from '@/components/Notice';
 import { usePageTitle } from '@/components/PageHeading';
 
+import { PublicProfilesPanel } from '../publicProfiles/PublicProfilesPanel';
 import { Card, Change, FreshnessBadge, NoValue, ProvisionalBadge, SourceMeta, TotalState, useCount, useMetricName } from './parts';
 import { AnalyzeHead, accountName, chosenConnection, percent, reportScope, useSocialConnections, type AnalyzeSearch } from './shared';
 import { previousRange } from './range';
@@ -175,6 +176,9 @@ export function ContentPage() {
           <CohortCard query={cohort} />
         </>
       ) : null}
+
+      {/* Public data from Instagram, apart from the connected accounts' insights (021-IG-P). */}
+      <PublicProfilesPanel agencyId={agencyId} clientId={clientId} />
     </>
   );
 }

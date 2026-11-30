@@ -14,10 +14,12 @@ import { PageHeading, usePageTitle } from '@/components/PageHeading';
 import { Skeleton } from '@/components/Skeleton';
 import { Day } from '@/components/Time';
 
+import { PublicProfilesSection } from '../publicProfiles/PublicProfilesSection';
 import { ConnectDialog } from './ConnectDialog';
 import { ConnectionCard } from './ConnectionCard';
 import { connectionErrors } from './errors';
 import { ProviderMark, useProviderName } from './ProviderMark';
+import { isReader } from './providers';
 import { returnErrorMessage } from './returnErrors';
 
 const route = getRouteApi('/workspace/agencies/$agencyId/clients/$clientId/connections');
@@ -53,7 +55,7 @@ export function ConnectionsPage() {
   const navigate = route.useNavigate();
   // What the return from a provider reported. It is said once: the address is cleared at once,
   // so a reload or a link to this page does not repeat it.
-  const [{ outcome, failed, store }] = useState(() => ({ outcome: search.outcome, failed: search.failed, store: search.store }));
+  const [{ outcome, failed, store, reader }] = useState(() => ({ outcome: search.outcome, failed: search.failed, store: search.store, reader: search.reader }));
   const [connecting, setConnecting] = useState(false);
   const carriesOutcome = Boolean(search.outcome ?? search.failed ?? search.connection);
   useEffect(() => {
@@ -65,7 +67,9 @@ export function ConnectionsPage() {
     refetchInterval: (query) => (query.state.data?.some((connection) => connection.status === 'disconnecting') ? WATCH_MS : false),
   });
 
-  const live = (connections.data ?? []).filter((connection) => connection.status !== 'disconnected');
+  // The agency's reader of public profiles (021-IG-P) is shown in its own section, not with the accounts.
+  const readers = (connections.data ?? []).filter((connection) => isReader(connection.provider));
+  const live = (connections.data ?? []).filter((connection) => connection.status !== 'disconnected' && !isReader(connection.provider));
   const past = (connections.data ?? []).filter((connection) => connection.status === 'disconnected');
 
   const connectButton = manager ? (
@@ -91,7 +95,14 @@ export function ConnectionsPage() {
 
       {failed ? (
         <ErrorNotice
-          message={{ id: store && failed === 'account_already_connected' ? 'connections.error.store_already_connected' : returnErrorMessage[failed] }}
+          message={{
+            id:
+              store && failed === 'account_already_connected'
+                ? 'connections.error.store_already_connected'
+                : reader && failed === 'account_unavailable'
+                  ? 'connections.error.reader_unavailable'
+                  : returnErrorMessage[failed],
+          }}
         />
       ) : null}
       {!failed && outcome ? (
@@ -133,6 +144,10 @@ export function ConnectionsPage() {
             <ConnectionCard key={connection.id} agencyId={agencyId} clientId={clientId} connection={connection} manager={manager} />
           ))}
         </section>
+      ) : null}
+
+      {connections.isSuccess ? (
+        <PublicProfilesSection agencyId={agencyId} clientId={clientId} clientName={client.name} manager={manager} readers={readers} />
       ) : null}
 
       {past.length > 0 ? (

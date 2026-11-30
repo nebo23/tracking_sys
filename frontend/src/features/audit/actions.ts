@@ -56,6 +56,9 @@ const actions: Record<string, AuditAction> = {
   'payment_source.overlap_confirmed': action('audit.action.payment_source.overlap_confirmed'),
   'commerce_gateway.updated': action('audit.action.commerce_gateway.updated'),
   'commerce_gateway.no_overlap': action('audit.action.commerce_gateway.no_overlap'),
+  // 021-IG-P (D-122): the public Instagram accounts a client follows.
+  'public_profile.added': action('audit.action.public_profile.added'),
+  'public_profile.removed': action('audit.action.public_profile.removed'),
   'integration.created': action('audit.action.integration.created'),
   'integration.updated': action('audit.action.integration.updated'),
   'integration.secret_replaced': action('audit.action.integration.secret_replaced'),

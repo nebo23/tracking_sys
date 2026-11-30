@@ -86,6 +86,11 @@ EXCLUDED_TABLES = {
     "commerce_transactions",
     "commerce_gateways",
     "commerce_privacy_requests",
+    # 021-IG-P (D-122): public data read from Instagram, provider-sourced like other metrics.
+    "public_profiles",
+    "public_profile_observations",
+    "public_media",
+    "public_media_observations",
 }
 DIGEST = re.compile(r"digest|sha256|fingerprint|secret|token|key_bytes|ciphertext|public_key")
 

@@ -380,7 +380,14 @@ else:
 `;
 
 export interface StandInAccount {
-  provider: 'synthetic' | 'synthetic_instagram' | 'synthetic_youtube' | 'synthetic_meta_capi' | 'synthetic_meta_ads' | 'synthetic_shopify';
+  provider:
+    | 'synthetic'
+    | 'synthetic_instagram'
+    | 'synthetic_youtube'
+    | 'synthetic_meta_capi'
+    | 'synthetic_meta_ads'
+    | 'synthetic_shopify'
+    | 'synthetic_instagram_public';
   /** The account's identifier at the stand-in provider. */
   account: string;
   /** The name the provider gives the account, as a person knows it. */
@@ -435,6 +442,51 @@ for order in orders:
         )
 print("defined")
 `;
+
+// Makes up a public Instagram Business or Creator account at the stand-in reader (021-IG-P), with
+// its counts and recent posts. A count given as null is hidden by its owner (likes, comments and
+// views) or not returned (follows), as Business Discovery leaves it out.
+const publicProfile = `
+import json, sys
+from datetime import datetime, timedelta, timezone
+from app.config import Settings
+from app.services.connectors import build_providers
+username, profile = sys.argv[1], json.loads(sys.argv[2])
+stand_in = build_providers(Settings())["synthetic_instagram_public"]
+now = datetime.now(timezone.utc)
+stand_in.define_profile(
+    username,
+    account_id=profile["account"],
+    followers=profile.get("followers"),
+    follows=profile.get("follows"),
+    media_count=profile.get("media"),
+)
+for post in profile["posts"]:
+    stand_in.add_media(
+        username,
+        post["id"],
+        product=post.get("product", "FEED"),
+        media_type=post.get("type", "IMAGE"),
+        published_at=now - timedelta(hours=post.get("hours", 1)),
+        likes=post.get("likes"),
+        comments=post.get("comments"),
+        views=post.get("views"),
+    )
+print("defined")
+`;
+
+export interface StandInPublicProfile {
+  /** The account's Instagram ID, digits only. */
+  account: string;
+  followers: number | null;
+  follows: number | null;
+  media: number | null;
+  posts: Array<{ id: string; product?: 'FEED' | 'REELS'; type?: 'IMAGE' | 'VIDEO' | 'CAROUSEL_ALBUM'; likes: number | null; comments: number | null; views?: number | null; hours?: number }>;
+}
+
+export function definePublicProfile(python: string, backendEnvironment: BackendEnvironment, username: string, profile: StandInPublicProfile): void {
+  run(python, ['-c', publicProfile, username, JSON.stringify(profile)], { cwd: backendRoot, env: { ...neutralEnvironment(), ...backendEnvironment } }, 'The public profile');
+}
 
 export interface StandInStoreOrder {
   id: string;

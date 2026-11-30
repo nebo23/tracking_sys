@@ -47,7 +47,7 @@ MATERIAL = ("kek_id", "wrap_nonce", "wrapped_dek", "nonce", "ciphertext")
 PROVIDERS = (
     "provider IN ('synthetic', 'synthetic_instagram', 'instagram', 'synthetic_youtube', "
     "'youtube', 'synthetic_meta_ads', 'synthetic_meta_capi', 'meta_ads', 'meta_capi', "
-    "'synthetic_shopify', 'shopify')"
+    "'synthetic_shopify', 'shopify', 'synthetic_instagram_public', 'instagram_public')"
 )
 # 021-B1.1 (D-118): a store can be live in only one connection of the whole platform,
 # because a new authorization of a store retires the tokens of the previous one.

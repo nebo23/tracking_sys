@@ -17,7 +17,7 @@ import { connectionErrors } from './errors';
 import { leaveForProvider } from './leaveForProvider';
 import { ProviderMark } from './ProviderMark';
 import type { ConnectionPlace } from './pendingConnection';
-import { accountOffers, datasetOffers, isStore, type Offer } from './providers';
+import { accountOffers, datasetOffers, isReader, isStore, readerOffers, type Offer } from './providers';
 
 interface ConnectDialogProps {
   agencyId: string;
@@ -26,6 +26,8 @@ interface ConnectDialogProps {
   onClose: () => void;
   /** The page the return from the provider leads back to, and what it offers: the accounts of a client, or the datasets of its conversions. */
   place?: ConnectionPlace;
+  /** What is offered on the Connections page: the accounts Connect reads, or the readers of public profiles (021-IG-P). */
+  offering?: 'accounts' | 'readers';
 }
 
 /** Why an offer cannot be chosen now, in one sentence (021-H1). */
@@ -73,10 +75,12 @@ function AvailabilityBadge({ offer }: { offer: Offer }) {
  * account types a provider accepts are stated before the person leaves. It is drawn only while
  * open.
  */
-export function ConnectDialog({ agencyId, clientId, clientName, onClose, place = 'connections' }: ConnectDialogProps) {
+export function ConnectDialog({ agencyId, clientId, clientName, onClose, place = 'connections', offering = 'accounts' }: ConnectDialogProps) {
   const intl = useIntl();
   const catalog = useQuery(connectionProvidersQuery(agencyId, clientId));
-  const offers = catalog.data ? (place === 'integrations' ? datasetOffers(catalog.data) : accountOffers(catalog.data)) : [];
+  const readers = offering === 'readers' && place === 'connections';
+  const offerable = place === 'integrations' ? datasetOffers : readers ? readerOffers : accountOffers;
+  const offers = catalog.data ? offerable(catalog.data) : [];
   const [chosen, setChosen] = useState<string | null>(null);
   const [account, setAccount] = useState('');
   const [approved, setApproved] = useState(false);
@@ -96,6 +100,7 @@ export function ConnectDialog({ agencyId, clientId, clientName, onClose, place =
           clientId,
           ...(place === 'integrations' ? { place } : {}),
           ...(isStore(input.provider) ? { store: true as const } : {}),
+          ...(isReader(input.provider) ? { reader: true as const } : {}),
         }),
       ),
     onError: (failure) => setProblem(describeError(failure, connectionErrors)),
@@ -109,8 +114,10 @@ export function ConnectDialog({ agencyId, clientId, clientName, onClose, place =
 
   const submit = () => {
     if (!provider) return;
-    // A store's address is a host name, which Shopify writes in lowercase.
-    const number = provider.account?.text ? account.trim().toLowerCase() : account.trim();
+    // A store's address is a host name, which Shopify writes in lowercase; its field also takes a
+    // full address and the admin address (D-124).
+    const field = provider.account;
+    const number = field?.normalize ? field.normalize(account) : field?.text ? account.trim().toLowerCase() : account.trim();
     const found = {
       account: provider.account && !provider.account.pattern.test(number) ? provider.account.error : null,
       approval: provider.approval !== null && !approved ? ('connections.connect.approvalError' as const) : null,
@@ -133,7 +140,7 @@ export function ConnectDialog({ agencyId, clientId, clientName, onClose, place =
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={<FormattedMessage id="connections.connect.title" />}
+      title={<FormattedMessage id={readers ? 'connections.connect.titleReader' : 'connections.connect.title'} />}
       submitLabel={<FormattedMessage id="connections.connect.submit" />}
       busy={request.isPending}
       onSubmit={submit}
@@ -141,7 +148,10 @@ export function ConnectDialog({ agencyId, clientId, clientName, onClose, place =
     >
       <p className="u-secondary">
         {/* A dataset receives what Connect sends; it is not read. */}
-        <FormattedMessage id={place === 'integrations' ? 'connections.connect.leadDataset' : 'connections.connect.lead'} values={{ client: clientName }} />
+        <FormattedMessage
+          id={place === 'integrations' ? 'connections.connect.leadDataset' : readers ? 'connections.connect.leadReader' : 'connections.connect.lead'}
+          values={{ client: clientName }}
+        />
       </p>
       <ErrorNotice message={problem} />
       {catalog.isError ? (
@@ -222,7 +232,7 @@ export function ConnectDialog({ agencyId, clientId, clientName, onClose, place =
           autoCapitalize="none"
           spellCheck={false}
           dir="ltr"
-          maxLength={provider.account.maxLength ?? 32}
+          maxLength={provider.account.typedMaxLength ?? provider.account.maxLength ?? 32}
           required
           value={account}
           onChange={setAccount}

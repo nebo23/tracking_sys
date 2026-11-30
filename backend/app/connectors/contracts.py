@@ -195,6 +195,9 @@ class Capability:
     callback_signature: bool = False
     exclusive_account: bool = False
     limited_history: tuple[str, int] | None = None
+    # 021-IG-P (D-122): a reader connection holds a token for another lane (Instagram public
+    # profiles) and reads no stream of its own, so the runtime schedules no synchronization.
+    reader: bool = False
 
     def __post_init__(self) -> None:
         if self.authorization_check_days is not None and not self.buckets:
@@ -222,9 +225,10 @@ class Capability:
             return spec.data_delay_hours
         return self.data_delay_hours
 
-    # The declared streams, or the single stream of a 009 adapter; none for a delivery provider.
+    # The declared streams, or the single stream of a 009 adapter; none for a delivery provider
+    # or a reader (021-IG-P).
     def stream_specs(self) -> tuple[StreamSpec, ...]:
-        if self.delivery:
+        if self.delivery or self.reader:
             return ()
         return self.streams or (
             StreamSpec(self.stream, None, self.history_days, self.overlap_days),
