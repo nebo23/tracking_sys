@@ -39,7 +39,7 @@ Run every command in a PowerShell window in the owner's main checkout, `C:\Code\
    git switch --detach origin/main
    ```
 
-   Until the L0 pull request is merged, use `origin/codex/spec-021l0-local-live` instead of `origin/main`. Untracked files, such as notes in `reports/`, stay as they are. If `backend/requirements.txt` or `frontend/package-lock.json` changed since the last run, install them first: `.\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt`, and `npm ci` in `frontend`. Neither changed between `codex/local-live-accounts` and L0.
+   The owner upgrades `tracking_sys` only to migrations merged on `main` (D-122), so this step always uses `origin/main`. Untracked files, such as notes in `reports/`, stay as they are. If `backend/requirements.txt` or `frontend/package-lock.json` changed since the last run, install them first: `.\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt`, and `npm ci` in `frontend`. Neither changed between `codex/local-live-accounts` and L0.
 
 2. **See where the database is.** From `backend`:
 

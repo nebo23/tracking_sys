@@ -300,3 +300,11 @@ GP rows of the [decision packet](decision-packet.md) and provider choices, each 
 | WA-12 | Retention of the new delivery and booking rows: 13 months (395 days), like the 015 classes; raw bodies never kept | 90 days |
 
 Asked separately, not in this request (D-120 (3)): H-04, a managed analytics supplier (Zernio), which is spending; any paid ClickFunnels or HighLevel account for a live check. No new dependency is needed for Wave A.
+
+## 14. The owner's answer (D-122, 2026-11-30)
+
+- Approved as recommended: GP-02, GP-03 with H-01, GP-04, GP-05, WA-1 to WA-5, WA-7, WA-8, WA-9, WA-11 and WA-12.
+- Deferred to the end of Wave A: WA-6 (ManyChat, A5) and WA-10 (Paymob reads, A6.4). The owner pastes their documentation text then, or decides again.
+- Not approved now: Zernio (H-04). It is a later option for providers whose own app review is slow, decided only after its cost, data processing terms and privacy text are reviewed.
+- Follow-up: Meta's Unified Login, which Meta recommends for new integrations, is evaluated later (IG-P).
+- The owner upgrades the native `tracking_sys` personally and only to migrations merged on `main`.
