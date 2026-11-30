@@ -119,7 +119,11 @@ describe('connecting a store', () => {
 
     await enter(user, field, 'olive-thyme.example');
     await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
-    expect(await dialog.findByText("Enter the store's myshopify.com address, such as your-store.myshopify.com.")).toBeInTheDocument();
+    expect(
+      await dialog.findByText(
+        "Enter the store's myshopify address, such as your-store.myshopify.com, shown in Shopify under Settings, Domains. A custom domain cannot be used here.",
+      ),
+    ).toBeInTheDocument();
     expect(field).toHaveFocus();
     expect(server.sent(`POST ${base}`)).toHaveLength(0);
 
@@ -131,6 +135,43 @@ describe('connecting a store', () => {
     // The return knows a store was connected, and nothing else of it.
     expect(pendingConnection.get()).toEqual({ agencyId: agency.id, clientId: client.id, store: true });
     expect(goTo).toHaveBeenCalledWith('https://olive-thyme.myshopify.com/admin/oauth/authorize?state=abc');
+  });
+
+  // D-123: a full address and the admin address become the myshopify address; a custom domain is
+  // refused with the hint and never sent.
+  it.each([
+    ['https://Olive-Thyme.myshopify.com/', 'olive-thyme.myshopify.com'],
+    ['http://olive-thyme.myshopify.com', 'olive-thyme.myshopify.com'],
+    ['admin.shopify.com/store/olive-thyme', 'olive-thyme.myshopify.com'],
+    ['https://admin.shopify.com/store/Olive-Thyme/orders?inbox=1', 'olive-thyme.myshopify.com'],
+  ])('takes %s as the store %s', async (typed, sent) => {
+    const server = fakeApi({ ...withClients([client], { [client.id]: [] }), [`POST ${base}`]: json(200, { authorization_url: 'https://olive-thyme.myshopify.com/admin/oauth/authorize?state=abc' }) });
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    await user.click(await screen.findByRole('button', { name: 'Connect account' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Connect an account' }));
+    await user.click(dialog.getByRole('radio', { name: /^Shopify/ }));
+    await enter(user, dialog.getByLabelText('Store address'), typed);
+    await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
+    await waitFor(() => expect(server.sent(`POST ${base}`)).toHaveLength(1));
+    expect(server.sent(`POST ${base}`)[0]?.body).toEqual({ provider: 'shopify', account: sent });
+  });
+
+  it('refuses a custom domain with the hint of where the myshopify address is shown', async () => {
+    const server = fakeApi(withClients([client], { [client.id]: [] }));
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    await user.click(await screen.findByRole('button', { name: 'Connect account' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Connect an account' }));
+    await user.click(dialog.getByRole('radio', { name: /^Shopify/ }));
+    expect(dialog.getByText(/shown in Shopify under Settings, Domains\. A full address or the admin address/)).toBeInTheDocument();
+    for (const typed of ['https://brand.example/', 'www.brand.example', 'admin.shopify.com/store/', 'olive.myshopify.com.evil']) {
+      await user.clear(dialog.getByLabelText('Store address'));
+      await enter(user, dialog.getByLabelText('Store address'), typed);
+      await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
+      expect(await dialog.findByText(/A custom domain cannot be used here\./)).toBeInTheDocument();
+    }
+    expect(server.sent(`POST ${base}`)).toHaveLength(0);
   });
 
   it('names the store rule when the store is already connected anywhere in Connect', async () => {

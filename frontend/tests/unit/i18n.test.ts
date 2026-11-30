@@ -97,6 +97,8 @@ const sample = {
   header: 'X-Tracking-Signature',
   field: 'ts_subject',
   code: 'TEST123',
+  username: 'brand.name',
+  account: '@connect.reader',
   label: 'A3F2-C91D',
   path: '/ramadan-box',
   part: 'Campaign ramadan-2026',
