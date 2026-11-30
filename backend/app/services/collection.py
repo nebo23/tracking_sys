@@ -88,6 +88,8 @@ class Channel:
     kind: Literal["browser", "server", "webhook"]
     source_id: UUID | None = None
     credential_id: UUID | None = None
+    # 021-A3.1: a trusted webhook event from an integration source (a Tally form).
+    integration_source_id: UUID | None = None
 
     @property
     def trust_rank(self) -> int:
@@ -589,6 +591,7 @@ def admit(
         "channel": channel.kind,
         "source_id": channel.source_id,
         "credential_id": channel.credential_id,
+        "integration_source_id": channel.integration_source_id,
         "trust_rank": channel.trust_rank,
         "occurred_at": envelope.occurred_at,
         "payload": minimized.payload,

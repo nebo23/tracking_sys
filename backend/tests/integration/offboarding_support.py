@@ -273,6 +273,17 @@ def populate_direct(
             "gen_random_uuid(), now(), now() + interval '5 minutes')",
             {"reference_digest": digest()},
         ),
+        # 021-A3.1 (D-122): a lead event from the integration source (a Tally form).
+        (
+            "INSERT INTO collected_events (id, agency_id, client_id, event_id, event_type, "
+            "subject_id, channel, integration_source_id, trust_rank, occurred_at, "
+            "first_received_at, last_received_at, payload, fingerprint, consent_basis, "
+            "traffic_label, policy_version, expires_at) VALUES (gen_random_uuid(), :agency, "
+            ":client, gen_random_uuid(), 'lead_signal', :handoff_subject, 'webhook', "
+            ':integration, 2, now(), now(), now(), \'{"action": "form_submitted"}\'::jsonb, '
+            ":event_digest, ARRAY[]::uuid[], 'unclassified', '004.1', now() + interval '395 days')",
+            {"event_digest": digest()},
+        ),
         (
             "INSERT INTO link_utm_templates (id, agency_id, client_id, name, parameters) VALUES "
             f"({common}, 'Synthetic template', '{{}}'::jsonb)",

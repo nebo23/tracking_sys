@@ -462,7 +462,16 @@ for (const look of looks) {
       await expect(dialog(page).locator('.c-field__error').first()).toBeVisible();
       found.push(...(await findings(page, 'source dialog with errors')));
       await leave();
+      // 021-A3.1: the Forms tab and its Tally dialog.
       await tab(2).click();
+      await expect(page.locator('main .c-card').first()).toBeVisible();
+      found.push(...(await findings(page, 'forms')));
+      await cardAction.first().click();
+      await dialogSubmit(page).click();
+      await expect(dialog(page).locator('.c-field__error').first()).toBeVisible();
+      found.push(...(await findings(page, 'Tally dialog with errors')));
+      await leave();
+      await tab(3).click();
       await expect(page.locator('main table tbody tr').first()).toBeVisible();
       found.push(...(await findings(page, 'WhatsApp')));
       await cardAction.first().click();
@@ -470,7 +479,7 @@ for (const look of looks) {
       await expect(dialog(page).locator('.c-field__error').first()).toBeVisible();
       found.push(...(await findings(page, 'number dialog with errors')));
       await leave();
-      await tab(3).click();
+      await tab(4).click();
       await expect(page.locator('main table tbody tr').first()).toBeVisible();
       found.push(...(await findings(page, 'Meta conversions')));
       await page.locator('main .c-card__header .c-btn--ghost').first().click();

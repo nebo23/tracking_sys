@@ -78,6 +78,9 @@ REVIEW_021B = date(2027, 9, 30)
 # Specification 021-IG-P verification (D-122) and the annual review it sets.
 VERIFIED_021P = date(2026, 11, 30)
 REVIEW_021P = date(2027, 11, 30)
+# Specification 021-A3.1 verification (D-122) and the annual review it sets.
+VERIFIED_021A31 = date(2026, 11, 30)
+REVIEW_021A31 = date(2027, 11, 30)
 
 RULES: tuple[ProviderRule, ...] = (
     ProviderRule(
@@ -302,6 +305,26 @@ RULES: tuple[ProviderRule, ...] = (
         REVERIFIED_015,
         RuleStatus.CURRENT,
         REVIEW_015,
+    ),
+    ProviderRule(
+        "tally",
+        "tally.webhooks",
+        "event.content",
+        "One trusted lead_signal event per submission whose hidden ts_subject names a subject "
+        "with attribution consent, kept as other events (004); delivery rows 30 days (D-068 "
+        "E9); no answer, file, PDF link or respondent detail",
+        "Workspace deletion (017); the source is disabled to stop intake; subject erasure "
+        "deletes the event",
+        "HMAC-SHA256 base64 webhooks (Tally-Signature) under the form owner's signing secret, "
+        "over the raw body or Tally's re-serialized JSON (WA-1), over HTTPS (020); one form per "
+        "source",
+        "The client's own Tally account and form webhook; no Tally API key and no outbound "
+        "call; a submission is a lead, never revenue",
+        ("fact-sheet-021-a3-1-tally sections 1 and 2",),
+        "021-A3.1, 020",
+        VERIFIED_021A31,
+        RuleStatus.CURRENT,
+        REVIEW_021A31,
     ),
     ProviderRule(
         "whatsapp",

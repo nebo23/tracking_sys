@@ -247,6 +247,21 @@ class CollectedEvent(Base):
             ["agency_id", "credential_id"],
             ["service_credentials.agency_id", "service_credentials.id"],
         ),
+        # 021-A3.1 (0038): a trusted lead from an integration source (a Tally form).
+        ForeignKeyConstraint(
+            ["agency_id", "client_id", "integration_source_id"],
+            [
+                "integration_sources.agency_id",
+                "integration_sources.client_id",
+                "integration_sources.id",
+            ],
+            name="fk_collected_events_integration_source",
+        ),
+        Index(
+            "ix_collected_events_integration_source",
+            "integration_source_id",
+            postgresql_where=text("integration_source_id IS NOT NULL"),
+        ),
         # Optional managed-link provenance (specification 005, D-033): a same-client link only.
         ForeignKeyConstraint(
             ["agency_id", "client_id", "link_id"],
@@ -262,9 +277,10 @@ class CollectedEvent(Base):
         ),
         CheckConstraint(
             "(channel = 'server' AND credential_id IS NOT NULL AND source_id IS NULL "
-            "AND trust_rank = 2) OR (channel = 'webhook' AND source_id IS NOT NULL "
-            "AND credential_id IS NULL AND trust_rank = 2) OR (channel = 'browser' "
-            "AND source_id IS NOT NULL AND credential_id IS NULL AND trust_rank = 1)",
+            "AND integration_source_id IS NULL AND trust_rank = 2) OR (channel = 'webhook' "
+            "AND credential_id IS NULL AND (source_id IS NULL) <> (integration_source_id IS NULL) "
+            "AND trust_rank = 2) OR (channel = 'browser' AND source_id IS NOT NULL "
+            "AND credential_id IS NULL AND integration_source_id IS NULL AND trust_rank = 1)",
             name="valid_channel",
         ),
         CheckConstraint(
@@ -294,6 +310,7 @@ class CollectedEvent(Base):
     channel: Mapped[str] = mapped_column(String(16))
     source_id: Mapped[UUID | None] = mapped_column(Uuid)
     credential_id: Mapped[UUID | None] = mapped_column(Uuid)
+    integration_source_id: Mapped[UUID | None] = mapped_column(Uuid)
     trust_rank: Mapped[int] = mapped_column(SmallInteger)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     first_received_at: Mapped[datetime] = mapped_column(

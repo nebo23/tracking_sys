@@ -1472,6 +1472,7 @@ TABLES: dict[str, TablePolicy] = {
                 "channel",
                 "source_id",
                 "credential_id",
+                "integration_source_id",
                 "trust_rank",
                 "first_received_at",
                 "last_received_at",
@@ -2300,6 +2301,7 @@ TABLES: dict[str, TablePolicy] = {
                 "name",
                 "status",
                 "public_key",
+                "provider_ref",
                 "created_at",
                 "updated_at",
             ),
@@ -2338,7 +2340,14 @@ TABLES: dict[str, TablePolicy] = {
     "integration_deliveries": TablePolicy(
         {
             **_same("tenancy.configuration", "id", "agency_id", "client_id", "source_id"),
-            **_same("integration.delivery", "delivery_digest", "received_at", "outcome", "reason"),
+            **_same(
+                "integration.delivery",
+                "delivery_digest",
+                "received_at",
+                "outcome",
+                "reason",
+                "signature_basis",
+            ),
         },
         (_row(APPROVED, "D-068", "Deleted by tracking_lifecycle 30 days after receipt (E9)."),),
     ),
