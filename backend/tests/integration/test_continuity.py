@@ -12,10 +12,13 @@ from datetime import timedelta
 from uuid import UUID
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from identity_support import ALL, ANALYTICS, ATTRIBUTION, ORIGIN, count, make_identity_world
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from app.config import BACKEND_ROOT
 from app.models import (
     CollectedEvent,
     CollectionSubject,
@@ -387,3 +390,10 @@ def test_a22_03_withdrawal_erasure_source_and_lifecycle_end_a_handoff(
     result = run_lifecycle(lifecycle_engine, lifecycle_settings, cutoff=now + timedelta(hours=2))
     assert result["deleted"]["continuity_handoffs"] == 1
     assert count(db, ContinuityHandoff) == 0
+
+
+def test_the_downgrade_refuses_stored_probes_and_handoffs(cw):
+    assert _probe(cw).status_code == 201
+    config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    with pytest.raises(RuntimeError, match="probes or continuity handoffs"):
+        command.downgrade(config, "0036_public_profiles")

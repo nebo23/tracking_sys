@@ -25,7 +25,7 @@ Disposable PostgreSQL: the Compose project `tracking-021-test` on 127.0.0.1:5543
 |---|---|---|
 | Backend lint and format | `ruff check .`, `ruff format --check .` | Passed |
 | Backend unit suite | `pytest -m "not integration"` | 1,220 passed |
-| A2 integration module | `tests/integration/test_continuity.py` | 8 passed (A21-01 to A21-03, A22-01 to A22-03) |
+| A2 integration module | `tests/integration/test_continuity.py` | 9 passed (A21-01 to A21-03, A22-01 to A22-03, and the 0037 downgrade guard) |
 | Migration, policy and purge modules | `test_postgres`, `test_data_policy_schema`, `test_agency_offboarding_migration`, `test_identity_ledger_migrations`, `test_attribution_models`, `test_billing_migration`, `test_report_delivery_migration`, `test_saas_plans` | 46 passed |
 | Collection, lifecycle, identity and offboarding modules | `test_collection`, `test_lifecycle`, `test_identity_lifecycle`, `test_agency_export`, `test_agency_offboarding`, `test_identity` | 106 passed |
 | Tracker journey through a real browser and the real API, with the probe (its JSON request is preflighted) | `test_tracker_journey.py` with `TRACKING_RUN_BROWSER_TESTS=1` | 3 passed (Chromium and Firefox) |
