@@ -1339,7 +1339,7 @@
   "integrations.tally.setup.title": "Set up {name} in Tally",
   "integrations.tally.setup.webhook": "In Tally, open form {form}, then Integrations, Webhooks, and add this address as the endpoint for new responses.",
   "integrations.tally.setup.secret": "Turn on the signing secret and enter the same secret you gave Connect.",
-  "integrations.tally.setup.subject": "Add a hidden field named {field} and fill it from your site with the visitor's tracking token; without it the submission is recorded but becomes no lead.",
+  "integrations.tally.setup.subject": "Do not put a visitor's tracking token in a hidden field: Tally fills hidden fields from the form's address, where the token could reach browser history, other sites and Tally's records. Until a token-free route is approved, real submissions are recorded without leads; a hidden field named {field} is only for a test with a synthetic test visitor.",
   "integrations.tally.replaceSecret": "Replace the signing secret of {name}",
   "integrations.tally.off.text": "Tally's submissions to this form stop being accepted. Leads already recorded stay.",
   "integrations.tally.footer": "Only the form, the submission and its time are read: no answer, file or respondent detail is kept. A form submission is a lead, never revenue.",

@@ -103,6 +103,24 @@ def test_a_signature_under_another_secret_is_refused():
         verify_tally(raw, sign(raw, "a-different-secret-value"), [SECRET])
 
 
+# R031-02: a body whose re-serialization cannot be computed is refused as unreadable, never a
+# server error, and a body signed as sent is accepted without computing it.
+LONE_SURROGATE = b'{"eventType":"FORM_RESPONSE","data":{"note":"\\ud800"}}'
+DEEP = b'{"a":' * 900 + b"1" + b"}" * 900
+
+
+@pytest.mark.parametrize("raw", [LONE_SURROGATE, DEEP])
+def test_a_body_that_cannot_be_re_serialized_is_refused(raw):
+    with pytest.raises(Unverifiable):
+        verify_tally(raw, sign(b"other"), [SECRET])
+    with pytest.raises(Unverifiable):
+        tally_canonical(raw)
+
+
+def test_a_raw_signed_body_needs_no_re_serialization():
+    assert verify_tally(LONE_SURROGATE, sign(LONE_SURROGATE), [SECRET])[1] == "raw"
+
+
 def test_only_the_form_submission_time_and_hidden_subject_are_read():
     form, submission_id, occurred, token = _tally_submission(submission())
     assert (form, submission_id, token) == ("VwbNEw", "2wgx4n", TOKEN)

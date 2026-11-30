@@ -473,6 +473,11 @@ describe('a Tally form (021-A3.1)', () => {
     expect(setup.getByRole('textbox', { name: 'Callback address' })).toHaveValue(`http://127.0.0.1:8000${tally.callback_path}`);
     expect(setup.getByText('wA8bQ2')).toBeInTheDocument();
     expect(setup.getByText('ts_subject')).toBeInTheDocument();
+    // R031-01: Tally fills hidden fields from the form's address, so the setup never tells people
+    // to put a visitor's tracking token there.
+    const subjectStep = setup.getByText('ts_subject').closest('li') as HTMLElement;
+    expect(subjectStep).toHaveTextContent(/^Do not put a visitor's tracking token in a hidden field/);
+    expect(subjectStep).toHaveTextContent(/only for a test with a synthetic test visitor\.$/);
     expect(cached(queryClient)).not.toContain(secret);
   });
 

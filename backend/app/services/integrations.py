@@ -977,12 +977,16 @@ def _js_json(value: Any) -> str:
 
 
 def tally_canonical(body: bytes) -> bytes:
-    """The bytes Tally's documented example signs: JSON.stringify of the parsed body."""
+    """The bytes Tally's documented example signs: JSON.stringify of the parsed body.
+
+    A body that cannot be re-serialized (a lone surrogate that UTF-8 cannot encode, or nesting
+    deeper than the serializer can follow) is an unreadable body, never a server error (R031-02).
+    """
     try:
         payload = json.loads(body, parse_float=_JsFloat)
-    except (ValueError, UnicodeDecodeError, RecursionError) as error:
+        return _js_json(payload).encode("utf-8")
+    except (ValueError, RecursionError) as error:
         raise Unverifiable("invalid_body") from error
-    return _js_json(payload).encode("utf-8")
 
 
 # Tally signs with HMAC-SHA256 under the form owner's signing secret, base64 encoded, in the
@@ -996,8 +1000,9 @@ def verify_tally(
         raise Unverifiable("missing_signature")
     expected = header.encode()
     payload = parse_object(body)
-    canonical = tally_canonical(body)
-    for basis, signed in (("raw", body), ("canonical", canonical)):
+    for basis in ("raw", "canonical"):
+        # The re-serialization is computed only when the raw body did not match (R031-02).
+        signed = body if basis == "raw" else tally_canonical(body)
         matched = False
         for secret in secrets:
             computed = base64.b64encode(hmac.new(secret.encode(), signed, hashlib.sha256).digest())

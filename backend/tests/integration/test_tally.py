@@ -180,6 +180,17 @@ def test_refusals_store_nothing(lab):
     # The Cal.com route does not accept a Tally source's key.
     calcom = lab.source["callback_path"].replace("/tally/", "/cal-com/")
     assert lab.send(body, path=calcom).status_code in {401, 503}
+    # R031-02: a body that cannot be re-serialized is refused, never a server error.
+    for odd in (
+        b'{"eventType":"FORM_RESPONSE","data":{"note":"\\ud800"}}',
+        b'{"a":' * 900 + b"1" + b"}" * 900,
+    ):
+        refused = lab.api.new_client(lab.config).post(
+            lab.source["callback_path"],
+            content=odd,
+            headers={"Content-Type": "application/json", "Tally-Signature": "A" * 43 + "="},
+        )
+        assert refused.status_code == 401
     assert _events(lab.w) == [] and _deliveries(lab.w) == []
 
 
