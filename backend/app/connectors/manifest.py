@@ -1,0 +1,231 @@
+"""The provider manifest (specification 021-H1, D-120: HE-02 and HE-04).
+
+Every connection provider is declared once, here: its identifier, the family its data belongs
+to, the connection lane, its synthetic twin, the operator switch and the provider rules that
+gate its registration, how its adapter and its capability are built from the settings, the
+account types the person must hold, and whether the operator purge applies to it. The connector
+service registers the adapters whose switch is on and whose rules are current
+(app.services.connectors.build_providers) and describes every provider to the interface
+(provider_catalog). Adding a provider is one entry here, its adapter and synthetic twin, its
+policy rows, its reporting family, a constraint-only migration, its strings and its mark
+(docs/engineering/connectors.md, "Adding a provider").
+
+The manifest holds no secret and no setting value; build and capability read the settings only
+when the service calls them.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+from app.commerce import shopify_api
+from app.config import Settings
+from app.connectors import (
+    instagram,
+    meta_ads,
+    synthetic,
+    synthetic_instagram,
+    synthetic_meta_ads,
+    synthetic_meta_capi,
+    synthetic_youtube,
+    youtube,
+)
+from app.connectors.contracts import Capability, ConnectorProvider
+from app.connectors.shopify import ShopifyProvider
+from app.connectors.synthetic_shopify import SyntheticShopifyProvider
+from app.connectors.synthetic_shopify import capability as store_capability
+
+# What a provider's connections hold: social content and insights, advertising spend, a
+# conversions dataset that Connect sends to, or a store's orders and payments. "test" is the
+# provider-neutral runtime stand-in of specification 009.
+Family = Literal["social", "advertising", "conversions", "commerce", "test"]
+# How a person connects (hybrid connect engine, section 6.1): an authorization at the provider,
+# an authorization that also names an account, a public profile read without the account
+# holder's login, or an import.
+Lane = Literal["authorized", "guided", "public_profile", "import"]
+# The professional account types an Instagram account must have (Instagram Login).
+AccountType = Literal["business", "creator"]
+
+
+@dataclass(frozen=True)
+class ProviderManifest:
+    provider: str
+    family: Family
+    lane: Lane
+    switch: Callable[[Settings], bool]
+    build: Callable[[Settings], ConnectorProvider]
+    capability: Callable[[Settings], Capability]
+    rules: tuple[str, ...] = ()
+    synthetic: bool = False
+    twin: str | None = None
+    account_types: tuple[AccountType, ...] = ()
+    purgeable: bool = False
+
+
+def _state(settings: Settings, suffix: str = "") -> Path:
+    state = settings.connector_synthetic_state
+    if state is None:
+        raise ValueError("The synthetic providers need TRACKING_CONNECTOR_SYNTHETIC_STATE.")
+    return state.with_name(state.stem + suffix + state.suffix) if suffix else state
+
+
+def _synthetic_switch(settings: Settings) -> bool:
+    return settings.connector_synthetic_state is not None
+
+
+PROFESSIONAL: tuple[AccountType, ...] = ("business", "creator")
+
+MANIFESTS: tuple[ProviderManifest, ...] = (
+    # The development stand-ins, registered only while their state file is configured. They
+    # contact nobody and never need provider rules.
+    ProviderManifest(
+        "synthetic",
+        "test",
+        "authorized",
+        _synthetic_switch,
+        lambda settings: synthetic.SyntheticProvider(_state(settings)),
+        lambda settings: synthetic.CAPABILITY,
+        synthetic=True,
+    ),
+    ProviderManifest(
+        "synthetic_instagram",
+        "social",
+        "authorized",
+        _synthetic_switch,
+        lambda settings: synthetic_instagram.SyntheticInstagramProvider(
+            _state(settings, "-instagram")
+        ),
+        lambda settings: synthetic_instagram.CAPABILITY,
+        synthetic=True,
+        account_types=PROFESSIONAL,
+    ),
+    ProviderManifest(
+        "synthetic_youtube",
+        "social",
+        "authorized",
+        _synthetic_switch,
+        lambda settings: synthetic_youtube.SyntheticYouTubeProvider(_state(settings, "-youtube")),
+        lambda settings: synthetic_youtube.CAPABILITY,
+        synthetic=True,
+        purgeable=True,
+    ),
+    ProviderManifest(
+        "synthetic_meta_ads",
+        "advertising",
+        "guided",
+        _synthetic_switch,
+        lambda settings: synthetic_meta_ads.SyntheticMetaAdsProvider(_state(settings, "-meta-ads")),
+        lambda settings: synthetic_meta_ads.CAPABILITY,
+        synthetic=True,
+    ),
+    ProviderManifest(
+        "synthetic_meta_capi",
+        "conversions",
+        "guided",
+        _synthetic_switch,
+        lambda settings: synthetic_meta_capi.SyntheticMetaCapiProvider(
+            _state(settings, "-meta-capi")
+        ),
+        lambda settings: synthetic_meta_capi.CAPABILITY,
+        synthetic=True,
+    ),
+    # 021-B1.1 (D-118): read_all_orders follows the operator's approval setting, as for the
+    # live adapter (A2).
+    ProviderManifest(
+        "synthetic_shopify",
+        "commerce",
+        "guided",
+        _synthetic_switch,
+        lambda settings: SyntheticShopifyProvider(
+            _state(settings, "-shopify"), all_orders=settings.shopify_all_orders_approved
+        ),
+        lambda settings: store_capability(
+            "synthetic_shopify", "synthetic-shopify-1", settings.shopify_all_orders_approved
+        ),
+        synthetic=True,
+    ),
+    # The live adapters, each off by default and registered only while its rules are current:
+    # Instagram (010-C, D-055), YouTube (011-C, D-060), the Meta advertising and conversions
+    # adapters (014-D, D-064) and Shopify (021-B1.1, D-118).
+    ProviderManifest(
+        "instagram",
+        "social",
+        "authorized",
+        lambda settings: settings.connector_instagram_enabled,
+        lambda settings: instagram.InstagramProvider(
+            settings.instagram_app_id, settings.instagram_app_secret.get_secret_value()
+        ),
+        lambda settings: instagram.CAPABILITY,
+        rules=("meta.platform_data", "instagram.login_api"),
+        twin="synthetic_instagram",
+        account_types=PROFESSIONAL,
+    ),
+    ProviderManifest(
+        "youtube",
+        "social",
+        "authorized",
+        lambda settings: settings.connector_youtube_enabled,
+        lambda settings: youtube.YouTubeProvider(
+            settings.youtube_client_id, settings.youtube_client_secret.get_secret_value()
+        ),
+        lambda settings: youtube.CAPABILITY,
+        rules=("youtube.authorized_analytics", "youtube.other_data"),
+        twin="synthetic_youtube",
+        purgeable=True,
+    ),
+    ProviderManifest(
+        "meta_ads",
+        "advertising",
+        "guided",
+        lambda settings: settings.connector_meta_ads_enabled,
+        lambda settings: meta_ads.MetaAdsProvider(
+            settings.meta_ads_app_id,
+            settings.meta_ads_app_secret.get_secret_value(),
+            settings.meta_ads_config_id,
+        ),
+        lambda settings: meta_ads.ADS_CAPABILITY,
+        rules=("meta.platform_data", "meta.marketing_api"),
+        twin="synthetic_meta_ads",
+    ),
+    ProviderManifest(
+        "meta_capi",
+        "conversions",
+        "guided",
+        lambda settings: settings.connector_meta_ads_enabled,
+        lambda settings: meta_ads.MetaCapiProvider(
+            settings.meta_ads_app_id,
+            settings.meta_ads_app_secret.get_secret_value(),
+            settings.meta_ads_config_id,
+        ),
+        lambda settings: meta_ads.CAPI_CAPABILITY,
+        rules=("meta.platform_data", "meta.conversions_api"),
+        twin="synthetic_meta_capi",
+    ),
+    ProviderManifest(
+        "shopify",
+        "commerce",
+        "guided",
+        lambda settings: settings.connector_shopify_enabled,
+        lambda settings: ShopifyProvider(
+            settings.shopify_client_id,
+            settings.shopify_client_secret.get_secret_value(),
+            all_orders=settings.shopify_all_orders_approved,
+        ),
+        lambda settings: store_capability(
+            "shopify", shopify_api.ADAPTER_VERSION, settings.shopify_all_orders_approved
+        ),
+        rules=("shopify.admin_api", "shopify.privacy_webhooks"),
+        twin="synthetic_shopify",
+    ),
+)
+
+BY_PROVIDER = {manifest.provider: manifest for manifest in MANIFESTS}
+# The providers whose every connection the operator purge may disconnect and purge (011-C).
+PURGEABLE = tuple(manifest.provider for manifest in MANIFESTS if manifest.purgeable)
+# The live adapters, in declaration order, and the provider rules each depends on (003-C).
+LIVE_RULES = {manifest.provider: manifest.rules for manifest in MANIFESTS if not manifest.synthetic}
+
+
+def manifest_of(provider: str) -> ProviderManifest | None:
+    return BY_PROVIDER.get(provider)

@@ -10,7 +10,7 @@ import { summarize } from '@/features/clients/summary';
 import { coverageBar, runReason, statusReason, streamName } from '@/features/connections/coverage';
 import { connectionErrors } from '@/features/connections/errors';
 import { pendingConnection } from '@/features/connections/pendingConnection';
-import { connectable, providerLabel, providerOf } from '@/features/connections/providers';
+import { accountOffers, datasetOffers, offerOf, providerLabel, type Offer } from '@/features/connections/providers';
 import { returnErrorMessage, returnErrors } from '@/features/connections/returnErrors';
 import { keyState } from '@/features/keys/KeysPage';
 import { activeGrants, assignableRoles, clientAccess, isRestricted, mayChange, peopleWithAccess } from '@/features/team/members';
@@ -18,6 +18,8 @@ import { invitationState } from '@/features/team/TeamPage';
 import { messages } from '@/i18n';
 import { isIdentifier } from '@/lib/identifier';
 import { byName } from '@/lib/sort';
+
+import { providerCatalog, standInEntry } from '../support/api';
 import { KEY_NAME_MAX } from '@/lib/validation';
 
 import { connection, member } from '../support/api';
@@ -230,37 +232,51 @@ describe('the refusals of the connection operations', () => {
 });
 
 describe('the providers a person can choose', () => {
-  it('are the product\'s own in an ordinary build', () => {
-    expect(connectable.map((provider) => provider.id)).toEqual(['instagram', 'youtube', 'meta_ads', 'shopify']);
-    expect(connectable.some((provider) => provider.synthetic)).toBe(false);
+  const offers = (catalog = providerCatalog()) => [...accountOffers(catalog), ...datasetOffers(catalog)];
+  const offer = (id: string, catalog = providerCatalog()): Offer | undefined => offers(catalog).find((item) => item.id === id);
+
+  it('are the catalog\'s accounts, the ones that can be connected first, and no stand-in in an ordinary build', () => {
+    const catalog = providerCatalog({ youtube: { availability: 'not_enabled', reason: 'switched_off' } }, [
+      standInEntry('synthetic_youtube', 'social', 'authorized', { approval: 'dev-agent-approval-1' }),
+    ]);
+    expect(accountOffers(catalog).map((item) => item.id)).toEqual(['instagram', 'meta_ads', 'shopify', 'youtube']);
+    expect(offer('youtube', catalog)?.connectable).toBe(false);
+    expect(offers(catalog).some((item) => item.synthetic)).toBe(false);
+    // A provider open to its test accounts can still be chosen; a full plan cannot.
+    expect(offer('instagram', providerCatalog({ instagram: { availability: 'test_accounts_only' } }))?.connectable).toBe(true);
+    expect(offer('instagram', providerCatalog({ instagram: { availability: 'plan_limit_reached' } }))?.connectable).toBe(false);
   });
 
-  it('ask for what the API requires of each', () => {
-    expect(providerOf('instagram')).toMatchObject({ account: null, approval: null });
-    expect(providerOf('youtube')?.approval).toBe('dev-agent-approval-1');
-    expect(providerOf('synthetic_youtube')?.approval).toBe('dev-agent-approval-1');
-    const number = providerOf('meta_ads')?.account?.pattern;
+  it('ask for what the catalog requires of each', () => {
+    expect(offer('instagram')).toMatchObject({ account: null, approval: null });
+    expect(offer('instagram')?.item.requirements.account_types).toEqual(['business', 'creator']);
+    // The approval version is the API's, so the owner's wording replaces it without a new build.
+    expect(offer('youtube')?.approval).toBe('dev-agent-approval-1');
+    expect(offer('youtube', providerCatalog({ youtube: { requirements: { account: null, approval: 'owner-text-2', account_types: [] } } }))?.approval).toBe('owner-text-2');
+    // A provider this build has no words for is still offered, under the API's own word.
+    const unknown = offer('newcomer', providerCatalog({}, [standInEntry('newcomer', 'social', 'authorized')]));
+    expect(unknown).toMatchObject({ name: null, reads: null, glyph: null, connectable: true });
+    const number = offer('meta_ads')?.account?.pattern;
     for (const accepted of ['1234567890', 'act_1234567890']) expect(number?.test(accepted), accepted).toBe(true);
     for (const refused of ['', '0123', 'act_', 'act_12a', '12 34', 'ACT_123', '1'.repeat(21)]) expect(number?.test(refused), refused).toBe(false);
     // A store is named by its address (021-B1.1), typed as text and sent in lowercase.
-    const store = providerOf('shopify')?.account;
+    const store = offer('shopify')?.account;
     expect(store?.text).toBe(true);
-    expect(providerOf('synthetic_shopify')?.account).toBe(store);
+    // A stand-in store asks for the same field; an ordinary build does not offer it at all.
+    expect(offerOf(standInEntry('synthetic_shopify', 'commerce', 'guided', { account: 'shop' })).account).toBe(store);
     for (const accepted of ['olive-thyme.myshopify.com', 'Olive1.myshopify.com', `a${'b'.repeat(99)}.myshopify.com`]) expect(store?.pattern.test(accepted), accepted).toBe(true);
     for (const refused of ['', 'olive.example', '-olive.myshopify.com', 'olive.myshopify.com.evil', 'https://olive.myshopify.com', 'olive_thyme.myshopify.com', `a${'b'.repeat(100)}.myshopify.com`]) expect(store?.pattern.test(refused), refused).toBe(false);
   });
 
-  it('use the approval version and the account rule of the API', () => {
-    const youtube = readFileSync(inRepository('backend', 'app', 'connectors', 'synthetic_youtube.py'), 'utf8');
-    expect(/agent_disclosure="([a-z0-9-]+)"/.exec(youtube)?.[1]).toBe(providerOf('youtube')?.approval);
+  it('use the account rule of the API', () => {
     const contract = JSON.parse(readFileSync(inRepository('contracts', 'openapi.json'), 'utf8')) as {
       components: { schemas: Record<string, { properties: Record<string, { anyOf?: Array<{ pattern?: string; maxLength?: number }>; maxLength?: number }> }> };
     };
     const account = contract.components.schemas.ConnectInput?.properties.account?.anyOf?.find((option) => option.pattern);
     // The API accepts an ad account or dataset number, or a store's address (021-B1.1).
     const bare = (pattern: RegExp | undefined) => pattern?.source.replace(/^\^/, '').replace(/\$$/, '');
-    expect(account?.pattern).toBe(`^(${bare(providerOf('meta_ads')?.account?.pattern)}|${bare(providerOf('shopify')?.account?.pattern)})$`);
-    expect(providerOf('shopify')?.account?.maxLength).toBe(account?.maxLength);
+    expect(account?.pattern).toBe(`^(${bare(offer('meta_ads')?.account?.pattern)}|${bare(offer('shopify')?.account?.pattern)})$`);
+    expect(offer('shopify')?.account?.maxLength).toBe(account?.maxLength);
     expect(contract.components.schemas.ServiceKeyInput?.properties.name?.maxLength).toBe(KEY_NAME_MAX);
   });
 

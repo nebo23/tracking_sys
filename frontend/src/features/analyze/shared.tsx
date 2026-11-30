@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import { FormattedMessage, useIntl, type IntlShape } from 'react-intl';
 
-import { connectionsQuery, type Connection } from '@/api/connections';
+import { connectionProvidersQuery, connectionsQuery, type Connection, type ConnectionProviderItem, type ProviderFamily } from '@/api/connections';
 import { describeError, isApiError, type ErrorMessage } from '@/api/errors';
 import type { ReportExport } from '@/api/reportDelivery';
 import { reportCsv, type Amount, type ReportFamily, type ReportScope } from '@/api/reports';
@@ -12,6 +12,7 @@ import { Icon } from '@/components/Icon';
 import { ErrorNotice, Notice } from '@/components/Notice';
 import { PageHeading } from '@/components/PageHeading';
 import { Moment } from '@/components/Time';
+import { familyOf, providerLabel } from '@/features/connections/providers';
 import { SaveExportButton } from '@/features/reports/SaveExport';
 
 import { daysIn, endsToday, isDate, presetOf, presetRange, presets, rangeFromSearch, rangeProblem, toReportRange, type DayRange, type Preset } from './range';
@@ -34,25 +35,27 @@ export function reportScope(agencyId: string, clientId: string, search: AnalyzeS
 
 // ------------------------------------------------------------------- Connections --
 
-const socialProviders = new Set(['instagram', 'youtube', 'synthetic_instagram', 'synthetic_youtube']);
-const spendProviders = new Set(['meta_ads', 'synthetic_meta_ads']);
-
 const readable = (connection: Connection) => connection.status === 'active' || connection.status === 'reconnect_required';
 
-/** The client's social accounts that a report can read: Instagram and YouTube. */
-export function useSocialConnections(agencyId: string, clientId: string) {
+// The family of each provider comes from the API's catalog (021-H1); the catalog is a help, not a
+// gate: while it loads or fails, this build's presentation names the families it knows.
+function useFamilyConnections(agencyId: string, clientId: string, family: ProviderFamily) {
+  const catalog = useQuery({ ...connectionProvidersQuery(agencyId, clientId), retry: false });
+  const known: readonly ConnectionProviderItem[] | undefined = catalog.data;
   return useQuery({
     ...connectionsQuery(agencyId, clientId),
-    select: (connections) => connections.filter((connection) => socialProviders.has(connection.provider) && readable(connection)),
+    select: (connections) => connections.filter((connection) => familyOf(connection.provider, known) === family && readable(connection)),
   });
+}
+
+/** The client's social accounts that a report can read, such as Instagram and YouTube. */
+export function useSocialConnections(agencyId: string, clientId: string) {
+  return useFamilyConnections(agencyId, clientId, 'social');
 }
 
 /** The client's advertising accounts whose spend a report can read. */
 export function useSpendConnections(agencyId: string, clientId: string) {
-  return useQuery({
-    ...connectionsQuery(agencyId, clientId),
-    select: (connections) => connections.filter((connection) => spendProviders.has(connection.provider) && readable(connection)),
-  });
+  return useFamilyConnections(agencyId, clientId, 'advertising');
 }
 
 /** The connection the address names when it is one of these, otherwise the first. */
@@ -60,9 +63,10 @@ export function chosenConnection(connections: readonly Connection[] | undefined,
   return connections?.find((connection) => connection.id === chosen) ?? connections?.[0];
 }
 
-/** A connection as a person knows it: its provider and the account's own label. */
+/** A connection as a person knows it: its provider, or the API's own word for one this build does not know, and the account's own label. */
 export function accountName(connection: Connection, intl: IntlShape): string {
-  const provider = intl.formatMessage({ id: `provider.${connection.provider}` as never });
+  const { name } = providerLabel(connection.provider);
+  const provider = name ? intl.formatMessage({ id: name }) : connection.provider;
   const account = connection.account?.label ?? connection.account?.external_account_id;
   return account ? `${provider} (${account})` : provider;
 }

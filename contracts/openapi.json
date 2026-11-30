@@ -18373,6 +18373,144 @@
         }
       }
     },
+    "/agencies/{agency_id}/clients/{client_id}/connection-providers": {
+      "get": {
+        "tags": [
+          "Connectors"
+        ],
+        "summary": "List Connection Providers",
+        "operationId": "list_connection_providers_agencies__agency_id__clients__client_id__connection_providers_get",
+        "security": [
+          {
+            "ServiceKey": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SecureSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "agency_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Agency Id"
+            }
+          },
+          {
+            "name": "client_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Client Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ConnectionProviderItem"
+                  },
+                  "title": "Response List Connection Providers Agencies  Agency Id  Clients  Client Id  Connection Providers Get"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/agencies/{agency_id}/clients/{client_id}/connections/{connection_id}": {
       "get": {
         "tags": [
@@ -33891,19 +34029,9 @@
         "properties": {
           "provider": {
             "type": "string",
-            "enum": [
-              "synthetic",
-              "synthetic_instagram",
-              "instagram",
-              "synthetic_youtube",
-              "youtube",
-              "synthetic_meta_ads",
-              "synthetic_meta_capi",
-              "meta_ads",
-              "meta_capi",
-              "synthetic_shopify",
-              "shopify"
-            ],
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]{0,31}$",
             "title": "Provider"
           },
           "agent_approval": {
@@ -33955,6 +34083,78 @@
           "disconnect"
         ],
         "title": "ConnectionActions"
+      },
+      "ConnectionProviderItem": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "family": {
+            "type": "string",
+            "enum": [
+              "social",
+              "advertising",
+              "conversions",
+              "commerce",
+              "test"
+            ],
+            "title": "Family"
+          },
+          "lane": {
+            "type": "string",
+            "enum": [
+              "authorized",
+              "guided",
+              "public_profile",
+              "import"
+            ],
+            "title": "Lane"
+          },
+          "availability": {
+            "type": "string",
+            "enum": [
+              "available",
+              "test_accounts_only",
+              "not_enabled",
+              "plan_limit_reached"
+            ],
+            "title": "Availability"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "switched_off",
+                  "rules_not_current"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "requirements": {
+            "$ref": "#/components/schemas/ProviderRequirements"
+          },
+          "synthetic": {
+            "type": "boolean",
+            "title": "Synthetic"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "family",
+          "lane",
+          "availability",
+          "reason",
+          "requirements",
+          "synthetic"
+        ],
+        "title": "ConnectionProviderItem"
       },
       "ConnectionResponse": {
         "properties": {
@@ -40220,6 +40420,55 @@
           "assigned_at"
         ],
         "title": "PlanSummary"
+      },
+      "ProviderRequirements": {
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ad_account",
+                  "dataset",
+                  "shop"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          },
+          "approval": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval"
+          },
+          "account_types": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "business",
+                "creator"
+              ]
+            },
+            "type": "array",
+            "title": "Account Types"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account",
+          "approval",
+          "account_types"
+        ],
+        "title": "ProviderRequirements"
       },
       "ReadinessResponse": {
         "properties": {

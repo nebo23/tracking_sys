@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 
 import type { Connection, Coverage } from '@/api/connections';
+import type { components } from '@/api/schema';
 import type { Member } from '@/api/team';
 
 // A stand-in for the API: answers by method and path, and keeps what was sent so a test can
@@ -202,9 +203,40 @@ export const withClients = (
     clients.flatMap((item) => [
       [`GET /agencies/${agency.id}/clients/${item.id}`, json(200, item)],
       [`GET /agencies/${agency.id}/clients/${item.id}/connections`, json(200, connections[item.id] ?? [])],
+      [`GET /agencies/${agency.id}/clients/${item.id}/connection-providers`, json(200, providerCatalog())],
     ]),
   ),
 });
+
+type CatalogItem = components['schemas']['ConnectionProviderItem'];
+
+const catalogEntry = (provider: string, family: CatalogItem['family'], lane: CatalogItem['lane'], requirements: Partial<CatalogItem['requirements']> = {}): CatalogItem => ({
+  provider,
+  family,
+  lane,
+  availability: 'available',
+  reason: null,
+  requirements: { account: null, approval: null, account_types: [], ...requirements },
+  synthetic: provider.startsWith('synthetic'),
+});
+
+/**
+ * The provider catalog of a client as the API states it (021-H1): the product's providers in
+ * manifest order, each available unless a test says otherwise, and no stand-in.
+ */
+export const providerCatalog = (given: Record<string, Partial<CatalogItem>> = {}, extra: CatalogItem[] = []): CatalogItem[] =>
+  [
+    catalogEntry('instagram', 'social', 'authorized', { account_types: ['business', 'creator'] }),
+    catalogEntry('youtube', 'social', 'authorized', { approval: 'dev-agent-approval-1' }),
+    catalogEntry('meta_ads', 'advertising', 'guided', { account: 'ad_account' }),
+    catalogEntry('meta_capi', 'conversions', 'guided', { account: 'dataset' }),
+    catalogEntry('shopify', 'commerce', 'guided', { account: 'shop' }),
+    ...extra,
+  ].map((item) => ({ ...item, ...given[item.provider] }));
+
+/** A stand-in entry of the catalog, as the API lists it when its state file is configured. */
+export const standInEntry = (provider: string, family: CatalogItem['family'], lane: CatalogItem['lane'], requirements: Partial<CatalogItem['requirements']> = {}): CatalogItem =>
+  catalogEntry(provider, family, lane, requirements);
 
 /** Mona with another role in the agency. */
 export const asRole = (role: 'owner' | 'admin' | 'analyst' | 'client_viewer', routes: Record<string, Answer>): Record<string, Answer> => ({

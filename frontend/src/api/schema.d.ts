@@ -1572,6 +1572,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agencies/{agency_id}/clients/{client_id}/connection-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Connection Providers */
+        get: operations["list_connection_providers_agencies__agency_id__clients__client_id__connection_providers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agencies/{agency_id}/clients/{client_id}/connections/{connection_id}": {
         parameters: {
             query?: never;
@@ -3570,11 +3587,8 @@ export interface components {
         };
         /** ConnectInput */
         ConnectInput: {
-            /**
-             * Provider
-             * @enum {string}
-             */
-            provider: "synthetic" | "synthetic_instagram" | "instagram" | "synthetic_youtube" | "youtube" | "synthetic_meta_ads" | "synthetic_meta_capi" | "meta_ads" | "meta_capi" | "synthetic_shopify" | "shopify";
+            /** Provider */
+            provider: string;
             agent_approval?: components["schemas"]["AgentApproval"] | null;
             /** Account */
             account?: string | null;
@@ -3585,6 +3599,31 @@ export interface components {
             reconnect: boolean;
             /** Disconnect */
             disconnect: boolean;
+        };
+        /** ConnectionProviderItem */
+        ConnectionProviderItem: {
+            /** Provider */
+            provider: string;
+            /**
+             * Family
+             * @enum {string}
+             */
+            family: "social" | "advertising" | "conversions" | "commerce" | "test";
+            /**
+             * Lane
+             * @enum {string}
+             */
+            lane: "authorized" | "guided" | "public_profile" | "import";
+            /**
+             * Availability
+             * @enum {string}
+             */
+            availability: "available" | "test_accounts_only" | "not_enabled" | "plan_limit_reached";
+            /** Reason */
+            reason: ("switched_off" | "rules_not_current") | null;
+            requirements: components["schemas"]["ProviderRequirements"];
+            /** Synthetic */
+            synthetic: boolean;
         };
         /** ConnectionResponse */
         ConnectionResponse: {
@@ -5828,6 +5867,15 @@ export interface components {
              * Format: date-time
              */
             assigned_at: string;
+        };
+        /** ProviderRequirements */
+        ProviderRequirements: {
+            /** Account */
+            account: ("ad_account" | "dataset" | "shop") | null;
+            /** Approval */
+            approval: string | null;
+            /** Account Types */
+            account_types: ("business" | "creator")[];
         };
         /** ReadinessResponse */
         ReadinessResponse: {
@@ -19434,6 +19482,101 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthorizationURL"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_connection_providers_agencies__agency_id__clients__client_id__connection_providers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agency_id: string;
+                client_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionProviderItem"][];
                 };
             };
             /** @description Bad Request */

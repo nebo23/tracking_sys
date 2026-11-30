@@ -392,7 +392,8 @@ def test_suite_makes_no_network_call(graph):
     provider = MetaAdsProvider(APP_ID, APP_SECRET, CONFIG_ID)
     with pytest.raises(AssertionError, match="must not open a network connection"):
         provider.fetch_page(TOKEN, stream="account", account=ACCOUNT)
-    assert runtime.MetaAdsProvider is MetaAdsProvider
+    # The runtime builds this class through the provider manifest (021-H1).
+    assert runtime.manifest.meta_ads.MetaAdsProvider is MetaAdsProvider
 
 
 def test_marketing_api_rule_uses_a_registered_data_class():

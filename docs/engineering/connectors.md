@@ -16,6 +16,7 @@ Connectors need the D-025 token keyring of the [event collection guide](event-co
 | `TRACKING_INSTAGRAM_APP_ID`, `TRACKING_INSTAGRAM_APP_SECRET` | The Meta app's Instagram app ID (digits) and app secret, kept only in the ignored `.env` and required when the adapter is enabled. The 010-B feasibility tool reads the same values. |
 | `TRACKING_CONNECTOR_YOUTUBE_ENABLED` | Registers the live YouTube adapter (011-C) when true, with the client ID and secret set and the `youtube.authorized_analytics` and `youtube.other_data` rules current. Default false. Turning it off is the kill switch. |
 | `TRACKING_YOUTUBE_CLIENT_ID`, `TRACKING_YOUTUBE_CLIENT_SECRET` | The connector's own Google Web client (`...apps.googleusercontent.com`) and secret, kept only in the ignored `.env`. The client must differ from the Google sign-in and Gmail sender clients. The 011-B feasibility tool reads the same values. |
+| `TRACKING_CONNECTOR_CUSTOMER_ACCESS` | 021-H1: a JSON list of the live providers whose provider review lets any customer account connect, for example `["instagram"]` once Meta grants Advanced Access (010-D). The server cannot see a provider's review state; until a provider is listed, the catalog offers it as `test_accounts_only`. Only live provider names are accepted. Default `[]`. |
 
 The synthetic provider never makes network calls. Its authorization URL uses the reserved `.invalid` domain. Tests approve it with `SyntheticProvider.approve`, which stands in for the provider's consent page and returns the code that the provider would send to the callback.
 
@@ -160,6 +161,23 @@ D-064 adds four providers, documented in the [advertising guide](advertising.md)
 - **Advertising storage.** Spend streams store their pages in `ad_accounts`, `ad_objects` and `ad_spend_facts` under the fence of the checkpoint, never in `connector_records`.
 - **Delivery providers.** A delivery provider declares no streams and is never synchronized; the worker command adds a bounded delivery step, which needs the token and tombstone keyrings and otherwise reports `not_configured` (see [Configuration](#configuration)).
 - **Teardown.** The disconnect purge also removes spend rows, cancels open deliveries and disables the destination.
+
+## Provider manifest and catalog (021-H1)
+D-120 approves the hybrid connect engine's catalog (HE-02 to HE-04; see the [proposal](../../specs/021-growth-backlog/hybrid-connect-engine.md)). Every provider is declared once in `app.connectors.manifest`: its identifier, family (`social`, `advertising`, `conversions`, `commerce`, `test`), lane (`authorized`, `guided`, `public_profile`, `import`), synthetic twin, the operator switch, the provider rules of `LIVE_RULES`, how its adapter and capability are built, the account types it needs and whether `app.connector_purge` applies to it. `build_providers` registers, in manifest order, every entry whose switch is on and whose rules are current.
+
+`GET /agencies/{agency_id}/clients/{client_id}/connection-providers`, for readers with `client:read`, describes what a client's members may be offered: each provider's family, lane, availability (`available`, `test_accounts_only`, `not_enabled` with `switched_off` or `rules_not_current`, `plan_limit_reached`), its requirements (the named account, the agent approval version, the account types) and whether it is a stand-in. The connect dialog renders from it, so a provider that cannot be connected shows its reason before the click, and the Analyze pages find social and advertising accounts by family. `ConnectInput.provider` is any provider name of the form `^[a-z][a-z0-9_]{0,31}$`; one that is not registered answers `404 provider_unavailable`.
+
+The conformance kit (`backend/tests/connector_kit.py`, run by `tests/test_connector_conformance.py`) holds every manifest entry and every adapter with its synthetic twin to the same checks: the manifest's capability is the adapter's own, the provider is admitted by the connection constraints, a live provider's twin has the same family, lane, named account, approval, streams and stream metrics, a social provider's metrics match the reporting catalog, the authorization URL carries state, redirect URI and PKCE exactly as declared, a refused code raises, a grant names its account and every required scope and hides its tokens, refresh works where declared, streams page to the end and resume their cursors, absent values carry closed reasons, a rate limit is rate-limited or retryable, revocation matches its scope, and declared webhooks, signed requests and callback signatures accept a valid input and reject a changed one.
+
+### Adding a provider
+1. Write the eight-point fact sheet of `specs/021-growth-backlog/provider-readiness.md` from current official documentation, and record the owner's decision.
+2. Write the adapter and its synthetic twin against `app.connectors.contracts`; the twin answers the same streams and metrics with synthetic data and contacts nobody.
+3. Add its provider rules to `app.privacy.providers`, and its manifest entry (with `twin`, `rules`, `account_types` and `purgeable`) to `app.connectors.manifest`; add the operator switch and credentials to `app.config.Settings` and the provider name to `CUSTOMER_ACCESS_PROVIDERS`.
+4. Add the provider names to the connection constraints with one constraint-only migration (HE-03) and to `PROVIDERS` in `app.models.connectors`.
+5. For a social provider, add its reporting family to `app.reporting.catalog`.
+6. Add its subject to `tests/test_connector_conformance.py`: the adapter wired to an in-memory stand-in of the provider, with its consent, refusal and rate-limit hooks; run the kit.
+7. Add its name, the sentence of what it reads and its mark (or none) to `frontend/src/features/connections/providers.ts` and the English and Arabic strings; the catalog does the rest of the interface.
+8. Add the owner's live-check guide (D-120 f).
 
 ## Store providers (021-B1.1)
 D-118 adds `synthetic_shopify` (development, from the same state setting with the suffix `-shopify`) and the live `shopify` (`app.connectors.shopify`, GraphQL Admin API `2026-10`), which stays off unless `TRACKING_CONNECTOR_SHOPIFY_ENABLED` is set with its client ID and secret. They are documented in the [commerce guide](commerce.md). The runtime extensions they need:

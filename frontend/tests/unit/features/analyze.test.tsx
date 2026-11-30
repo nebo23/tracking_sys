@@ -4,7 +4,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { presetRange, toReportRange } from '@/features/analyze/range';
 
-import { agency, asRole, client, connection, fakeApi, json, refused, withClients } from '../support/api';
+import { agency, asRole, client, connection, fakeApi, json, providerCatalog, refused, standInEntry, withClients } from '../support/api';
 import { forgetEverything, openApp } from '../support/app';
 
 afterEach(forgetEverything);
@@ -247,6 +247,17 @@ describe('the overview of a client', () => {
     expect(asked.some((query) => query.get('compare') === 'previous' && query.get('start') === range.start)).toBe(true);
     // The previous period's own days, asked without a comparison of their own.
     expect(asked.some((query) => query.get('end') === range.start && query.get('compare') === null)).toBe(true);
+  });
+
+  it('reads the account of a provider this build does not know when the catalog calls it social (H1)', async () => {
+    const newcomer = connection({ id: 'e3333333-3333-4333-8333-333333333333', provider: 'newcomer', account: { external_account_id: 'nc-1', label: '@olive.new' } });
+    fakeApi(world([newcomer], { [`GET ${base}/connection-providers`]: json(200, providerCatalog({}, [standInEntry('newcomer', 'social', 'authorized')])) }) as never);
+    openApp(base);
+    const figures = within(await screen.findByRole('region', { name: 'Key figures' }));
+    const views = within(await figures.findByText('Views').then((label) => label.closest('article') as HTMLElement));
+    expect(await views.findByText('300')).toBeInTheDocument();
+    expect(figures.queryAllByText('No account connected')).toHaveLength(0);
+    expect(figures.getByText('No ad account connected')).toBeInTheDocument();
   });
 
   it('asks a client without accounts to connect one', async () => {
