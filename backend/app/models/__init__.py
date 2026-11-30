@@ -67,6 +67,7 @@ from app.models.connectors import (
     ConnectorUsageRecord,
     ConnectorWebhookDelivery,
 )
+from app.models.continuity import ContinuityHandoff, InstallationProbe
 from app.models.crm import CrmDeal, CrmStageRule
 from app.models.delivery import (
     ConversionAcknowledgement,
@@ -250,4 +251,6 @@ __all__ = [
     "PublicMediaObservation",
     "PublicProfile",
     "PublicProfileObservation",
+    "ContinuityHandoff",
+    "InstallationProbe",
 ]

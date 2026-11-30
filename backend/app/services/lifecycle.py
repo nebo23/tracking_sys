@@ -81,6 +81,7 @@ from app.models import (
     ConnectorOAuthTransaction,
     ConnectorRecord,
     ConnectorWebhookDelivery,
+    ContinuityHandoff,
     ConversionAcknowledgement,
     ConversionDelivery,
     CrmDeal,
@@ -90,6 +91,7 @@ from app.models import (
     IdentityHandoff,
     IdentityLink,
     IngestionSourceSecret,
+    InstallationProbe,
     IntegrationDelivery,
     IntegrationSourceSecret,
     MailOutbox,
@@ -111,6 +113,7 @@ from app.models import (
 )
 from app.services.collection import LOCK_NAMESPACE as CLIENT_LOCK_NAMESPACE
 from app.services.collection import client_lock_key
+from app.services.continuity import ENDED_GRACE
 
 # Session-level advisory lock in PostgreSQL's two-key space, which does not overlap the 64-bit
 # keys of the registration and verification email locks: (specification 003, job).
@@ -310,6 +313,19 @@ def targets(settings: LifecycleSettings) -> tuple[Target, ...]:
 
     def public_posts(cutoff: datetime) -> ColumnElement[bool]:
         return PublicMedia.last_seen_at < before(settings.public_profile_retention_days, cutoff)
+
+    # 021-A2 (D-122, H-01 and GP-03): probes and continuity handoffs one hour after they end.
+    def probes(cutoff: datetime) -> ColumnElement[bool]:
+        return (
+            func.coalesce(InstallationProbe.consumed_at, InstallationProbe.expires_at)
+            < cutoff - ENDED_GRACE
+        )
+
+    def continuity(cutoff: datetime) -> ColumnElement[bool]:
+        return (
+            func.coalesce(ContinuityHandoff.consumed_at, ContinuityHandoff.expires_at)
+            < cutoff - ENDED_GRACE
+        )
 
     # 017-C (D-103 D7, D6; provisional under Q-012): billing events 395 days after receipt, and
     # open or expired checkouts 30 days after their expiry; a completed checkout stays.
@@ -526,6 +542,8 @@ def targets(settings: LifecycleSettings) -> tuple[Target, ...]:
             media_days,
         ),
         Target("public_media", PublicMedia, PublicMedia.id, public_posts),
+        Target("installation_probes", InstallationProbe, InstallationProbe.id, probes),
+        Target("continuity_handoffs", ContinuityHandoff, ContinuityHandoff.id, continuity),
         Target("billing_events", BillingEvent, BillingEvent.id, billing_events),
         Target("billing_checkouts", BillingCheckout, BillingCheckout.id, billing_checkouts),
         Target("auth_rate_limits", AuthRateLimit, AuthRateLimit.bucket_key, rate_limits),

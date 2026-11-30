@@ -88,3 +88,24 @@ export function putForm(agencyId: string, clientId: string, formKey: string, fie
 export function requestErasure(agencyId: string, clientId: string, input: ErasureInput) {
   return call(api.POST('/agencies/{agency_id}/clients/{client_id}/deletion-requests', { params: { path: scope(agencyId, clientId) }, body: input }));
 }
+
+export type InstallationProbe = components['schemas']['ProbeResponse'];
+export type IssuedProbe = components['schemas']['IssuedProbe'];
+
+/** A five-minute, one-use probe of one registered site of a browser source (021-A2, H-01). */
+export function createProbe(agencyId: string, clientId: string, sourceId: string, origin: string) {
+  return call(
+    api.POST('/agencies/{agency_id}/clients/{client_id}/installation-probes', {
+      params: { path: scope(agencyId, clientId) },
+      body: { source_id: sourceId, origin },
+    }),
+  );
+}
+
+export function readProbe(agencyId: string, clientId: string, probeId: string) {
+  return call(
+    api.GET('/agencies/{agency_id}/clients/{client_id}/installation-probes/{probe_id}', {
+      params: { path: { ...scope(agencyId, clientId), probe_id: probeId } },
+    }),
+  );
+}

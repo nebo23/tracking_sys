@@ -90,7 +90,7 @@ const sample = {
   type: 'TXT',
   site: 'shop.olive.example',
   digest: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
-  version: '0.6.0',
+  version: '0.7.0',
   gateway: 'cash_on_delivery',
   stores: 'olive-thyme.myshopify.com',
   collector: 'https://api.connect.example',

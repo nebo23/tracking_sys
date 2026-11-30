@@ -436,6 +436,20 @@ body {
   font-size: calc(var(--type-body-sm-size) + var(--script-size-bump));
 }
 
+/* --------------------------------------------------- Installation checks -- */
+/* One check a line with its state beside it, wrapping under it on a narrow screen (021-A2). */
+.a-checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.a-checks > li {
+  justify-content: space-between;
+}
+
 /* ------------------------------------------------------ Privacy and data -- */
 /* An erasure that waits for a decision, one under the other in its card (B12). */
 .a-waiting {

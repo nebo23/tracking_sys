@@ -91,6 +91,9 @@ EXCLUDED_TABLES = {
     "public_profile_observations",
     "public_media",
     "public_media_observations",
+    # 021-A2 (D-122): five-minute probe and handoff digests, never offboarding data.
+    "installation_probes",
+    "continuity_handoffs",
 }
 DIGEST = re.compile(r"digest|sha256|fingerprint|secret|token|key_bytes|ciphertext|public_key")
 
