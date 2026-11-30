@@ -96,6 +96,7 @@ const sample = {
   collector: 'https://api.connect.example',
   header: 'X-Tracking-Signature',
   field: 'ts_subject',
+  form: 'wA8bQ2',
   code: 'TEST123',
   username: 'brand.name',
   account: '@connect.reader',

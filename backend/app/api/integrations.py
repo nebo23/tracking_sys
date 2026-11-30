@@ -35,9 +35,11 @@ from app.services.integrations import (
     live_source,
     receive_booking,
     receive_deal,
+    receive_tally,
     require_kind,
     verify_calcom,
     verify_signed,
+    verify_tally,
 )
 
 router = APIRouter(tags=["Integrations"])
@@ -51,9 +53,11 @@ CALLBACK_RESPONSES = {
 
 
 class SourceInput(Input):
-    kind: Literal["cal_com", "signed_webhook"]
+    kind: Literal["cal_com", "signed_webhook", "tally"]
     name: Annotated[str, Field(min_length=1, max_length=200)]
     secret: ClientSecret | None = None
+    # 021-A3.1: the Tally form this source accepts (the ID in the form's address).
+    form_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9]{3,32}$")] | None = None
 
 
 class SourceUpdate(Input):
@@ -71,6 +75,7 @@ class SourceView(Output):
     name: str
     status: str
     callback_path: str
+    form_id: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -121,6 +126,7 @@ def _view(source) -> SourceView:
         name=source.name,
         status=source.status,
         callback_path=callback_path(source),
+        form_id=source.provider_ref,
         created_at=source.created_at,
         updated_at=source.updated_at,
     )
@@ -138,7 +144,12 @@ def create_integration_source(
     browser: BrowserDep,
 ) -> IssuedSource:
     source, issued = _admin(request, session, browser).create(
-        agency_id, client_id, kind=data.kind, name=data.name, secret=data.secret
+        agency_id,
+        client_id,
+        kind=data.kind,
+        name=data.name,
+        secret=data.secret,
+        form_id=data.form_id,
     )
     session.refresh(source)
     return IssuedSource(source=_view(source), signing_secret=issued)
@@ -265,6 +276,39 @@ def signed_callback(
         receive_deal(session, source, payload, body_digest(body))
     else:
         receive_booking(session, source, payload, body_digest(body))
+    return Received(status="received")
+
+
+# Tally form submissions (021-A3.1, WA-1): Tally-Signature (base64 HMAC-SHA256) under the form
+# owner's signing secret, over the raw body or Tally's re-serialized JSON. A submission of
+# another form, an unsupported event or an unlinked submission is recorded and answered 200, so
+# Tally does not retry it.
+@callback_router.post(
+    "/tally/{public_key}",
+    response_model=Received,
+    responses=CALLBACK_RESPONSES,
+    openapi_extra={
+        "requestBody": {"required": True, "content": {"application/json": {"schema": {}}}},
+        "parameters": [
+            {
+                "name": "Tally-Signature",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string"},
+                "description": "base64 HMAC-SHA256 of the body under the form's signing secret",
+            }
+        ],
+    },
+)
+def tally_callback(
+    public_key: str, request: Request, session: SessionDep, body: RawBody
+) -> Received:
+    source, secrets, _ = _source(request, session, "tally", public_key)
+    try:
+        payload, basis = verify_tally(body, request.headers.get("tally-signature"), secrets)
+    except Unverifiable as error:
+        raise IntegrationError("invalid_signature", 401) from error
+    receive_tally(session, request.app.state.settings, source, payload, basis, body_digest(body))
     return Received(status="received")
 
 

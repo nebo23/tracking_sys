@@ -246,6 +246,10 @@ class Settings(DatabaseSettings):
     # entered or issued through the API and sealed under the token keyring.
     integrations_calcom_enabled: bool = False
     integrations_webhook_enabled: bool = False
+    # Tally form submissions (specification 021-A3.1, D-122): off unless enabled, and usable only
+    # while the tally.webhooks rule is current. The form owner's signing secret is entered through
+    # the API and sealed under the token keyring. Nothing calls Tally.
+    integrations_tally_enabled: bool = False
     # WhatsApp Cloud API referrals (specification 015-E, D-068 E7 and E11). The intake stays off
     # unless enabled with the Meta app secret (signatures) and a verify token (the handshake)
     # from ignored .env, and it is usable only while the whatsapp.cloud_api rule is current.

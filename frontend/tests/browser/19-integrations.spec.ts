@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { bookingCreated, dealStage, signedPost } from './support/collect.ts';
+import { bookingCreated, dealStage, signedPost, tallyPost, tallySubmission } from './support/collect.ts';
 import { newPerson, registered, signedInBrowser, withAgency } from './support/people.ts';
 import { stack } from './support/stack.ts';
 import { answerAtProvider, standInDataset, withClient } from './support/tenants.ts';
@@ -60,6 +60,26 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     await page.reload();
     await expect(figure(page, 'Bookings', 'Scheduled')).toHaveText('1');
     await expect(figure(page, 'Bookings', 'Linked to a visitor')).toHaveText('0');
+  });
+
+  await test.step('a Tally form is bound to its form and accepts only its signed submissions (021-A3.1)', async () => {
+    const tallySecret = randomBytes(24).toString('hex');
+    await page.getByRole('tab', { name: 'Forms' }).click();
+    await page.getByRole('button', { name: 'Add a Tally form' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Add a Tally form' });
+    await dialog.getByLabel('Name').fill('Lead form');
+    await dialog.getByLabel('Form ID').fill('wA8bQ2');
+    await dialog.getByLabel('Signing secret').fill(tallySecret);
+    await dialog.getByRole('button', { name: 'Add source' }).click();
+    const setup = page.getByRole('dialog', { name: 'Set up Lead form in Tally' });
+    const address = await setup.getByRole('textbox', { name: 'Callback address' }).inputValue();
+    expect(address).toMatch(new RegExp(`^${stack.apiOrigin}/integrations/tally/isk_`));
+    await setup.getByRole('button', { name: 'Done' }).click();
+    await expect(rowWith(page, 'Lead form').getByText('wA8bQ2')).toBeVisible();
+    expect((await tallyPost(address, tallySecret, tallySubmission(`s${Date.now()}`, 'wA8bQ2'))).status).toBe(200);
+    expect((await tallyPost(address, `${tallySecret}x`, tallySubmission('forged', 'wA8bQ2'))).status).toBe(401);
+    expect(await page.content()).not.toContain(tallySecret);
+    await page.getByRole('tab', { name: 'Bookings and CRM' }).click();
   });
 
   await test.step('a CRM stage makes a deal won, still without a matching payment', async () => {

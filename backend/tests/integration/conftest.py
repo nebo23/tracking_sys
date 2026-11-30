@@ -86,6 +86,8 @@ TABLES = (
     "whatsapp_numbers",
     "crm_deals",
     "crm_stage_rules",
+    # 021-A3.1 (0038): events may reference an integration source.
+    "collected_events",
     "booking_events",
     "bookings",
     "integration_deliveries",
@@ -114,7 +116,6 @@ TABLES = (
     "deletion_tombstones",
     "deletion_requests",
     "event_diagnostics",
-    "collected_events",
     "managed_links",
     "link_domains",
     "link_destination_origins",

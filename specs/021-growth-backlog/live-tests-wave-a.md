@@ -15,3 +15,10 @@ Each unit adds its entry when its pull request opens. An entry lists what to cre
 - **Expected:** the check reads "Received by Connect" within a few seconds, the console answers `received`, and the summary holds only steps, states and reason codes (no address, key or capability). Running the command again answers `used`.
 - **Remove:** nothing to remove; ended probes are deleted by the lifecycle job.
 - **Not yet:** the Calendly booking association (`continuity: { calendly: true }`) is tested with unit A4.1.
+
+## A3.1: Tally forms
+
+- **Needs:** a free Tally account with a test form that has a hidden field `ts_subject`; a public HTTPS address (the owner's own tunnel) that forwards to the local API, because Tally calls Connect from the internet. `.env`: `TRACKING_INTEGRATIONS_TALLY_ENABLED=true`.
+- **Steps:** follow [the Tally live-check guide](../../docs/engineering/live-checks/tally.md): add the form under Integrations, Forms; add the webhook in Tally with the same signing secret; submit once without a token and once with a synthetic test subject's token.
+- **Expected:** Tally's webhook log shows 200 twice; only the second submission becomes a lead; a wrong secret answers 401; no answer is stored.
+- **Remove:** delete the webhook in Tally and turn the source off.

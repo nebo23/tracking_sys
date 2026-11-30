@@ -109,7 +109,7 @@ describe('the integrations of a client', () => {
     fakeApi(serving());
     openApp(page);
     const tabs = within(await screen.findByRole('tablist', { name: 'Integrations' }));
-    expect(tabs.getAllByRole('tab').map((item) => item.textContent)).toEqual(['Payments', 'Bookings and CRM', 'WhatsApp', 'Meta conversions']);
+    expect(tabs.getAllByRole('tab').map((item) => item.textContent)).toEqual(['Payments', 'Bookings and CRM', 'Forms', 'WhatsApp', 'Meta conversions']);
     expect(await card('Paymob payments')).toBeTruthy();
   });
 
@@ -445,5 +445,48 @@ describe('Meta conversions', () => {
     fakeApi(asRole('analyst', serving({ [`GET ${base}/conversion-deliveries`]: refused(403, 'access_denied') })));
     openApp(`${page}?tab=conversions`);
     expect(await screen.findByText('Deliveries carry the value of each sale. People with financial access to this client see them.')).toBeInTheDocument();
+  });
+});
+
+describe('a Tally form (021-A3.1)', () => {
+  const tally = { id: 'a7777777-7777-4777-8777-777777777777', kind: 'tally', name: 'Lead form', status: 'active', form_id: 'wA8bQ2', callback_path: `/integrations/tally/isk_${'T'.repeat(43)}`, ...stamp };
+  const secret = 'tally-signing-secret-0123456789';
+
+  it('is added with its form and the secret set in Tally, then says what to set in Tally', async () => {
+    const server = fakeApi(serving({ [`POST ${base}/integration-sources`]: json(201, { source: tally, signing_secret: null }) }));
+    const user = userEvent.setup();
+    const { queryClient } = openApp(`${page}?tab=forms`);
+
+    await user.click(await (await card('Tally forms')).findByRole('button', { name: 'Add a Tally form' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add a Tally form' }));
+    await enter(user, dialog.getByLabelText('Name'), 'Lead form');
+    await enter(user, dialog.getByLabelText('Form ID'), 'https://tally.so/r/wA8bQ2');
+    await enter(user, dialog.getByLabelText('Signing secret'), secret);
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    expect(await dialog.findByText(/Enter 3 to 32 letters and digits/)).toBeInTheDocument();
+    expect(server.sent(`POST ${base}/integration-sources`)).toHaveLength(0);
+    await user.clear(dialog.getByLabelText('Form ID'));
+    await enter(user, dialog.getByLabelText('Form ID'), 'wA8bQ2');
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    await waitFor(() => expect(server.sent(`POST ${base}/integration-sources`)[0]?.body).toEqual({ kind: 'tally', name: 'Lead form', form_id: 'wA8bQ2', secret }));
+    const setup = within(await screen.findByRole('dialog', { name: 'Set up Lead form in Tally' }));
+    expect(setup.getByRole('textbox', { name: 'Callback address' })).toHaveValue(`http://127.0.0.1:8000${tally.callback_path}`);
+    expect(setup.getByText('wA8bQ2')).toBeInTheDocument();
+    expect(setup.getByText('ts_subject')).toBeInTheDocument();
+    expect(cached(queryClient)).not.toContain(secret);
+  });
+
+  it('is listed under Forms only, never among the booking and CRM sources', async () => {
+    fakeApi(serving({ [`GET ${base}/integration-sources`]: json(200, [calcom, tally]) }));
+    const user = userEvent.setup();
+    openApp(`${page}?tab=forms`);
+    const forms = await card('Tally forms');
+    expect(await forms.findByText('Lead form')).toBeInTheDocument();
+    expect(forms.getByText('wA8bQ2')).toBeInTheDocument();
+    expect(forms.queryByText('Bookings')).not.toBeInTheDocument();
+    await tab(user, 'Bookings and CRM');
+    const sources = await card('Booking and CRM sources');
+    expect(await sources.findByText('Bookings')).toBeInTheDocument();
+    expect(sources.queryByText('Lead form')).not.toBeInTheDocument();
   });
 });

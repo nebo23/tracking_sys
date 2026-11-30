@@ -70,7 +70,7 @@ export const integrationSourcesQuery = (agencyId: string, clientId: string) =>
   });
 
 /** A Cal.com source takes the client's own secret; a signed webhook source is issued one, returned once. */
-export function createIntegrationSource(agencyId: string, clientId: string, input: { kind: IntegrationKind; name: string; secret?: string }) {
+export function createIntegrationSource(agencyId: string, clientId: string, input: { kind: IntegrationKind; name: string; secret?: string; form_id?: string }) {
   return call(api.POST('/agencies/{agency_id}/clients/{client_id}/integration-sources', { params: { path: scope(agencyId, clientId) }, body: input }));
 }
 

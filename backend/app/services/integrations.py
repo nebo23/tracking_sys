@@ -25,7 +25,7 @@ import re
 from collections.abc import Mapping
 from datetime import date, datetime, timedelta
 from typing import Any, Literal
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from sqlalchemy import (
     ColumnElement,
@@ -46,7 +46,14 @@ from sqlalchemy.orm import Session
 from app.advertising.currencies import decimal_text
 from app.collection.contract import Rejected, verify_webhook
 from app.config import Settings
-from app.integrations.bookings import Event, Invalid, Unsupported, derive_state, parse_calcom
+from app.integrations.bookings import (
+    SUBJECT_FIELD,
+    Event,
+    Invalid,
+    Unsupported,
+    derive_state,
+    parse_calcom,
+)
 from app.integrations.bookings import parse_contract as parse_booking_contract
 from app.integrations.deals import parse_deal
 from app.models import (
@@ -77,8 +84,9 @@ CALCOM_SIGNATURE = re.compile(r"(?:sha256=)?([0-9a-fA-F]{64})")
 CALLBACKS = {
     "cal_com": "/integrations/cal-com/{key}",
     "signed_webhook": "/integrations/webhook/{key}",
+    "tally": "/integrations/tally/{key}",
 }
-Kind = Literal["cal_com", "signed_webhook"]
+Kind = Literal["cal_com", "signed_webhook", "tally"]
 
 
 class IntegrationError(Exception):
@@ -104,6 +112,11 @@ def kind_allowed(settings: Settings, kind: str, today: date) -> bool:
         )
     if kind == "signed_webhook":
         return settings.integrations_webhook_enabled
+    if kind == "tally":
+        return (
+            settings.integrations_tally_enabled
+            and feature_allowed(rule("tally.webhooks"), today).allowed
+        )
     return False
 
 
@@ -144,9 +157,9 @@ def _store_secret(
 
 
 def _client_secret(kind: str, value: str | None) -> str | None:
-    if kind == "cal_com":
+    if kind in {"cal_com", "tally"}:
         if not isinstance(value, str) or not CLIENT_SECRET.fullmatch(value):
-            raise ValueError("A Cal.com secret must be 16-256 printable characters, no spaces.")
+            raise ValueError("A signing secret must be 16-256 printable characters, no spaces.")
         return value
     if value is not None:
         raise ValueError("A signed webhook source receives a secret issued by the platform.")
@@ -179,13 +192,25 @@ class IntegrationAdmin(TenancyService):
 
     # Create a source; a signed webhook source returns its issued secret once.
     def create(
-        self, agency_id: UUID, client_id: UUID, *, kind: str, name: str, secret: str | None
+        self,
+        agency_id: UUID,
+        client_id: UUID,
+        *,
+        kind: str,
+        name: str,
+        secret: str | None,
+        form_id: str | None = None,
     ) -> tuple[IntegrationSource, str | None]:
         actor = self._manager(agency_id, write=True)
         self.get_client(agency_id, client_id)
         if kind not in CALLBACKS:
             raise ValueError("Unsupported integration kind.")
         raw = _client_secret(kind, secret)
+        # 021-A3.1: a Tally source is bound to one form; no other kind takes a form ID.
+        if (kind == "tally") != (form_id is not None) or (
+            form_id is not None and not TALLY_FORM.fullmatch(form_id)
+        ):
+            raise ValueError("A Tally source needs its form ID; other sources take none.")
         require_kind(self.settings, kind, self._now().date())
         keyring = require_token_keys(self.settings)
         source = IntegrationSource(
@@ -196,6 +221,7 @@ class IntegrationAdmin(TenancyService):
             name=self._name(name),
             status="active",
             public_key="isk_" + new_token(),
+            provider_ref=form_id,
             created_by_membership_id=actor.id,
         )
         self.session.add(source)
@@ -390,6 +416,7 @@ def _record(
     received: datetime,
     outcome: str,
     reason: str | None,
+    basis: str | None = None,
 ) -> str:
     session.execute(
         insert(IntegrationDelivery)
@@ -402,6 +429,7 @@ def _record(
             received_at=received,
             outcome=outcome,
             reason=reason,
+            signature_basis=basis,
         )
         .on_conflict_do_nothing(constraint="uq_integration_deliveries_digest")
     )
@@ -902,3 +930,184 @@ def deals_view(
         "has_more": following is not None,
         "next_after": following,
     }
+
+
+# ---------------------------------------------------------------------------------------------
+# Tally form submissions (specification 021-A3.1, D-122: GP-02 and WA-1).
+
+TALLY_SIGNATURE = re.compile(r"[A-Za-z0-9+/]{43}=")
+TALLY_FORM = re.compile(r"[A-Za-z0-9]{3,32}")
+TALLY_SUBMISSION = re.compile(r"[A-Za-z0-9_-]{1,64}")
+SUBJECT_TOKEN = re.compile(r"sbj_[A-Za-z0-9_-]{43}")
+# Event IDs of Tally leads: one per source and submission, so a retry is the same event.
+TALLY_EVENT_NAMESPACE = UUID("6f1d4a52-2c43-5b6e-9a51-3c1e0b8d7f21")
+
+
+class _JsFloat(float):
+    """A JSON number parsed as a float, rendered as JavaScript's JSON.stringify renders it."""
+
+
+def _js_number(value: float) -> str:
+    if value != value or value in (float("inf"), float("-inf")):
+        return "null"
+    if value.is_integer() and abs(value) < 1e21:
+        return str(int(value))
+    text = repr(value)
+    if "e" in text:
+        mantissa, exponent = text.split("e")
+        sign = "-" if exponent.startswith("-") else "+"
+        text = f"{mantissa}e{sign}{int(exponent.lstrip('+-'))}"
+    return text
+
+
+def _js_json(value: Any) -> str:
+    """Compact JSON as JavaScript's JSON.stringify writes a parsed value: key order kept, no
+    spaces, non-ASCII characters unescaped and numbers in JavaScript's shortest form."""
+    if isinstance(value, dict):
+        return "{" + ",".join(f"{_js_json(str(k))}:{_js_json(v)}" for k, v in value.items()) + "}"
+    if isinstance(value, list):
+        return "[" + ",".join(_js_json(item) for item in value) + "]"
+    if isinstance(value, bool) or value is None:
+        return json.dumps(value)
+    if isinstance(value, float):
+        return _js_number(value)
+    if isinstance(value, int):
+        return str(value)
+    return json.dumps(value, ensure_ascii=False)
+
+
+def tally_canonical(body: bytes) -> bytes:
+    """The bytes Tally's documented example signs: JSON.stringify of the parsed body."""
+    try:
+        payload = json.loads(body, parse_float=_JsFloat)
+    except (ValueError, UnicodeDecodeError, RecursionError) as error:
+        raise Unverifiable("invalid_body") from error
+    return _js_json(payload).encode("utf-8")
+
+
+# Tally signs with HMAC-SHA256 under the form owner's signing secret, base64 encoded, in the
+# Tally-Signature header (fact sheet 021-A3.1 section 1). Its example signs JSON.stringify of the
+# parsed body, so the raw body is tried first and that re-serialization second (WA-1); the basis
+# that matched is recorded. Every live secret is tried in constant time.
+def verify_tally(
+    body: bytes, header: str | None, secrets: list[str]
+) -> tuple[Mapping[str, Any], str]:
+    if header is None or not TALLY_SIGNATURE.fullmatch(header):
+        raise Unverifiable("missing_signature")
+    expected = header.encode()
+    payload = parse_object(body)
+    canonical = tally_canonical(body)
+    for basis, signed in (("raw", body), ("canonical", canonical)):
+        matched = False
+        for secret in secrets:
+            computed = base64.b64encode(hmac.new(secret.encode(), signed, hashlib.sha256).digest())
+            matched = hmac.compare_digest(computed, expected) | matched
+        if matched:
+            return payload, basis
+    raise Unverifiable("invalid_signature")
+
+
+def _tally_submission(payload: Mapping[str, Any]) -> tuple[str, str, datetime, str | None]:
+    """The form ID, submission ID, creation time and hidden ts_subject of a FORM_RESPONSE.
+
+    Only these are read; answers, files, PDF links and every other field are ignored and never
+    stored. Raises Unsupported for another event type and Invalid for an unreadable submission.
+    """
+    if payload.get("eventType") != "FORM_RESPONSE":
+        raise Unsupported("unsupported_event")
+    data = payload.get("data")
+    if not isinstance(data, dict):
+        raise Invalid("invalid_submission")
+    form_id, submission_id = data.get("formId"), data.get("submissionId")
+    created = data.get("createdAt")
+    if not (isinstance(form_id, str) and TALLY_FORM.fullmatch(form_id)):
+        raise Invalid("invalid_submission")
+    if not (isinstance(submission_id, str) and TALLY_SUBMISSION.fullmatch(submission_id)):
+        raise Invalid("invalid_submission")
+    try:
+        occurred = datetime.fromisoformat(created) if isinstance(created, str) else None
+    except ValueError:
+        occurred = None
+    if occurred is None or occurred.tzinfo is None:
+        raise Invalid("invalid_submission")
+    token = None
+    fields = data.get("fields")
+    if isinstance(fields, list):
+        for field in fields:
+            if (
+                isinstance(field, dict)
+                and field.get("type") == "HIDDEN_FIELDS"
+                and field.get("label") == SUBJECT_FIELD
+                and isinstance(field.get("value"), str)
+                and SUBJECT_TOKEN.fullmatch(field["value"])
+            ):
+                token = field["value"]
+                break
+    return form_id, submission_id, occurred, token
+
+
+def tally_digest(submission_id: str) -> str:
+    return hashlib.sha256(f"tally:v1:{submission_id}".encode()).hexdigest()
+
+
+# Record one verified Tally delivery. A repeated submission is a no-op (its digest is keyed by
+# the submission ID, not the body); a submission of another form is refused and recorded; a
+# submission whose hidden ts_subject names a subject with attribution consent becomes one trusted
+# lead_signal event of the client (004 admission: consent, tombstones and replays are checked
+# there). The token and the answers are never stored. Nothing calls Tally.
+def receive_tally(
+    session: Session,
+    settings: Settings,
+    source: IntegrationSource,
+    payload: Mapping[str, Any],
+    basis: str,
+    delivery: str,
+) -> str:
+    from app.collection.contract import Envelope
+    from app.services.collection import Channel, admit
+
+    received = lock_client(session, source.client_id)
+    try:
+        form_id, submission_id, occurred, token = _tally_submission(payload)
+    except Unsupported:
+        return _record(session, source, delivery, received, "ignored", "unsupported_event", basis)
+    except Invalid:
+        return _record(session, source, delivery, received, "invalid", "invalid_submission", basis)
+    digest = tally_digest(submission_id)
+    if _delivered(session, source, digest):
+        return "duplicate"
+    if form_id != source.provider_ref:
+        return _record(session, source, digest, received, "invalid", "form_mismatch", basis)
+    if token is None:
+        return _record(session, source, digest, received, "applied", "subject_unknown", basis)
+    envelope = Envelope(
+        schema_version=1,
+        event_id=uuid5(TALLY_EVENT_NAMESPACE, f"{source.id}:{submission_id}"),
+        event_type="lead_signal",
+        occurred_at=occurred,
+        subject_token=token,
+        payload={"action": "form_submitted"},
+    )
+    result = admit(
+        session,
+        settings,
+        source.agency_id,
+        source.client_id,
+        Channel("webhook", integration_source_id=source.id),
+        envelope,
+        recheck=lambda: _require_live(session, source),
+    )
+    if result.outcome in {"accepted", "duplicate", "upgraded"}:
+        outcome, reason = "applied", "linked"
+    elif result.outcome == "suppressed":
+        outcome, reason = "applied", "consent_missing"
+    elif result.reason in {"unknown_subject", "subject_deleted"}:
+        outcome, reason = "applied", "subject_unknown"
+    else:
+        outcome, reason = "invalid", "invalid_submission"
+    return _record(session, source, digest, received, outcome, reason, basis)
+
+
+def _require_live(session: Session, source: IntegrationSource) -> None:
+    if live_source(session, source.kind, source.public_key) is None:
+        raise IntegrationError("integration_unavailable", 503)

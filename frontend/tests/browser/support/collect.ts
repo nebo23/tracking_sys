@@ -46,6 +46,24 @@ export async function sendProbe(publicKey: string, site: string, capability: str
   return ((await response.json()) as { status: string }).status;
 }
 
+/** A Tally FORM_RESPONSE as Tally documents it (021-A3.1), without a visitor token. */
+export function tallySubmission(submissionId: string, formId: string): unknown {
+  const createdAt = new Date().toISOString();
+  return {
+    eventId: randomUUID(),
+    eventType: 'FORM_RESPONSE',
+    createdAt,
+    data: { responseId: submissionId, submissionId, respondentId: 'dwQKYm', formId, formName: 'Synthetic lead form', createdAt, fields: [] },
+  };
+}
+
+/** Posts a body signed as Tally signs it: Tally-Signature, base64 HMAC-SHA256 of the body. */
+export async function tallyPost(address: string, secret: string, body: unknown): Promise<Response> {
+  const raw = JSON.stringify(body);
+  const signature = createHmac('sha256', secret).update(raw).digest('base64');
+  return fetch(address, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Tally-Signature': signature }, body: raw });
+}
+
 /** Posts a body signed as the project's webhooks are: X-Tracking-Signature t=<seconds>,v1=<HMAC-SHA256 of "t.body">. */
 export async function signedPost(address: string, secret: string, body: unknown): Promise<Response> {
   const text = JSON.stringify(body);

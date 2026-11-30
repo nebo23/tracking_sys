@@ -15,7 +15,7 @@ from app.config import BACKEND_ROOT
 
 pytestmark = pytest.mark.integration
 CONFIG = Config(str(BACKEND_ROOT / "alembic.ini"))
-HEAD = "0037_installation_continuity"
+HEAD = "0038_tally_forms"
 PREVIOUS = "0031_saas_plans"
 NEW_TABLES = (
     "report_exports",
