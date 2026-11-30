@@ -136,6 +136,21 @@ export function fakeEnvironment({
       server.delete(body.subject_token);
       return json(202, { status: "received" });
     }
+    if (route === "installation-probe") {
+      // 021-A2 (H-01): "P" capabilities are open, "U" ones used and "E" ones expired.
+      const kind = body.capability?.[4];
+      if (kind === "P") return json(200, { status: "received" });
+      if (kind === "U") return json(409, { error: "probe_used" });
+      if (kind === "E") return json(410, { error: "probe_expired" });
+      return json(404, { error: "probe_unknown" });
+    }
+    if (route === "continuity-handoffs") {
+      // 021-A2 (GP-03): issued only for a known subject with an effective attribution grant.
+      const deadline = expiries.get(body.subject_token)?.attribution;
+      const granted = server.get(body.subject_token)?.attribution === "granted" && deadline > time;
+      if (!granted) return json(200, { status: "unavailable" });
+      return json(201, { status: "issued", expires_at: new Date(time + 5 * 60 * 1000).toISOString() });
+    }
     if (route === "identity-handoff") {
       // 006 D3: issued only for a known subject with an effective identity_link grant.
       const deadline = expiries.get(body.subject_token)?.identity_link;

@@ -35,6 +35,17 @@ export async function sendPageView(publicKey: string, site: string, token: strin
   if (response.status !== 202) throw new Error(`The page view was not received: ${response.status} ${await response.text()}`);
 }
 
+/** The site's tracker sends an installation probe with the one-time capability Connect showed (021-A2). */
+export async function sendProbe(publicKey: string, site: string, capability: string): Promise<string> {
+  const response = await fetch(`${stack.apiOrigin}/collect/v1/${publicKey}/installation-probe`, {
+    method: 'POST',
+    headers: { Origin: site, 'Content-Type': 'text/plain' },
+    body: JSON.stringify({ capability, tracker_version: '0.7.0' }),
+  });
+  if (response.status !== 200) throw new Error(`The probe was not received: ${response.status} ${await response.text()}`);
+  return ((await response.json()) as { status: string }).status;
+}
+
 /** Posts a body signed as the project's webhooks are: X-Tracking-Signature t=<seconds>,v1=<HMAC-SHA256 of "t.body">. */
 export async function signedPost(address: string, secret: string, body: unknown): Promise<Response> {
   const text = JSON.stringify(body);

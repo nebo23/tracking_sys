@@ -16,7 +16,7 @@ export const OPTIONS_MAX = 100;
 export const DIAGNOSTIC_DAYS_MAX = 31;
 
 /** The version of the tracker package whose files a website serves (packages/tracker-js). */
-export const TRACKER_VERSION = '0.6.0';
+export const TRACKER_VERSION = '0.7.0';
 
 const FORM_KEY = /^[a-z0-9_-]{1,100}$/;
 const FIELD_NAME = /^[A-Za-z0-9_.-]{1,100}$/;
@@ -237,3 +237,80 @@ export const erasureTargets = [
 
 export const SUBJECT_TOKEN = /^sbj_[A-Za-z0-9_-]{43}$/;
 export const EVENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// ---------------------------------------------------------------------------------------------
+// 021-A2.0 installation checks (D-116, D-122). Every check below runs in memory on data the API
+// already returned; nothing fetches the site, initializes a tracker or grants consent.
+
+/** How far a check got: configuration only, the operator's own observation, or Connect's receipt. */
+export type CheckState = 'configured' | 'self_reported' | 'observed' | 'not_tested' | 'blocked' | 'unsupported' | 'failed';
+
+export const siteReasons = ['malformed', 'scheme', 'credentials', 'path', 'query', 'fragment', 'not_registered'] as const;
+export type SiteReason = (typeof siteReasons)[number];
+
+export interface SiteCheck {
+  state: 'configured' | 'failed';
+  reason?: SiteReason;
+}
+
+/**
+ * Compares the address of a page with the exact sites registered on a source. Only the scheme,
+ * host and effective port count; a path other than "/", a query, a fragment or credentials are
+ * refused rather than dropped, and a sibling domain, another scheme or another port is another site.
+ */
+export function checkSiteAddress(input: string, registered: readonly string[]): SiteCheck {
+  const text = input.trim();
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return { state: 'failed', reason: 'malformed' };
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return { state: 'failed', reason: 'scheme' };
+  const authority = text.slice(text.indexOf('//') + 2).split(/[/?#]/, 1)[0] ?? '';
+  if (url.username || url.password || authority.includes('@')) return { state: 'failed', reason: 'credentials' };
+  if (url.search || text.includes('?')) return { state: 'failed', reason: 'query' };
+  if (url.hash || text.includes('#')) return { state: 'failed', reason: 'fragment' };
+  if (url.pathname !== '/') return { state: 'failed', reason: 'path' };
+  return registered.includes(url.origin) ? { state: 'configured' } : { state: 'failed', reason: 'not_registered' };
+}
+
+/** What the operator saw on their own site; Connect does not verify these. */
+export const observations = ['single_copy', 'banner_shown', 'collecting_after_consent', 'events_acknowledged'] as const;
+export type Observation = (typeof observations)[number];
+export type ObservationValue = 'yes' | 'no' | 'unchecked';
+
+export const summarySteps = ['source_state', 'source_key', 'source_sites', 'source_notice', 'site_address', 'link_destinations', 'probe', ...observations] as const;
+export type SummaryStep = (typeof summarySteps)[number];
+const summaryReasons: readonly string[] = [...siteReasons, 'pending', 'origin_mismatch', 'expired', 'yes', 'no', 'not_covered', 'disabled', 'missing'];
+const checkStates: readonly string[] = ['configured', 'self_reported', 'observed', 'not_tested', 'blocked', 'unsupported', 'failed'];
+
+export interface SummaryLine {
+  step: SummaryStep;
+  state: CheckState;
+  reason?: string;
+}
+
+/**
+ * A support summary of an installation check: a format version, the time it was made and one line
+ * per enumerated step with its state and a reason code. Anything outside these lists is dropped,
+ * so no identifier, address, key, notice text, token or typed input can reach it.
+ */
+export function supportSummary(lines: readonly SummaryLine[], generatedAt: Date): string {
+  const kept = lines
+    .filter((line) => (summarySteps as readonly string[]).includes(line.step) && checkStates.includes(line.state))
+    .map((line) => (line.reason && summaryReasons.includes(line.reason) ? `${line.step}=${line.state}:${line.reason}` : `${line.step}=${line.state}`));
+  return ['connect-install-check v1', `generated ${generatedAt.toISOString().slice(0, 19)}Z`, ...kept].join('\n');
+}
+
+/**
+ * The console command that sends one installation probe from the page being checked. It loads the
+ * installed tracker file, so a received probe shows that this file is served by the site and that
+ * the site's origin reaches the collector; it grants nothing and stores nothing.
+ */
+export function probeCommand(collector: string, publicKey: string, capability: string): string {
+  return [
+    `const { createTracker } = await import("/assets/tracker-${TRACKER_VERSION}/tracker.js");`,
+    `(await createTracker({ collector: "${collector}", publicKey: "${publicKey}" }).installationProbe("${capability}")).status;`,
+  ].join('\n');
+}

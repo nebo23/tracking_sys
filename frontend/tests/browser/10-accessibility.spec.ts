@@ -609,6 +609,23 @@ test.describe('on a phone', () => {
       expect(await overflowing(), name).toBeLessThanOrEqual(0);
     }
 
+    // 021-A2: the installation dialog with its checks and guides fits a phone.
+    await page.goto(clientPath + '/tracking');
+    await ready(page);
+    await page.getByRole('button', { name: 'New source' }).click();
+    await dialog(page).locator('#source-name').fill('Phone site');
+    await dialog(page).locator('#source-sites').fill('https://phone.example.test');
+    await dialog(page).locator('#source-notice').fill('A synthetic notice for a phone check.');
+    await dialogSubmit(page).click();
+    await expect(dialog(page).locator('#install-code')).toBeVisible();
+    found.push(...(await findings(page, 'install checks at 390')));
+    expect(await overflowing(), 'install checks at 390').toBeLessThanOrEqual(0);
+    expect(
+      await dialog(page).evaluate((element) => element.scrollWidth - element.clientWidth),
+      'install checks dialog at 390',
+    ).toBeLessThanOrEqual(0);
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toBeHidden();
     await page.goto('/account');
     await ready(page);
     found.push(...(await findings(page, 'account at 390')));

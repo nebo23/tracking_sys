@@ -24,6 +24,7 @@ from app.api.connectors import callback_router as connector_callback_router
 from app.api.connectors import provider_router as connector_provider_router
 from app.api.connectors import router as connectors_router
 from app.api.connectors import webhook_router as connector_webhook_router
+from app.api.continuity import router as continuity_router
 from app.api.google import router as google_router
 from app.api.identity import router as identity_router
 from app.api.integrations import callback_router as integration_callback_router
@@ -372,6 +373,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(collection_public_router)
     application.include_router(collection_webhook_router)
     application.include_router(identity_router)
+    application.include_router(continuity_router)
     application.include_router(attribution_router)
     application.include_router(links_router)
     application.include_router(redirect_router)

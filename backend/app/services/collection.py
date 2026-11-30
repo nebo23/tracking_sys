@@ -360,6 +360,10 @@ def record_consent(
             is not ConsentState.GRANTED
         ):
             detach_bookings(session, client_id, subject.id)
+            # 021-A2 (GP-03): a continuity handoff also needs current attribution consent.
+            from app.services.continuity import drop_continuity
+
+            drop_continuity(session, client_id, subject.id)
             # 007-C (J6): an association also needs current attribution consent.
             from app.services.revenue_identity import unlink
 
@@ -794,6 +798,9 @@ def erase_subject_row(
     session.flush()
     detached = detach_bookings(session, client_id, subject.id)
     from app.services import identity
+    from app.services.continuity import drop_continuity
+
+    drop_continuity(session, client_id, subject.id)
 
     held = list(
         session.scalars(select(CollectedEvent.id).where(CollectedEvent.subject_id == subject.id))

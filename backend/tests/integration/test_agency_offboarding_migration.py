@@ -23,7 +23,7 @@ from app.models import AgencyMembership
 
 pytestmark = pytest.mark.integration
 CONFIG = Config(str(BACKEND_ROOT / "alembic.ini"))
-HEAD = "0036_public_profiles"
+HEAD = "0037_installation_continuity"
 PREVIOUS = "0032_report_delivery"
 NEW_TABLES = ("agency_exports", "agency_export_parts", "agency_purges")
 # The plan history and the purge record (017-B D8), and since 017-C (D-103 D10) the agency's
@@ -162,9 +162,9 @@ def test_ov09_function_covers_every_scoped_table(db):
             )
         ).all()
     # Every table that carries agency_id or client_id is purged, except the record that stays.
-    # 021-B1.1 (0035) adds the three commerce tables and 021-IG-P (0036) the four public
-    # profile tables.
-    assert len(order) == len(set(order)) == 92
+    # 021-B1.1 (0035) adds the three commerce tables, 021-IG-P (0036) the four public
+    # profile tables and 021-A2 (0037) the probe and continuity tables.
+    assert len(order) == len(set(order)) == 94
     assert set(order) == scoped - KEPT
     assert KEPT <= scoped
     # Children first: a referencing table comes before the table it references.

@@ -148,6 +148,7 @@ def populate_direct(
                 "agency_export",
                 "public_profile",
                 "public_media",
+                "handoff_subject",
             )
         }
     )
@@ -249,6 +250,28 @@ def populate_direct(
             f"kek_id, wrap_nonce, wrapped_dek, nonce, ciphertext) VALUES ({common}, :webhook, 1, "
             f"{SEALED})",
             {},
+        ),
+        # 021-A2 (D-122): a probe and a continuity handoff.
+        (
+            "INSERT INTO installation_probes (id, agency_id, client_id, source_id, origin, "
+            "capability_digest, protocol_version, created_at, expires_at) VALUES "
+            f"({common}, :webhook, 'https://www.agency-a.example.test', :probe_digest, 1, "
+            "now(), now() + interval '5 minutes')",
+            {"probe_digest": digest()},
+        ),
+        (
+            "INSERT INTO collection_subjects (id, agency_id, client_id, token_digest, "
+            "issuance_channel) VALUES (:handoff_subject, :agency, :client, :subject_digest, "
+            "'browser')",
+            {"subject_digest": digest()},
+        ),
+        (
+            "INSERT INTO continuity_handoffs (id, agency_id, client_id, source_id, "
+            "collection_subject_id, destination, destination_version, reference_digest, "
+            "consent_receipt_id, created_at, expires_at) VALUES "
+            f"({common}, :webhook, :handoff_subject, 'calendly', 1, :reference_digest, "
+            "gen_random_uuid(), now(), now() + interval '5 minutes')",
+            {"reference_digest": digest()},
         ),
         (
             "INSERT INTO link_utm_templates (id, agency_id, client_id, name, parameters) VALUES "

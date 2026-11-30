@@ -3749,6 +3749,69 @@ TABLES: dict[str, TablePolicy] = {
             ),
         ),
     ),
+    # 021-A2 (D-122, H-01): one-use installation probes; only digests and bounded outcomes.
+    "installation_probes": TablePolicy(
+        {
+            "capability_digest": "credential.token_digest",
+            **_same(
+                "tenancy.configuration",
+                "id",
+                "agency_id",
+                "client_id",
+                "source_id",
+                "origin",
+                "protocol_version",
+            ),
+            **_same(
+                "credential.lifecycle",
+                "created_at",
+                "expires_at",
+                "consumed_at",
+                "outcome",
+                "reported_version",
+            ),
+        },
+        (
+            _row(
+                APPROVED,
+                "D-122",
+                "Deleted by tracking_lifecycle one hour after consumption or expiry (within 24 "
+                "hours of its end, H-01), and with its source.",
+            ),
+        ),
+    ),
+    # 021-A2 (D-122, GP-03): destination-bound continuity handoffs of consented subjects.
+    "continuity_handoffs": TablePolicy(
+        {
+            "reference_digest": "credential.token_digest",
+            **_same(
+                "tenancy.configuration",
+                "id",
+                "agency_id",
+                "client_id",
+                "source_id",
+                "destination",
+                "destination_version",
+            ),
+            **_same(
+                "credential.lifecycle",
+                "collection_subject_id",
+                "consent_receipt_id",
+                "created_at",
+                "expires_at",
+                "consumed_at",
+            ),
+        },
+        (
+            _row(
+                APPROVED,
+                "D-122",
+                "Deleted by tracking_lifecycle one hour after consumption or expiry (within 24 "
+                "hours of its end), at withdrawal or denial of attribution, on erasure and "
+                "with its subject or source.",
+            ),
+        ),
+    ),
     "alembic_version": TablePolicy(
         {"version_num": "system.schema_version"},
         (_row(RuleStatus.NOT_APPLICABLE, "001", "Schema revision marker; no personal data."),),
