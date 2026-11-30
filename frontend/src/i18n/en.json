@@ -509,7 +509,7 @@
   "publicProfiles.lastRead.never": "Not read yet",
   "publicProfiles.lastRead.deferred": "Delayed by Instagram's limits",
   "publicProfiles.read": "Read now",
-  "publicProfiles.read.named": "Read @{username} now",
+  "publicProfiles.read.named": "Read now, @{username}",
   "publicProfiles.read.availableAt": "Can be read again {time}",
   "publicProfiles.read.queued": "{username} will be read within a few minutes.",
   "publicProfiles.remove": "Remove",

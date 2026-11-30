@@ -63,8 +63,11 @@ test('an owner connects a store, chooses who records its payments, and disconnec
     const address = dialog.getByRole('textbox', { name: 'Store address' });
     await address.fill('olive-thyme.example');
     await dialog.getByRole('button', { name: 'Continue to the provider' }).click();
-    await expect(dialog.getByText("Enter the store's myshopify.com address, such as your-store.myshopify.com.")).toBeVisible();
-    await address.fill(store.account.toUpperCase());
+    await expect(
+      dialog.getByText("Enter the store's myshopify address, such as your-store.myshopify.com, shown in Shopify under Settings, Domains. A custom domain cannot be used here."),
+    ).toBeVisible();
+    // D-123: the admin address of the store is taken as its myshopify address.
+    await address.fill(`https://admin.shopify.com/store/${store.account.replace('.myshopify.com', '').toUpperCase()}/orders`);
     await dialog.getByRole('button', { name: 'Continue to the provider' }).click();
     await expect(page.getByText('The account is connected.')).toBeVisible({ timeout: 30_000 });
     await expect(card.getByText('For testing', { exact: true })).toBeVisible();

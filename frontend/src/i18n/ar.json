@@ -509,7 +509,7 @@
   "publicProfiles.lastRead.never": "لم يُقرأ بعد",
   "publicProfiles.lastRead.deferred": "تأخَّر بسبب حدود إنستغرام",
   "publicProfiles.read": "اقرأ الآن",
-  "publicProfiles.read.named": "اقرأ @{username} الآن",
+  "publicProfiles.read.named": "اقرأ الآن، @{username}",
   "publicProfiles.read.availableAt": "يمكن طلب قراءته مجددًا {time}",
   "publicProfiles.read.queued": "ستتم قراءة {username} خلال دقائق.",
   "publicProfiles.remove": "إزالة",

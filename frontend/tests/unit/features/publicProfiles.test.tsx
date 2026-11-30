@@ -140,10 +140,10 @@ describe('public profiles on the Connections page', () => {
     openApp(connectionsPath);
     const card = await section();
     server.routes[`GET ${list}`] = json(200, publicProfileList({ reader: connected, profiles: [later] }));
-    await user.click(await card.findByRole('button', { name: 'Read @olive.brand now' }));
+    await user.click(await card.findByRole('button', { name: 'Read now, @olive.brand' }));
     expect(await card.findByText(/will be read within a few minutes/)).toHaveTextContent('@olive.brand will be read within a few minutes.');
     expect(server.sent(`POST ${list}/${brand.id}/read`)).toHaveLength(1);
-    expect(await card.findByRole('button', { name: 'Read @olive.brand now' })).toBeDisabled();
+    expect(await card.findByRole('button', { name: 'Read now, @olive.brand' })).toBeDisabled();
     expect(card.getByText(/Can be read again/)).toBeInTheDocument();
   });
 
@@ -157,7 +157,7 @@ describe('public profiles on the Connections page', () => {
     const user = userEvent.setup();
     openApp(connectionsPath);
     const card = await section();
-    await user.click(await card.findByRole('button', { name: 'Read @olive.brand now' }));
+    await user.click(await card.findByRole('button', { name: 'Read now, @olive.brand' }));
     expect(await card.findByRole('alert')).toHaveTextContent('A profile can be read again one hour after its last requested read.');
   });
 
@@ -217,7 +217,7 @@ describe('public profiles on the Connections page', () => {
     const card = await section();
     expect(await card.findByRole('table')).toHaveTextContent('@olive.brand');
     expect(card.getByText('Public profiles are read once an owner or admin of the agency connects its reader.')).toBeInTheDocument();
-    for (const name of [/Add a profile/, /Read @olive\.brand now/, /Remove @olive\.brand/, /Connect a reader/]) {
+    for (const name of [/Add a profile/, /Read now, @olive\.brand/, /Remove @olive\.brand/, /Connect a reader/]) {
       expect(card.queryByRole('button', { name })).not.toBeInTheDocument();
     }
     expect(card.getByText('Profiles for this client: 1 of 10.')).toBeInTheDocument();
