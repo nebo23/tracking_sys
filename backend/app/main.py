@@ -36,6 +36,7 @@ from app.api.payments import callback_router as payment_callback_router
 from app.api.payments import router as payments_router
 from app.api.plans import router as plans_router
 from app.api.public_cors import PlatformCors, PublicCollectionCors
+from app.api.public_profiles import router as public_profile_router
 from app.api.report_delivery import router as report_delivery_router
 from app.api.reports import router as reports_router
 from app.api.revenue import router as revenue_router
@@ -65,6 +66,7 @@ from app.services.ledger_store import LedgerConflict, LedgerUnavailable
 from app.services.links import LinkConflict
 from app.services.payments import PaymentError
 from app.services.plans import PlanLimitReached, PlanUnavailable
+from app.services.public_profiles import PublicProfileError
 from app.services.revenue_identity import AssociationError
 from app.services.tenancy import AccessDenied, MembershipConflict
 from app.services.whatsapp import WhatsappError
@@ -206,6 +208,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @application.exception_handler(CommerceError)
     async def commerce_error(request: Request, error: CommerceError) -> JSONResponse:
         return JSONResponse({"error": error.code}, status_code=error.status)
+
+    # Public-profile refusals (specification 021-IG-P) carry a fixed public code; a manual read
+    # asked within the hour states the wait in Retry-After.
+    @application.exception_handler(PublicProfileError)
+    async def public_profile_error(request: Request, error: PublicProfileError) -> JSONResponse:
+        headers = None if error.retry_after is None else {"Retry-After": str(error.retry_after)}
+        return JSONResponse({"error": error.code}, status_code=error.status, headers=headers)
 
     @application.exception_handler(PaymentError)
     async def payment_error(request: Request, error: PaymentError) -> JSONResponse:
@@ -369,6 +378,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(connectors_router)
     application.include_router(advertising_router)
     application.include_router(commerce_router)
+    application.include_router(public_profile_router)
     application.include_router(revenue_router)
     application.include_router(reports_router)
     application.include_router(report_delivery_router)

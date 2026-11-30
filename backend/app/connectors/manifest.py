@@ -23,9 +23,11 @@ from app.commerce import shopify_api
 from app.config import Settings
 from app.connectors import (
     instagram,
+    instagram_public,
     meta_ads,
     synthetic,
     synthetic_instagram,
+    synthetic_instagram_public,
     synthetic_meta_ads,
     synthetic_meta_capi,
     synthetic_youtube,
@@ -37,9 +39,10 @@ from app.connectors.synthetic_shopify import SyntheticShopifyProvider
 from app.connectors.synthetic_shopify import capability as store_capability
 
 # What a provider's connections hold: social content and insights, advertising spend, a
-# conversions dataset that Connect sends to, or a store's orders and payments. "test" is the
+# conversions dataset that Connect sends to, a store's orders and payments, or a reader of
+# public profiles (021-IG-P) that holds no data of its own. "test" is the
 # provider-neutral runtime stand-in of specification 009.
-Family = Literal["social", "advertising", "conversions", "commerce", "test"]
+Family = Literal["social", "advertising", "conversions", "commerce", "public", "test"]
 # How a person connects (hybrid connect engine, section 6.1): an authorization at the provider,
 # an authorization that also names an account, a public profile read without the account
 # holder's login, or an import.
@@ -145,6 +148,19 @@ MANIFESTS: tuple[ProviderManifest, ...] = (
         ),
         synthetic=True,
     ),
+    # 021-IG-P (D-122): the stand-in of the Instagram public-profile reader.
+    ProviderManifest(
+        "synthetic_instagram_public",
+        "public",
+        "authorized",
+        _synthetic_switch,
+        lambda settings: synthetic_instagram_public.SyntheticInstagramPublicProvider(
+            _state(settings, "-instagram-public")
+        ),
+        lambda settings: synthetic_instagram_public.CAPABILITY,
+        synthetic=True,
+        account_types=PROFESSIONAL,
+    ),
     # The live adapters, each off by default and registered only while its rules are current:
     # Instagram (010-C, D-055), YouTube (011-C, D-060), the Meta advertising and conversions
     # adapters (014-D, D-064) and Shopify (021-B1.1, D-118).
@@ -217,6 +233,23 @@ MANIFESTS: tuple[ProviderManifest, ...] = (
         ),
         rules=("shopify.admin_api", "shopify.privacy_webhooks"),
         twin="synthetic_shopify",
+    ),
+    # 021-IG-P (D-122 IP-1): the Instagram public-profile reader through Facebook Login for
+    # Business.
+    ProviderManifest(
+        "instagram_public",
+        "public",
+        "authorized",
+        lambda settings: settings.connector_instagram_public_enabled,
+        lambda settings: instagram_public.InstagramPublicProvider(
+            settings.instagram_public_app_id,
+            settings.instagram_public_app_secret.get_secret_value(),
+            settings.instagram_public_config_id,
+        ),
+        lambda settings: instagram_public.CAPABILITY,
+        rules=("meta.platform_data", "instagram.business_discovery"),
+        twin="synthetic_instagram_public",
+        account_types=PROFESSIONAL,
     ),
 )
 

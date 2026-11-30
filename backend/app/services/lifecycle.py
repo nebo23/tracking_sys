@@ -97,6 +97,9 @@ from app.models import (
     PasswordCredential,
     PaymentCallbackDiagnostic,
     PaymentSourceSecret,
+    PublicMedia,
+    PublicMediaObservation,
+    PublicProfileObservation,
     ReportExport,
     ReportExportContent,
     RevenueImport,
@@ -292,6 +295,21 @@ def targets(settings: LifecycleSettings) -> tuple[Target, ...]:
         return CommercePrivacyRequest.received_at < before(
             settings.commerce_request_retention_days, cutoff
         )
+
+    # 021-IG-P (D-122 IP-4): public profile and post observations 395 days after their day, and
+    # posts 395 days after they were last seen (with their remaining observations).
+    def profile_days(cutoff: datetime) -> ColumnElement[bool]:
+        return PublicProfileObservation.observed_on < (
+            before(settings.public_profile_retention_days, cutoff).date()
+        )
+
+    def media_days(cutoff: datetime) -> ColumnElement[bool]:
+        return PublicMediaObservation.observed_on < (
+            before(settings.public_profile_retention_days, cutoff).date()
+        )
+
+    def public_posts(cutoff: datetime) -> ColumnElement[bool]:
+        return PublicMedia.last_seen_at < before(settings.public_profile_retention_days, cutoff)
 
     # 017-C (D-103 D7, D6; provisional under Q-012): billing events 395 days after receipt, and
     # open or expired checkouts 30 days after their expiry; a completed checkout stays.
@@ -495,6 +513,19 @@ def targets(settings: LifecycleSettings) -> tuple[Target, ...]:
             CommercePrivacyRequest.id,
             commerce_requests,
         ),
+        Target(
+            "public_profile_observations",
+            PublicProfileObservation,
+            PublicProfileObservation.id,
+            profile_days,
+        ),
+        Target(
+            "public_media_observations",
+            PublicMediaObservation,
+            PublicMediaObservation.id,
+            media_days,
+        ),
+        Target("public_media", PublicMedia, PublicMedia.id, public_posts),
         Target("billing_events", BillingEvent, BillingEvent.id, billing_events),
         Target("billing_checkouts", BillingCheckout, BillingCheckout.id, billing_checkouts),
         Target("auth_rate_limits", AuthRateLimit, AuthRateLimit.bucket_key, rate_limits),
