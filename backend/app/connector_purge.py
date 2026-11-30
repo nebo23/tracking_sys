@@ -22,6 +22,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
+from app.connectors import manifest
 from app.connectors.contracts import ConnectorProvider
 from app.database import create_database_engine
 from app.logging_config import configure_logging
@@ -29,7 +30,8 @@ from app.models import ConnectorConnection
 from app.security import now_utc
 from app.services.connectors import LIVE, build_providers, run_teardowns, start_disconnect
 
-PURGEABLE = ("youtube", "synthetic_youtube")
+# The providers the manifest marks purgeable (021-H1): YouTube and its stand-in.
+PURGEABLE = manifest.PURGEABLE
 BATCH = 100
 
 

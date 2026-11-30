@@ -130,6 +130,8 @@ def test_settings_fail_closed(settings, tmp_path):
         "synthetic_youtube",
         "synthetic_meta_ads",
         "synthetic_meta_capi",
+        "synthetic_shopify",
+        "synthetic_instagram_public",
     }
     base = {"database_password": "synthetic", "_env_file": None}
     with pytest.raises(ValidationError):
@@ -140,6 +142,17 @@ def test_settings_fail_closed(settings, tmp_path):
         Settings(**base, connector_complete_url="https://elsewhere.test/done")
     with pytest.raises(ValidationError):
         Settings(**base, connector_teardown_hours=73)
+    # 021-IG-P (D-122): the reader needs its Meta app ID, secret and login configuration.
+    with pytest.raises(ValidationError):
+        Settings(**base, connector_instagram_public_enabled=True)
+    with pytest.raises(ValidationError):
+        Settings(
+            **base,
+            connector_instagram_public_enabled=True,
+            instagram_public_app_id="1000000000000888",
+            instagram_public_app_secret="synthetic-secret",
+            instagram_public_config_id="not-a-number",
+        )
     with pytest.raises(ValidationError):
         Settings(**base, environment="production", connector_synthetic_state=tmp_path / "s")
     assert settings.connector_cookie_name == "__Secure-tracking_connector_oauth"

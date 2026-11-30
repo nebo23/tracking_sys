@@ -33,21 +33,3 @@ No new application test suite was run for this documentation-only change. A1 and
 ## Publication and review
 
 Publish the verified preparation commit to its existing branch under D-051. Git records the exact packet revision; compare local HEAD with the remote branch after push. Owner review starts at the entry packet and GP-01. The master prompt can immediately perform Phase 0; A1 application changes require the concrete GP-01 decision, and later slices need only their own unresolved prerequisites.
-
-## A2 and hybrid preparation verification
-
-Date: 2026-11-29, Africa/Cairo. The preceding sections are the historical D-114 preparation record; their implementation and approval status is not the current A2 status. This section records the documentation-only D-116 preparation on `codex/spec-021a2-hybrid-attribution`. Its results belong to the new A2 preparation commit containing this section, not the copied original preparation or A1 implementation commits.
-
-| Check | Observed result |
-|---|---|
-| Main baseline | New branch created from merged `59b338c24744d343fc67a5557f98c2fb126d739a` |
-| Reviewed documentation carry | Only `AGENTS.md`, `docs/planning/decisions.md` and `specs/021-growth-backlog/` were carried from `81376cc`; A1 application code was not carried or merged |
-| New handoff | Six `*021-a2-hybrid.md` documents: entry review, design, decisions, verification matrix, implementation prompt and sourced research |
-| Report artifact | `C:/Code/Tracking-system/reports/Hybrid attribution and account connection.md`; byte-identical to `research-021-a2-hybrid.md` |
-| Relative document links | 228 relative links checked across Spec 021 Markdown and the two decision records; zero missing |
-| Formatting | `git diff --check` passes; D-116 remains within the existing decision table |
-| Authority and provenance | A2.0 is authorized for the next implementing agent; new H protocols/schema/suppliers remain proposed. Historical A1 evidence is explicitly pinned to `81376cc` |
-| Application/schema/dependencies | No application, SDK, contract, migration, schema or dependency change was made in this preparation |
-| Test claims | No application test suite was run; A20/A21/A22/HYB cases are planned verification, not results |
-
-No supplier was selected or purchased, no provider account or native database was changed, and no live provider call, customer intake, deployment, PR creation or merge was performed. Verify the staged scope and published branch head as part of the separately executed D-051 publication step.

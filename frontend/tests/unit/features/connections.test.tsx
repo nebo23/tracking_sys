@@ -1,13 +1,15 @@
+import { focusManager } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clientKey } from '@/api/clients';
+import { preferences } from '@/app/preferences';
 import { pendingConnection } from '@/features/connections/pendingConnection';
 import { goTo } from '@/lib/browser';
 
 import { enter, everythingStored } from '../support/actions';
-import { agency, asRole, client, connection, connectionsPath, coverage, empty, fakeApi, json, refused, session, withClients } from '../support/api';
+import { agency, asRole, client, connection, connectionsPath, coverage, empty, fakeApi, json, otherClient, providerCatalog, refused, session, withClients } from '../support/api';
 import { forgetEverything, openApp } from '../support/app';
 
 // Leaving the application for a provider is recorded instead of done.
@@ -34,6 +36,56 @@ const serving = (connections: unknown[], given: Record<string, unknown> = {}, mo
 });
 
 const card = async (name = 'Sample provider') => within((await screen.findByRole('heading', { name, level: 2 })).closest('article') as HTMLElement);
+
+const run = (state: string, kind: string | null = 'incremental', reason: string | null = null, next: string | null = null) => ({
+  state,
+  kind,
+  reason,
+  next_attempt_at: next,
+});
+
+/** One stream as the coverage returns it: complete over thirty days unless a test says otherwise. */
+const stream = (name: string, given: Record<string, unknown> = {}) => ({
+  stream: name,
+  state: 'complete',
+  covered_from: '2026-10-27T00:00:00Z',
+  complete_through: '2026-11-25T00:00:00Z',
+  history_limit_days: 30,
+  sync: quiet,
+  ...given,
+});
+
+/** The streams of a channel as the stand-in YouTube declares them: a snapshot, two years of days, and video totals. */
+const channel = (given: Partial<Record<'channel' | 'channel_daily' | 'video_totals', Record<string, unknown>>> = {}) => ({
+  streams: [
+    stream('channel', { history_limit_days: 1, covered_from: '2026-11-25T00:00:00Z', complete_through: '2026-11-26T00:00:00Z', ...given.channel }),
+    stream('channel_daily', { history_limit_days: 730, ...given.channel_daily }),
+    stream('video_totals', { history_limit_days: 1, covered_from: '2026-11-25T00:00:00Z', complete_through: '2026-11-26T00:00:00Z', ...given.video_totals }),
+  ],
+});
+
+const accepted = (kind: string, name: string, status = 'queued') => json(202, { run_id: 'r1', kind, status, stream: name });
+
+/** An answer the test gives later, to look at the page while the request is on its way. */
+function later() {
+  let release: (answer: Response) => void = () => undefined;
+  const answer = (() => new Promise<Response>((resolve) => (release = resolve))) as unknown as () => Response;
+  return { answer, release: (response: Response) => release(response) };
+}
+
+const openSync = async (user: UserEvent, name = 'Sample provider') => {
+  await user.click((await card(name)).getByRole('button', { name: 'Sync' }));
+  return within(await screen.findByRole('dialog', { name: `Sync ${name}` }));
+};
+
+/** Chooses older history of the channel's days and types the days. */
+async function olderDays(user: UserEvent, dialog: ReturnType<typeof within>, text: string) {
+  await user.click(dialog.getByRole('radio', { name: /^Channel days/ }));
+  await user.click(dialog.getByRole('radio', { name: /^Older history/ }));
+  const days = dialog.getByRole('textbox', { name: 'Days of older history' });
+  if (text !== '') await enter(user, days, text);
+  return days;
+}
 
 describe('a connected account', () => {
   it('shows what it is, whether it works and how much is stored', async () => {
@@ -196,6 +248,24 @@ describe('an account that stopped', () => {
     expect(server.sent(`POST ${one}/reconnect`)[0]?.body).toEqual({ agent_approval: { approved: true, disclosure: 'dev-agent-approval-1' } });
   });
 
+  it('asks for the approval version the catalog names when reconnecting (H1)', async () => {
+    const server = fakeApi({
+      ...serving([stopped('credential_expired')], { status: 'reconnect_required' }, { [`POST ${one}/reconnect`]: json(200, { authorization_url: 'https://accounts.example/o/oauth2' }) }),
+      [`GET /agencies/${agency.id}/clients/${client.id}/connection-providers`]: json(
+        200,
+        providerCatalog({ youtube: { requirements: { account: null, approval: 'owner-text-2', account_types: [] } } }),
+      ),
+    });
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    await user.click((await card('YouTube')).getByRole('button', { name: 'Reconnect' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Reconnect YouTube' }));
+    await user.click(dialog.getByRole('checkbox', { name: /approve the agency/ }));
+    await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
+    await waitFor(() => expect(server.sent(`POST ${one}/reconnect`)).toHaveLength(1));
+    expect(server.sent(`POST ${one}/reconnect`)[0]?.body).toEqual({ agent_approval: { approved: true, disclosure: 'owner-text-2' } });
+  });
+
   it('shows an account that is being removed, with the date its data is gone, and no way to use it', async () => {
     const leaving = connection({
       status: 'disconnecting',
@@ -251,34 +321,25 @@ describe('an account that stopped', () => {
 });
 
 describe('what a person may do with a connection', () => {
-  it('queues a sync with the token and says so', async () => {
-    const server = fakeApi(
-      serving([connection()], {}, { [`POST ${one}/sync`]: json(202, { run_id: 'r1', kind: 'incremental', status: 'queued', stream: 'account' }) }),
+  it('asks which data to read, sends the token, and says the run waits rather than calling it done (A1-03)', async () => {
+    const server = fakeApi(serving([connection()], {}, { [`POST ${one}/sync`]: accepted('incremental', 'account') }));
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+
+    const dialog = await openSync(user);
+    expect(dialog.getByRole('radio', { name: /^Account days/ })).toBeChecked();
+    expect(dialog.getByRole('radio', { name: /^New data/ })).toBeChecked();
+    expect(dialog.queryByRole('textbox')).not.toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Request sync' }));
+
+    const account = await card();
+    expect(await account.findByRole('status')).toHaveTextContent(
+      'A read of new data was requested for Account days. It is waiting to start. New figures appear here when it finishes.',
     );
-    const user = userEvent.setup();
-    openApp(connectionsPath);
-
-    await user.click((await card()).getByRole('button', { name: 'Sync now' }));
-
-    expect(await screen.findByText('A sync was requested. New data appears here when it finishes.')).toBeInTheDocument();
-    expect(server.sent(`POST ${one}/sync`)[0]?.headers.get('X-CSRF-Token')).toBe(session.csrf_token);
-  });
-
-  it('does not offer a second sync while one is under way', async () => {
-    fakeApi(serving([connection()], { sync: { state: 'running', kind: 'incremental', reason: null, next_attempt_at: null } }));
-    openApp(connectionsPath);
-    const account = await card();
-    await account.findByText('Reading now');
-    expect(account.getByRole('button', { name: 'Sync now' })).toBeDisabled();
-  });
-
-  it('turns a refusal into a sentence', async () => {
-    fakeApi(serving([connection()], {}, { [`POST ${one}/sync`]: refused(409, 'sync_in_progress') }));
-    const user = userEvent.setup();
-    openApp(connectionsPath);
-    const account = await card();
-    await user.click(account.getByRole('button', { name: 'Sync now' }));
-    expect(await account.findByRole('alert')).toHaveTextContent('Another sync of this account is still running.');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    const [sent] = server.sent(`POST ${one}/sync`);
+    expect(sent?.body).toEqual({ kind: 'incremental', stream: 'account' });
+    expect(sent?.headers.get('X-CSRF-Token')).toBe(session.csrf_token);
   });
 
   it('disconnects only after the person has ticked that it cannot be undone', async () => {
@@ -350,7 +411,7 @@ describe('connecting an account', () => {
     const user = userEvent.setup();
     openApp(connectionsPath);
     const dialog = await openDialog(user);
-    expect(dialog.getAllByRole('radio').map((radio) => (radio as HTMLInputElement).value)).toEqual(['instagram', 'youtube', 'meta_ads']);
+    expect(dialog.getAllByRole('radio').map((radio) => (radio as HTMLInputElement).value)).toEqual(['instagram', 'youtube', 'meta_ads', 'shopify']);
     expect(dialog.getByRole('radio', { name: /Instagram/ })).toBeChecked();
   });
 
@@ -410,6 +471,101 @@ describe('connecting an account', () => {
     await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
     await waitFor(() => expect(server.sent(connectRoute)).toHaveLength(1));
     expect(server.sent(connectRoute)[0]?.body).toEqual({ provider: 'youtube', agent_approval: { approved: true, disclosure: 'dev-agent-approval-1' } });
+  });
+
+  const catalogRoute = `GET /agencies/${agency.id}/clients/${client.id}/connection-providers`;
+
+  it('explains a provider that cannot be connected before the click, and never sends it (H1)', async () => {
+    const server = fakeApi({
+      ...answering(),
+      [catalogRoute]: json(
+        200,
+        providerCatalog({
+          youtube: { availability: 'not_enabled', reason: 'switched_off' },
+          meta_ads: { availability: 'not_enabled', reason: 'rules_not_current' },
+          shopify: { availability: 'plan_limit_reached' },
+        }),
+      ),
+    });
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const dialog = await openDialog(user);
+    // The one that can be connected comes first and is chosen; the others say why not.
+    expect(dialog.getAllByRole('radio').map((radio) => (radio as HTMLInputElement).value)).toEqual(['instagram', 'youtube', 'meta_ads', 'shopify']);
+    expect(dialog.getByRole('radio', { name: /Instagram/ })).toBeChecked();
+    const youtube = dialog.getByRole('radio', { name: /YouTube/ });
+    expect(youtube).toBeDisabled();
+    expect(youtube).toHaveAccessibleDescription('This server does not offer it yet.');
+    expect(dialog.getByRole('radio', { name: /Meta ads/ })).toHaveAccessibleDescription('It waits for a review of the provider\'s terms.');
+    expect(dialog.getByRole('radio', { name: /Shopify/ })).toHaveAccessibleDescription('The agency\'s plan allows no more connections.');
+    expect(dialog.getByText('Plan limit reached')).toBeInTheDocument();
+    expect(dialog.getAllByText('Not available yet')).toHaveLength(2);
+    await user.click(youtube);
+    await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
+    await waitFor(() => expect(server.sent(connectRoute)).toHaveLength(1));
+    expect(server.sent(connectRoute)[0]?.body).toEqual({ provider: 'instagram' });
+  });
+
+  it('states the account types and the test-account limit before the person leaves (H1)', async () => {
+    fakeApi({ ...answering(), [catalogRoute]: json(200, providerCatalog({ instagram: { availability: 'test_accounts_only' } })) });
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const dialog = await openDialog(user);
+    expect(dialog.getByText('Test accounts only')).toBeInTheDocument();
+    expect(dialog.getByText('Instagram connects only a Business or Creator account. A personal account cannot be connected.')).toBeInTheDocument();
+    expect(dialog.getByText('Until Instagram approves Connect for every account, only accounts added as testers to Connect\'s app can connect.')).toBeInTheDocument();
+    await user.click(dialog.getByRole('radio', { name: /Meta ads/ }));
+    expect(dialog.queryByText(/Business or Creator account/)).not.toBeInTheDocument();
+    expect(dialog.queryByText(/added as testers/)).not.toBeInTheDocument();
+  });
+
+  it('sends the approval version the catalog names (H1)', async () => {
+    const server = fakeApi({
+      ...answering(),
+      [catalogRoute]: json(200, providerCatalog({ youtube: { requirements: { account: null, approval: 'owner-text-2', account_types: [] } } })),
+    });
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const dialog = await openDialog(user);
+    await user.click(dialog.getByRole('radio', { name: /YouTube/ }));
+    await user.click(dialog.getByRole('checkbox', { name: /approve the agency/ }));
+    await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
+    await waitFor(() => expect(server.sent(connectRoute)).toHaveLength(1));
+    expect(server.sent(connectRoute)[0]?.body).toEqual({ provider: 'youtube', agent_approval: { approved: true, disclosure: 'owner-text-2' } });
+  });
+
+  it('says so when nothing can be connected, and sends nothing (H1)', async () => {
+    const off = { availability: 'not_enabled' as const, reason: 'switched_off' as const };
+    const server = fakeApi({ ...answering(), [catalogRoute]: json(200, providerCatalog({ instagram: off, youtube: off, meta_ads: off, shopify: off })) });
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const dialog = await openDialog(user);
+    expect(dialog.getByText('No account can be connected here right now.')).toBeInTheDocument();
+    expect(dialog.getAllByRole('radio').every((radio) => (radio as HTMLInputElement).disabled)).toBe(true);
+    await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
+    expect(server.sent(connectRoute)).toHaveLength(0);
+  });
+
+  it('says so when the catalog cannot be read, and offers nothing that would fail (H1)', async () => {
+    const server = fakeApi({ ...answering(), [catalogRoute]: refused(503, 'temporarily_unavailable') });
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const dialog = await openDialog(user);
+    expect(await dialog.findByText('The accounts that can be connected could not be read. Close this and try again.', undefined, { timeout: 15_000 })).toBeInTheDocument();
+    expect(dialog.queryAllByRole('radio')).toHaveLength(0);
+    await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
+    expect(server.sent(connectRoute)).toHaveLength(0);
+  });
+
+  it('speaks Arabic about what cannot be connected (H1)', async () => {
+    preferences.setLanguage('ar');
+    fakeApi({ ...answering(), [catalogRoute]: json(200, providerCatalog({ youtube: { availability: 'not_enabled', reason: 'switched_off' } })) });
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    await user.click(await screen.findByRole('button', { name: '\u0631\u0628\u0637 \u062d\u0633\u0627\u0628' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByText('\u063a\u064a\u0631 \u0645\u062a\u0627\u062d \u0628\u0639\u062f')).toBeInTheDocument();
+    expect(dialog.getByText('\u0647\u0630\u0627 \u0627\u0644\u062e\u0627\u062f\u0645 \u0644\u0627 \u064a\u0648\u0641\u0651\u0631\u0647 \u0628\u0639\u062f.')).toBeInTheDocument();
   });
 
   it.each(['http://provider.example/authorize', 'javascript:alert(1)', '/somewhere'])('goes nowhere when the address is %s', async (address) => {
@@ -517,6 +673,432 @@ describe('coming back from a provider', () => {
   });
 });
 
+describe('an account authorized but not read yet (A1-01)', () => {
+  const unread = (sync: object) => ({
+    freshness: 'never_synced',
+    last_successful_sync_at: null,
+    sync,
+    streams: [stream('account', { state: 'not_synced', covered_from: null, complete_through: null, sync })],
+  });
+
+  it.each([
+    ['queued', run('queued'), 'The first sync is waiting or running. Figures appear here when it finishes; until then nothing is shown as zero.'],
+    ['delayed', run('delayed', 'incremental', 'rate_limited', '2026-11-26T14:00:00Z'), 'The first sync is waiting or running. Figures appear here when it finishes; until then nothing is shown as zero.'],
+    ['failed', run('failed', 'incremental', 'forbidden'), 'The first sync did not finish. Each data set below says why.'],
+    ['idle', quiet, 'No sync is waiting. Use Sync to read the first data.'],
+  ])('says the authorization worked and no data is read yet (%s), and asks the API for nothing', async (_state, sync, sentence) => {
+    const server = fakeApi(serving([connection({ last_successful_sync_at: null })], unread(sync)));
+    openApp(connectionsPath);
+    const account = await card();
+    expect(await account.findByText('Connected. No data has been read yet.')).toBeInTheDocument();
+    expect(account.getByText(sentence)).toBeInTheDocument();
+    expect(account.queryByText('Fresh')).not.toBeInTheDocument();
+    expect(account.queryByText('Complete')).not.toBeInTheDocument();
+    expect(server.requests.filter((sent) => sent.method !== 'GET')).toEqual([]);
+  });
+
+  it('tells a person who cannot sync who can', async () => {
+    fakeApi(asRole('analyst', serving([connection({ last_successful_sync_at: null })], unread(quiet))));
+    openApp(connectionsPath);
+    const account = await card();
+    expect(await account.findByText('No sync is waiting. An owner or admin of the agency can request one.')).toBeInTheDocument();
+    expect(account.queryByRole('button', { name: 'Sync' })).not.toBeInTheDocument();
+  });
+
+  it('says nothing of the kind once data has been read', async () => {
+    fakeApi(serving([connection()]));
+    openApp(connectionsPath);
+    const account = await card();
+    await account.findByText('Fresh');
+    expect(account.queryByText('Connected. No data has been read yet.')).not.toBeInTheDocument();
+  });
+});
+
+describe('requesting a sync of one stream', () => {
+  const youtube = connection({ provider: 'synthetic_youtube' });
+
+  it('sends exactly the data chosen, and no days with a read of new data (A1-02)', async () => {
+    const server = fakeApi(serving([youtube], channel(), { [`POST ${one}/sync`]: accepted('incremental', 'channel_daily') }));
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const dialog = await openSync(user, 'Sample YouTube');
+    expect(dialog.getByRole('radio', { name: /^Channel(?! days)/ })).toBeChecked();
+
+    await olderDays(user, dialog, '30');
+    await user.click(dialog.getByRole('radio', { name: /^New data/ }));
+    expect(dialog.queryByRole('textbox', { name: 'Days of older history' })).not.toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Request sync' }));
+
+    await waitFor(() => expect(server.sent(`POST ${one}/sync`)).toHaveLength(1));
+    expect(server.sent(`POST ${one}/sync`)[0]?.body).toEqual({ kind: 'incremental', stream: 'channel_daily' });
+  });
+
+  it('asks for older history in whole days before the oldest stored day, and reads the coverage again (A1-03)', async () => {
+    const server = fakeApi(serving([youtube], channel(), { [`POST ${one}/sync`]: accepted('backfill', 'channel_daily') }));
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const dialog = await openSync(user, 'Sample YouTube');
+    const daily = dialog.getByRole('radio', { name: /^Channel days/ });
+    expect(daily).toHaveAccessibleName(/Stored Oct 27, 2026 to Nov 25, 2026/);
+    expect(daily).toHaveAccessibleName(/History limit: 730 days/);
+    expect(dialog.getByRole('radio', { name: /^Channel(?! days)/ })).toHaveAccessibleName(/Latest state only/);
+
+    const days = await olderDays(user, dialog, '');
+    expect(days).toHaveValue('');
+    expect(days).toHaveAccessibleDescription(
+      'A whole number from 1 to 730. Connect reads that many days before Oct 27, 2026, the oldest stored day, and stops where Sample YouTube keeps no older data.',
+    );
+    await enter(user, days, '30');
+    const readBefore = server.sent(`GET ${one}/coverage`).length;
+    await user.click(dialog.getByRole('button', { name: 'Request sync' }));
+
+    const account = await card('Sample YouTube');
+    expect(await account.findByRole('status')).toHaveTextContent('A read of 30 older days was requested for Channel days. It is waiting to start.');
+    expect(server.sent(`POST ${one}/sync`).map((sent) => sent.body)).toEqual([{ kind: 'backfill', stream: 'channel_daily', days: 30 }]);
+    await waitFor(() => expect(server.sent(`GET ${one}/coverage`).length).toBeGreaterThan(readBefore));
+  });
+
+  it.each([
+    ['', 730, 'Enter how many days to read.'],
+    ['0', 730, 'Read at least 1 day.'],
+    ['-3', 730, 'Use a whole number of days, such as 30.'],
+    ['1.5', 730, 'Use a whole number of days, such as 30.'],
+    ['1e2', 730, 'Use a whole number of days, such as 30.'],
+    ['30 days', 730, 'Use a whole number of days, such as 30.'],
+    ['731', 730, 'That is more than this data can reach. Use a number within the range under the field.'],
+    ['3651', 5000, 'That is more than this data can reach. Use a number within the range under the field.'],
+  ])('sends nothing for the days %j with a limit of %i, and says why (A1-04)', async (text, limit, sentence) => {
+    const server = fakeApi(serving([youtube], channel({ channel_daily: { history_limit_days: limit } })));
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const dialog = await openSync(user, 'Sample YouTube');
+    const days = await olderDays(user, dialog, text);
+    await user.click(dialog.getByRole('button', { name: 'Request sync' }));
+
+    expect(await dialog.findByText(sentence)).toBeInTheDocument();
+    expect(days).toHaveAttribute('aria-invalid', 'true');
+    expect(days).toHaveFocus();
+    expect(server.sent(`POST ${one}/sync`)).toHaveLength(0);
+  });
+
+  it.each([
+    ['1', 1, 730],
+    ['730', 730, 730],
+    ['3650', 3650, 5000],
+    ['\u0663\u0660', 30, 730],
+  ])('accepts the days %j within a limit of %i (A1-04)', async (text, sent, limit) => {
+    const server = fakeApi(serving([youtube], channel({ channel_daily: { history_limit_days: limit } }), { [`POST ${one}/sync`]: accepted('backfill', 'channel_daily') }));
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const dialog = await openSync(user, 'Sample YouTube');
+    await olderDays(user, dialog, text);
+    await user.click(dialog.getByRole('button', { name: 'Request sync' }));
+    await waitFor(() => expect(server.sent(`POST ${one}/sync`)).toHaveLength(1));
+    expect(server.sent(`POST ${one}/sync`)[0]?.body).toEqual({ kind: 'backfill', stream: 'channel_daily', days: sent });
+  });
+
+  it('offers older history only where a stored range can be extended (A1-05)', async () => {
+    const streams = [
+      stream('channel', { history_limit_days: 1 }),
+      stream('channel_daily', { state: 'not_synced', covered_from: null, complete_through: null, history_limit_days: 730 }),
+    ];
+    fakeApi(serving([youtube], { streams }));
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const dialog = await openSync(user, 'Sample YouTube');
+
+    const older = dialog.getByRole('radio', { name: /^Older history/ });
+    expect(older).toBeDisabled();
+    expect(older).toHaveAccessibleDescription('This data keeps only its latest state, so it has no older history to read.');
+    await user.click(dialog.getByRole('radio', { name: /^Channel days/ }));
+    expect(dialog.getByRole('radio', { name: /^Channel days/ })).toHaveAccessibleName(/Nothing stored yet/);
+    expect(older).toBeDisabled();
+    expect(older).toHaveAccessibleDescription('Older history can be read once the first sync of this data has finished.');
+    expect(dialog.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('keeps a sync_required answer actionable when the stored range was gone by the time the API answered (A1-05)', async () => {
+    const server = fakeApi(serving([youtube], channel(), { [`POST ${one}/sync`]: refused(409, 'sync_required') }));
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const dialog = await openSync(user, 'Sample YouTube');
+    await olderDays(user, dialog, '30');
+    const readBefore = server.sent(`GET ${one}/coverage`).length;
+    await user.click(dialog.getByRole('button', { name: 'Request sync' }));
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent('A first sync must finish before more history can be read.');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await waitFor(() => expect(server.sent(`GET ${one}/coverage`).length).toBeGreaterThan(readBefore));
+  });
+
+  it.each([
+    ['invalid_backfill', 422, 'This data cannot reach that far back. Check the days and try again.'],
+    ['invalid_stream', 422, 'This data is not offered for this account any more. Reload to see what it offers.'],
+    ['sync_in_progress', 409, 'Another sync of this data is still waiting or running.'],
+    ['access_denied', 403, 'Only an owner or admin of the agency can do this.'],
+    ['not_found', 404, 'This could not be found.'],
+  ])('turns the refusal %s into a sentence and stays open (A1-06, A1-07)', async (code, status, sentence) => {
+    fakeApi(serving([youtube], channel(), { [`POST ${one}/sync`]: refused(status, code) }));
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const dialog = await openSync(user, 'Sample YouTube');
+    await olderDays(user, dialog, '30');
+    await user.click(dialog.getByRole('button', { name: 'Request sync' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent(sentence);
+    // The page behind the dialog says nothing was requested.
+    expect(screen.queryByText(/was requested/)).not.toBeInTheDocument();
+  });
+
+  it('does not offer data whose run is still open, and starts on data that can be read (A1-06)', async () => {
+    fakeApi(serving([youtube], channel({ channel: { sync: run('queued') }, video_totals: { sync: run('running') } })));
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const dialog = await openSync(user, 'Sample YouTube');
+
+    const snapshot = dialog.getByRole('radio', { name: /^Channel(?! days)/ });
+    expect(snapshot).toBeDisabled();
+    expect(snapshot).toHaveAccessibleName(/Waiting to start/);
+    expect(dialog.getByRole('radio', { name: /^Video totals/ })).toBeDisabled();
+    expect(dialog.getByRole('radio', { name: /^Channel days/ })).toBeChecked();
+  });
+
+  it('offers no sync while every stream has a run under way (A1-06)', async () => {
+    fakeApi(serving([connection()], { sync: run('running'), streams: [stream('account', { sync: run('running') })] }));
+    openApp(connectionsPath);
+    const account = await card();
+    await account.findByText('Reading now');
+    expect(account.getByRole('button', { name: 'Sync' })).toBeDisabled();
+  });
+
+  it('sends one request however often the button is pressed, and says a running answer is running (A1-06)', async () => {
+    const reply = later();
+    const server = fakeApi(serving([connection()], {}, { [`POST ${one}/sync`]: reply.answer }));
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const dialog = await openSync(user);
+    const submit = dialog.getByRole('button', { name: 'Request sync' });
+    await user.click(submit);
+    await user.click(submit);
+    await user.keyboard('{Enter}');
+    expect(server.sent(`POST ${one}/sync`)).toHaveLength(1);
+
+    reply.release(accepted('incremental', 'account', 'running'));
+    expect(await (await card()).findByRole('status')).toHaveTextContent('A read of new data was requested for Account days. It is running now.');
+    expect(server.sent(`POST ${one}/sync`)).toHaveLength(1);
+  });
+
+  it('closes when the account stops being active while it is open, and offers no sync (A1-07)', async () => {
+    let listed = [connection()];
+    fakeApi(
+      serving([], {}, {
+        [`GET ${base}`]: () => json(200, listed),
+        [`POST ${one}/sync`]: () => {
+          listed = [connection({ status: 'reconnect_required', status_reason: 'credential_expired', actions: { reconnect: true, disconnect: true } })];
+          return refused(409, 'connection_not_active');
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const dialog = await openSync(user);
+    await user.click(dialog.getByRole('button', { name: 'Request sync' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const account = await card();
+    expect(await account.findByText('Reconnect needed')).toBeInTheDocument();
+    expect(account.queryByRole('button', { name: 'Sync' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['finished', quiet, null],
+    ['running', run('running'), 'Reading now'],
+    ['delayed', run('delayed', 'incremental', 'rate_limited'), 'Delayed'],
+    ['paused for its budget', run('budget_stopped', 'incremental', 'budget_exhausted'), 'Paused for today'],
+    ['failed', run('failed', 'incremental', 'permanent'), 'Failed'],
+    ['replaced by a backfill', run('queued', 'backfill'), 'Waiting to start'],
+  ] as const)('ends the accepted-request notice when the latest run is %s (A1-06)', async (_state, next, liveLabel) => {
+    let now = quiet as ReturnType<typeof run>;
+    fakeApi(
+      serving([connection()], {}, {
+        [`GET ${one}/coverage`]: () => json(200, coverage({ sync: now, streams: [stream('account', { sync: now })] })),
+        [`POST ${one}/sync`]: () => {
+          now = run('queued');
+          return accepted('incremental', 'account');
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = openApp(connectionsPath);
+    const dialog = await openSync(user);
+    vi.setSystemTime(new Date('2026-11-26T12:00:01Z'));
+    await user.click(dialog.getByRole('button', { name: 'Request sync' }));
+
+    const account = await card();
+    expect(await account.findByRole('status')).toHaveTextContent('It is waiting to start.');
+    expect(await account.findByText('Waiting to start')).toBeInTheDocument();
+
+    // The acknowledgment must not contradict newer authoritative coverage, including an open run.
+    now = next;
+    vi.setSystemTime(new Date('2026-11-26T12:00:06Z'));
+    await queryClient.invalidateQueries({ queryKey: clientKey(agency.id, client.id) });
+    if (liveLabel) expect(await account.findByText(liveLabel, { exact: true })).toBeInTheDocument();
+    await waitFor(() => expect(account.queryByRole('status')).not.toBeInTheDocument(), { timeout: 2000 });
+    expect(account.queryByText(/It is waiting to start\./)).not.toBeInTheDocument();
+  });
+
+  it('keeps a late answer for one client off the page of the next client (A1-08)', async () => {
+    const other = connection({ id: 'd2222222-2222-4222-8222-222222222222', account: { external_account_id: 'acct-2', label: '@cedar.fit' } });
+    const reply = later();
+    const server = fakeApi({
+      ...withClients([client, otherClient], { [client.id]: [connection()], [otherClient.id]: [other] }),
+      [`GET ${one}/coverage`]: json(200, coverage()),
+      [`GET /agencies/${agency.id}/clients/${otherClient.id}/connections/${other.id}/coverage`]: json(200, coverage({ connection_id: other.id })),
+      [`POST ${one}/sync`]: reply.answer,
+    });
+    const user = userEvent.setup();
+    const { router } = openApp(connectionsPath);
+    const dialog = await openSync(user);
+    await user.click(dialog.getByRole('button', { name: 'Request sync' }));
+    await waitFor(() => expect(server.sent(`POST ${one}/sync`)).toHaveLength(1));
+
+    await router.navigate({ to: '/agencies/$agencyId/clients/$clientId/connections', params: { agencyId: agency.id, clientId: otherClient.id } });
+    const next = await card();
+    expect(await next.findByText('@cedar.fit')).toBeInTheDocument();
+    reply.release(accepted('incremental', 'account'));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(next.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByText(/was requested/)).not.toBeInTheDocument();
+    expect(server.requests.filter((sent) => sent.method === 'POST' && sent.path.includes(otherClient.id))).toEqual([]);
+  });
+
+  it.each([
+    ['delayed', 'rate_limited', 'Delayed'],
+    ['budget_stopped', 'budget_exhausted', 'Paused for today'],
+  ])('refreshes a %s stream at its next attempt without requesting another sync (A1-09)', async (state, reason, label) => {
+    let current = run(state, 'incremental', reason, '2026-11-26T12:00:05Z');
+    const server = fakeApi(
+      serving([connection()], {}, {
+        [`GET ${one}/coverage`]: () => json(200, coverage({ sync: current, streams: [stream('account', { sync: current })] })),
+      }),
+    );
+    openApp(connectionsPath);
+    const account = await card();
+    expect(await account.findByText(label, { exact: true })).toBeInTheDocument();
+    expect(account.getByRole('button', { name: 'Sync' })).toBeDisabled();
+    const reads = server.sent(`GET ${one}/coverage`).length;
+
+    // The worker finishes after its delay. No navigation or explicit query invalidation follows.
+    current = run('idle', null);
+    vi.setSystemTime(new Date('2026-11-26T12:00:06Z'));
+    await waitFor(() => expect(account.getByRole('button', { name: 'Sync' })).toBeEnabled(), { timeout: 7500 });
+    expect(server.sent(`GET ${one}/coverage`).length).toBeGreaterThan(reads);
+    expect(server.sent(`POST ${one}/sync`)).toHaveLength(0);
+    expect(account.queryByText(label, { exact: true })).not.toBeInTheDocument();
+  });
+
+  it('refreshes a paused connection on returning from a background tab (A1-09)', async () => {
+    let current = run('budget_stopped', 'incremental', 'budget_exhausted', '2026-11-27T00:00:00Z');
+    const server = fakeApi(
+      serving([connection()], {}, {
+        [`GET ${one}/coverage`]: () => json(200, coverage({ sync: current, streams: [stream('account', { sync: current })] })),
+      }),
+    );
+    openApp(connectionsPath);
+    const account = await card();
+    expect(await account.findByText('Paused for today', { exact: true })).toBeInTheDocument();
+    expect(account.getByRole('button', { name: 'Sync' })).toBeDisabled();
+
+    focusManager.setFocused(false);
+    try {
+      current = run('idle', null);
+      vi.setSystemTime(new Date('2026-11-27T00:00:01Z'));
+      focusManager.setFocused(true);
+      await waitFor(() => expect(account.getByRole('button', { name: 'Sync' })).toBeEnabled());
+      expect(server.sent(`POST ${one}/sync`)).toHaveLength(0);
+    } finally {
+      focusManager.setFocused(undefined);
+    }
+  });
+
+  it('shows each stream its own run, and why it waits or failed (A1-09)', async () => {
+    fakeApi(
+      serving(
+        [youtube],
+        channel({
+          channel: { sync: run('budget_stopped', 'incremental', 'budget_exhausted', '2026-11-27T00:00:00Z') },
+          channel_daily: { sync: run('delayed', 'backfill', 'rate_limited', '2026-11-26T14:00:00Z') },
+          video_totals: { sync: run('failed', 'incremental', 'something_new') },
+        }),
+      ),
+    );
+    openApp(connectionsPath);
+    const account = await card('Sample YouTube');
+    expect(await account.findByText('Paused for today')).toBeInTheDocument();
+    expect(account.getByText("Today's allowance for this account is used.", { exact: false })).toBeInTheDocument();
+    expect(account.getByText('Delayed')).toBeInTheDocument();
+    expect(account.getByText('The provider asked Connect to slow down.', { exact: false })).toBeInTheDocument();
+    expect(account.getByText('Failed')).toBeInTheDocument();
+    expect(account.getByText('The sync did not finish.')).toBeInTheDocument();
+    expect(account.getAllByText(/Next attempt:/)).toHaveLength(2);
+  });
+
+  it('says a failed run failed even when its reason has no sentence of its own (A1-09)', async () => {
+    fakeApi(serving([connection()], { sync: run('failed', 'incremental', null) }));
+    openApp(connectionsPath);
+    const account = await card();
+    expect(await account.findByText('Failed')).toBeInTheDocument();
+    expect(account.getByText('The sync did not finish.')).toBeInTheDocument();
+  });
+
+  it('offers nothing when the coverage of the account cannot be read, and says why (A1-09)', async () => {
+    fakeApi(serving([connection()], {}, { [`GET ${one}/coverage`]: refused(503, 'provider_unavailable') }));
+    openApp(connectionsPath);
+    const account = await card();
+    expect(await account.findByRole('alert')).toHaveTextContent('This kind of account cannot be connected on this server yet.');
+    expect(account.getByRole('button', { name: 'Sync' })).toBeDisabled();
+  });
+
+  it('labels a stand-in account for testing on its own card, and a product account not (A1-10)', async () => {
+    const real = connection({ id: 'd3333333-3333-4333-8333-333333333333', provider: 'instagram', account: { external_account_id: 'ig-1', label: '@olive.kitchen' } });
+    fakeApi({
+      ...serving([connection(), real]),
+      [`GET ${base}/${real.id}/coverage`]: json(200, coverage({ connection_id: real.id })),
+    });
+    openApp(connectionsPath);
+    expect(await (await card()).findByText('For testing')).toBeInTheDocument();
+    const product = await card('Instagram');
+    expect(await product.findByText('@olive.kitchen')).toBeInTheDocument();
+    expect(product.queryByText('For testing')).not.toBeInTheDocument();
+  });
+
+  it('speaks Arabic, reads Arabic digits, and gives focus back when it closes (A1-11)', async () => {
+    preferences.setLanguage('ar');
+    const server = fakeApi(serving([youtube], channel(), { [`POST ${one}/sync`]: accepted('backfill', 'channel_daily') }));
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const heading = await screen.findByRole('heading', { name: '\u064a\u0648\u062a\u064a\u0648\u0628 \u062a\u062c\u0631\u064a\u0628\u064a', level: 2 });
+    const account = within(heading.closest('article') as HTMLElement);
+    const button = account.getByRole('button', { name: '\u0645\u0632\u0627\u0645\u0646\u0629' });
+    expect(document.documentElement).toHaveAttribute('dir', 'rtl');
+
+    await user.click(button);
+    await screen.findByRole('dialog');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(button).toHaveFocus();
+
+    await user.click(button);
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('radio', { name: /^\u0623\u064a\u0627\u0645 \u0627\u0644\u0642\u0646\u0627\u0629/ }));
+    await user.click(dialog.getByRole('radio', { name: /^\u0633\u062c\u0644 \u0623\u0642\u062f\u0645/ }));
+    await enter(user, dialog.getByRole('textbox'), '\u0663\u0660');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(server.sent(`POST ${one}/sync`)).toHaveLength(1));
+    expect(server.sent(`POST ${one}/sync`)[0]?.body).toEqual({ kind: 'backfill', stream: 'channel_daily', days: 30 });
+  });
+});
+
 describe('the connections of a client in the cache', () => {
   it('are keyed under the agency and the client', async () => {
     fakeApi(serving([connection()]));
@@ -526,6 +1108,6 @@ describe('the connections of a client in the cache', () => {
       .getQueryCache()
       .findAll({ queryKey: clientKey(agency.id, client.id) })
       .map((query) => query.queryKey.slice(4).join('/'));
-    expect(keys.sort()).toEqual(['connections', `connections/${connection().id}/coverage`, 'profile']);
+    expect(keys.sort()).toEqual(['connections', `connections/${connection().id}/coverage`, 'profile', 'public-profiles']);
   });
 });

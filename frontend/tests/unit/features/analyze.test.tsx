@@ -4,7 +4,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { presetRange, toReportRange } from '@/features/analyze/range';
 
-import { agency, asRole, client, connection, fakeApi, json, refused, withClients } from '../support/api';
+import { agency, asRole, client, connection, fakeApi, json, providerCatalog, refused, standInEntry, withClients } from '../support/api';
 import { forgetEverything, openApp } from '../support/app';
 
 afterEach(forgetEverything);
@@ -150,6 +150,7 @@ const revenueReport = () => ({
   rows: [{ block: 'verified', currency: 'EGP', exponent: 2, date: range.start, kind: 'capture', amount: { minor: 500000, decimal: '5000.00' }, postings: 2 }],
   page,
   dependencies: [],
+  store_history_limits: [],
 });
 
 const reports = `GET /agencies/${agency.id}/clients/${client.id}/reports`;
@@ -248,6 +249,17 @@ describe('the overview of a client', () => {
     expect(asked.some((query) => query.get('end') === range.start && query.get('compare') === null)).toBe(true);
   });
 
+  it('reads the account of a provider this build does not know when the catalog calls it social (H1)', async () => {
+    const newcomer = connection({ id: 'e3333333-3333-4333-8333-333333333333', provider: 'newcomer', account: { external_account_id: 'nc-1', label: '@olive.new' } });
+    fakeApi(world([newcomer], { [`GET ${base}/connection-providers`]: json(200, providerCatalog({}, [standInEntry('newcomer', 'social', 'authorized')])) }) as never);
+    openApp(base);
+    const figures = within(await screen.findByRole('region', { name: 'Key figures' }));
+    const views = within(await figures.findByText('Views').then((label) => label.closest('article') as HTMLElement));
+    expect(await views.findByText('300')).toBeInTheDocument();
+    expect(figures.queryAllByText('No account connected')).toHaveLength(0);
+    expect(figures.getByText('No ad account connected')).toBeInTheDocument();
+  });
+
   it('asks a client without accounts to connect one', async () => {
     fakeApi(world([]) as never);
     openApp(base);
@@ -284,6 +296,18 @@ describe('revenue', () => {
     expect(declared.queryByText(/128,450\.75/)).not.toBeInTheDocument();
     const waiting = within(blocks.getByRole('heading', { name: 'Waiting to be matched' }).closest('article') as HTMLElement);
     expect(waiting.getByText('Pending').nextSibling).toHaveTextContent('2');
+    // No store of this client is limited, so nothing is said about it.
+    expect(screen.queryByText(/history is limited/)).not.toBeInTheDocument();
+  });
+
+  it('says when a store of the client is limited to its recent orders (D-118 A2)', async () => {
+    const limits = [{ connection_id: 'e1111111-1111-4111-8111-111111111111', provider: 'shopify', store: 'olive-thyme.myshopify.com', limit_days: 60, reason: 'read_all_orders_not_granted' }];
+    fakeApi(world([], { [`${reports}/revenue`]: json(200, { ...revenueReport(), store_history_limits: limits }) }) as never);
+    openApp(`${base}/revenue`);
+    expect(await screen.findByText("A store's history is limited")).toBeInTheDocument();
+    expect(
+      screen.getByText('Shopify lets Connect read only the last 60 days of olive-thyme.myshopify.com. Refunds or captures of older orders may be missing from these figures.'),
+    ).toBeInTheDocument();
   });
 
   it('says that financial access is needed, with no amount and no download', async () => {

@@ -55,6 +55,7 @@ from app.models.collection import (
     StoredTombstone,
     SubjectDeletionRequest,
 )
+from app.models.commerce import CommerceGateway, CommercePrivacyRequest, CommerceTransaction
 from app.models.connectors import (
     ConnectorCheckpoint,
     ConnectorConnection,
@@ -109,6 +110,12 @@ from app.models.links import (
 )
 from app.models.offboarding import AgencyExport, AgencyExportPart, AgencyPurge
 from app.models.payments import PaymentCallbackDiagnostic, PaymentSource, PaymentSourceSecret
+from app.models.public_profiles import (
+    PublicMedia,
+    PublicMediaObservation,
+    PublicProfile,
+    PublicProfileObservation,
+)
 from app.models.report_delivery import (
     AgencyBranding,
     ReportExport,
@@ -165,6 +172,9 @@ __all__ = [
     "LinkUtmTemplate",
     "ManagedLink",
     "ConnectorCheckpoint",
+    "CommerceGateway",
+    "CommercePrivacyRequest",
+    "CommerceTransaction",
     "ConnectorConnection",
     "ConnectorDeletionRequest",
     "ConnectorOAuthTransaction",
@@ -236,4 +246,8 @@ __all__ = [
     "BillingEvent",
     "BillingPayment",
     "BillingPrice",
+    "PublicMedia",
+    "PublicMediaObservation",
+    "PublicProfile",
+    "PublicProfileObservation",
 ]

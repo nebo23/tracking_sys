@@ -91,6 +91,7 @@ from app.services.attribution_reports import (
     read_funnel_inputs,
     read_roas_credit,
 )
+from app.services.commerce import history_limits
 from app.services.connector_coverage import _sync_state
 from app.services.revenue import client_ledger
 from app.services.tenancy import AccessDenied
@@ -704,6 +705,12 @@ def build_report(
         )
     with report_snapshot(engine) as session:
         inputs = _inputs(session, registry, access, query, now)
+        # 021-B1.1 (A2): the client's store connections whose history is limited to 60 days.
+        limits = (
+            history_limits(session, dict(registry), access.agency_id, access.client_id)
+            if query.family == "revenue"
+            else []
+        )
     source: Any
     if query.family == "social":
         result: SocialResult = social_report(
@@ -736,7 +743,7 @@ def build_report(
         semantic, total_rows, rows = spend.semantic, spend.total_rows, spend.rows
     else:
         revenue: RevenueResult = revenue_report(inputs, period, previous)
-        source = ["ledger", inputs.evidence_rows]
+        source = ["ledger", inputs.evidence_rows, [str(item["connection_id"]) for item in limits]]
         body = {
             **base,
             "day_zone": "UTC",
@@ -744,6 +751,7 @@ def build_report(
             "totals": revenue.totals,
             "comparison": revenue.comparison,
             "unresolved": revenue.unresolved,
+            "store_history_limits": limits,
         }
         semantic, total_rows, rows = revenue.semantic, revenue.total_rows, revenue.rows
     revision = _revision(access, query, source, inputs.digest, semantic)

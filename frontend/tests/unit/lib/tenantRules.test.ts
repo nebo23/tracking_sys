@@ -10,7 +10,7 @@ import { summarize } from '@/features/clients/summary';
 import { coverageBar, runReason, statusReason, streamName } from '@/features/connections/coverage';
 import { connectionErrors } from '@/features/connections/errors';
 import { pendingConnection } from '@/features/connections/pendingConnection';
-import { connectable, providerLabel, providerOf } from '@/features/connections/providers';
+import { accountOffers, datasetOffers, isReader, offerOf, providerLabel, readerOffers, storeAddress, type Offer } from '@/features/connections/providers';
 import { returnErrorMessage, returnErrors } from '@/features/connections/returnErrors';
 import { keyState } from '@/features/keys/KeysPage';
 import { activeGrants, assignableRoles, clientAccess, isRestricted, mayChange, peopleWithAccess } from '@/features/team/members';
@@ -18,6 +18,8 @@ import { invitationState } from '@/features/team/TeamPage';
 import { messages } from '@/i18n';
 import { isIdentifier } from '@/lib/identifier';
 import { byName } from '@/lib/sort';
+
+import { providerCatalog, standInEntry } from '../support/api';
 import { KEY_NAME_MAX } from '@/lib/validation';
 
 import { connection, member } from '../support/api';
@@ -112,6 +114,7 @@ describe('the covered range of a stream', () => {
     covered_from: '2026-10-27T12:00:00Z',
     complete_through: '2026-11-26T12:00:00Z',
     history_limit_days: 30,
+    history_limited: false,
     sync: { state: 'idle' as const, kind: null, reason: null, next_attempt_at: null },
     ...given,
   });
@@ -146,18 +149,19 @@ describe('the covered range of a stream', () => {
 
 describe('the words for what the API reports', () => {
   it('names the streams the adapters declare, and leaves an unknown one to its own name', () => {
-    const declared = ['account', 'media', 'stories', 'channel', 'channel_daily', 'videos', 'video_totals', 'ad_objects', 'ad_daily'];
+    const declared = ['account', 'media', 'stories', 'channel', 'channel_daily', 'videos', 'video_totals', 'ad_objects', 'ad_daily', 'orders'];
     for (const name of declared) expect(streamName(name), name).not.toBeNull();
     expect(streamName('something_new')).toBeNull();
   });
 
   it('has a sentence for every stream an adapter declares in the API', () => {
     const declared = new Set<string>();
-    for (const file of ['synthetic_instagram', 'synthetic_youtube', 'synthetic_meta_ads']) {
+    for (const file of ['synthetic_instagram', 'synthetic_youtube', 'synthetic_meta_ads', 'synthetic_shopify']) {
       const source = readFileSync(inRepository('backend', 'app', 'connectors', `${file}.py`), 'utf8');
       for (const match of source.matchAll(/StreamSpec\(\s*"([a-z_]+)"/g)) declared.add(match[1] as string);
     }
-    expect(declared.size).toBeGreaterThanOrEqual(9);
+    expect(declared.size).toBeGreaterThanOrEqual(10);
+    expect(declared).toContain('orders');
     expect([...declared].filter((name) => streamName(name) === null)).toEqual([]);
   });
 
@@ -228,29 +232,62 @@ describe('the refusals of the connection operations', () => {
 });
 
 describe('the providers a person can choose', () => {
-  it('are the product\'s own in an ordinary build', () => {
-    expect(connectable.map((provider) => provider.id)).toEqual(['instagram', 'youtube', 'meta_ads']);
-    expect(connectable.some((provider) => provider.synthetic)).toBe(false);
+  const offers = (catalog = providerCatalog()) => [...accountOffers(catalog), ...datasetOffers(catalog)];
+  const offer = (id: string, catalog = providerCatalog()): Offer | undefined => offers(catalog).find((item) => item.id === id);
+
+  it('are the catalog\'s accounts, the ones that can be connected first, and no stand-in in an ordinary build', () => {
+    const catalog = providerCatalog({ youtube: { availability: 'not_enabled', reason: 'switched_off' } }, [
+      standInEntry('synthetic_youtube', 'social', 'authorized', { approval: 'dev-agent-approval-1' }),
+    ]);
+    expect(accountOffers(catalog).map((item) => item.id)).toEqual(['instagram', 'meta_ads', 'shopify', 'youtube']);
+    expect(offer('youtube', catalog)?.connectable).toBe(false);
+    expect(offers(catalog).some((item) => item.synthetic)).toBe(false);
+    // A provider open to its test accounts can still be chosen; a full plan cannot.
+    expect(offer('instagram', providerCatalog({ instagram: { availability: 'test_accounts_only' } }))?.connectable).toBe(true);
+    expect(offer('instagram', providerCatalog({ instagram: { availability: 'plan_limit_reached' } }))?.connectable).toBe(false);
   });
 
-  it('ask for what the API requires of each', () => {
-    expect(providerOf('instagram')).toMatchObject({ account: null, approval: null });
-    expect(providerOf('youtube')?.approval).toBe('dev-agent-approval-1');
-    expect(providerOf('synthetic_youtube')?.approval).toBe('dev-agent-approval-1');
-    const number = providerOf('meta_ads')?.account?.pattern;
+  it('ask for what the catalog requires of each', () => {
+    expect(offer('instagram')).toMatchObject({ account: null, approval: null });
+    expect(offer('instagram')?.item.requirements.account_types).toEqual(['business', 'creator']);
+    // The approval version is the API's, so the owner's wording replaces it without a new build.
+    expect(offer('youtube')?.approval).toBe('dev-agent-approval-1');
+    expect(offer('youtube', providerCatalog({ youtube: { requirements: { account: null, approval: 'owner-text-2', account_types: [] } } }))?.approval).toBe('owner-text-2');
+    // A provider this build has no words for is still offered, under the API's own word.
+    const unknown = offer('newcomer', providerCatalog({}, [standInEntry('newcomer', 'social', 'authorized')]));
+    expect(unknown).toMatchObject({ name: null, reads: null, glyph: null, connectable: true });
+    const number = offer('meta_ads')?.account?.pattern;
     for (const accepted of ['1234567890', 'act_1234567890']) expect(number?.test(accepted), accepted).toBe(true);
     for (const refused of ['', '0123', 'act_', 'act_12a', '12 34', 'ACT_123', '1'.repeat(21)]) expect(number?.test(refused), refused).toBe(false);
+    // A store is named by its address (021-B1.1), typed as text and sent in lowercase.
+    const store = offer('shopify')?.account;
+    expect(store?.text).toBe(true);
+    // A stand-in store asks for the same field; an ordinary build does not offer it at all.
+    expect(offerOf(standInEntry('synthetic_shopify', 'commerce', 'guided', { account: 'shop' })).account).toBe(store);
+    for (const accepted of ['olive-thyme.myshopify.com', 'Olive1.myshopify.com', `a${'b'.repeat(99)}.myshopify.com`]) expect(store?.pattern.test(accepted), accepted).toBe(true);
+    for (const refused of ['', 'olive.example', '-olive.myshopify.com', 'olive.myshopify.com.evil', 'https://olive.myshopify.com', 'olive_thyme.myshopify.com', `a${'b'.repeat(100)}.myshopify.com`]) expect(store?.pattern.test(refused), refused).toBe(false);
   });
 
-  it('use the approval version and the account rule of the API', () => {
-    const youtube = readFileSync(inRepository('backend', 'app', 'connectors', 'synthetic_youtube.py'), 'utf8');
-    expect(/agent_disclosure="([a-z0-9-]+)"/.exec(youtube)?.[1]).toBe(providerOf('youtube')?.approval);
+  it('use the account rule of the API', () => {
     const contract = JSON.parse(readFileSync(inRepository('contracts', 'openapi.json'), 'utf8')) as {
-      components: { schemas: Record<string, { properties: Record<string, { anyOf?: Array<{ pattern?: string }>; maxLength?: number }> }> };
+      components: { schemas: Record<string, { properties: Record<string, { anyOf?: Array<{ pattern?: string; maxLength?: number }>; maxLength?: number }> }> };
     };
     const account = contract.components.schemas.ConnectInput?.properties.account?.anyOf?.find((option) => option.pattern);
-    expect(account?.pattern).toBe(providerOf('meta_ads')?.account?.pattern.source);
+    // The API accepts an ad account or dataset number, or a store's address (021-B1.1).
+    const bare = (pattern: RegExp | undefined) => pattern?.source.replace(/^\^/, '').replace(/\$$/, '');
+    expect(account?.pattern).toBe(`^(${bare(offer('meta_ads')?.account?.pattern)}|${bare(offer('shopify')?.account?.pattern)})$`);
+    expect(offer('shopify')?.account?.maxLength).toBe(account?.maxLength);
     expect(contract.components.schemas.ServiceKeyInput?.properties.name?.maxLength).toBe(KEY_NAME_MAX);
+  });
+
+  // 021-IG-P (D-122): the reader of public profiles is offered in its own section, never as an account.
+  it('offer the reader of public profiles apart from the accounts', () => {
+    const catalog = providerCatalog({}, [standInEntry('synthetic_instagram_public', 'public', 'authorized')]);
+    expect(readerOffers(catalog).map((item) => item.id)).toEqual(['instagram_public']);
+    expect(accountOffers(catalog).some((item) => item.item.family === 'public')).toBe(false);
+    expect(datasetOffers(catalog).some((item) => item.item.family === 'public')).toBe(false);
+    expect(readerOffers(catalog)[0]).toMatchObject({ name: 'provider.instagram_public', account: null, approval: null, connectable: true });
+    expect([isReader('instagram_public'), isReader('synthetic_instagram_public'), isReader('instagram')]).toEqual([true, true, false]);
   });
 
   it('name a connection of a kind this page does not start, and leave an unknown one to its own word', () => {
@@ -387,5 +424,36 @@ describe('the audit log', () => {
       expect(messages.en[found?.message ?? 'error.unknown'], code).toMatch(/\S/);
       expect(messages.ar[found?.message ?? 'error.unknown'], code).toMatch(/\S/);
     }
+  });
+});
+
+// D-124: the store field takes the myshopify address, a full address with http:// or https:// and a
+// trailing slash, and the admin address admin.shopify.com/store/<name>; a custom domain is refused.
+describe('the address of a store', () => {
+  it.each([
+    ['olive-thyme.myshopify.com', 'olive-thyme.myshopify.com'],
+    [' Olive-Thyme.MyShopify.com ', 'olive-thyme.myshopify.com'],
+    ['https://olive-thyme.myshopify.com/', 'olive-thyme.myshopify.com'],
+    ['http://olive-thyme.myshopify.com//', 'olive-thyme.myshopify.com'],
+    ['admin.shopify.com/store/olive-thyme', 'olive-thyme.myshopify.com'],
+    ['https://admin.shopify.com/store/Olive-Thyme/', 'olive-thyme.myshopify.com'],
+    ['https://admin.shopify.com/store/olive-thyme/orders/1001?inbox=1#top', 'olive-thyme.myshopify.com'],
+  ])('turns %s into %s', (typed, address) => {
+    expect(storeAddress(typed)).toBe(address);
+  });
+
+  it.each([
+    '',
+    'olive-thyme.example',
+    'https://www.olive-thyme.example/',
+    'admin.shopify.com/store/',
+    'admin.shopify.com/store/-olive',
+    'admin.shopify.com/olive-thyme',
+    'olive.myshopify.com.evil',
+    'olive.myshopify.com/admin',
+    'ftp://olive.myshopify.com',
+    'olive_thyme.myshopify.com',
+  ])('refuses %s', (typed) => {
+    expect(storeAddress(typed)).toBeNull();
   });
 });

@@ -30,6 +30,13 @@ from app.services.tenancy import Role, tenancy_transaction
 
 # Children before parents, so each guarded test can empty the tables in this order.
 TABLES = (
+    "public_media_observations",
+    "public_media",
+    "public_profile_observations",
+    "public_profiles",
+    "commerce_privacy_requests",
+    "commerce_transactions",
+    "commerce_gateways",
     "billing_actions",
     "billing_adjustments",
     "billing_payments",

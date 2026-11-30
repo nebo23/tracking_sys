@@ -20,13 +20,6 @@ Status: preparation is separate from application implementation. Detailed delive
 - [x] Verify A1-01..12, affected browser journeys and required frontend checks.
 - [x] Record exact-head evidence, independent review corrections and publication authority; no implied PR/merge.
 
-## A2 and hybrid continuation
-
-- [x] Prepare the [A2/hybrid packet](entry-review-021-a2-hybrid.md), current provider research, bounded A2.0 contract and agent prompt under D-116.
-- [ ] Implement and verify the authorized existing-contract A2.0 increment; do not claim full A2 completion.
-- [ ] Resolve H-01/H-02 for isolated probes and the first supported destination only when that work begins.
-- [ ] Resolve H-03/H-04/H-05 for new evidence/report contracts, managed analytics and public monitoring; no vendor or spend selected.
-
 ## Remaining program
 
 - [ ] Complete provider-specific facts, API/schema/data/cost proposals immediately before each adapter.

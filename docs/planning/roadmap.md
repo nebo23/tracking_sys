@@ -1,5 +1,15 @@
 # Delivery roadmap
-Updated: 2026-11-28. Proposed sequence; no delivery dates or cost estimates have been approved.
+Updated: 2026-11-29. No delivery dates or cost estimates have been approved.
+
+## Current owner direction: expansion after completed frontend
+
+D-112 selects the [post-frontend program](../../specs/021-growth-backlog/post-frontend-program.md), and D-114 prepares its [implementation packet and agent handoff](../../specs/021-growth-backlog/entry-review.md). PR 24/D-113 satisfies the frontend-first dependency. Develop the selected content, advertising, commerce and audience capabilities as independently reviewed slices, starting with the bounded 021-A1 proposal. The product remains one multi-agency Connect platform with both social analytics and attribution. Specs 019/020 remain release and operational gates; LinkedIn and X remain deferred.
+
+Observed on 2026-11-29: PR 24 merged at `59b338c`; the remaining-screen review closed R024-01 through R024-06 at `5ded4d0`. The planning branch incorporates merged main at `1b5297f` without application changes. See the [frontend merge review](../../specs/018-react-workspace/merge-review-remaining.md). These are recorded predecessor results, not new tests. Support-address configuration, search/PDF/legal texts, live billing/provider access, native rollout and deployment retain their applicable gates.
+
+## Historical milestones
+
+The dated snapshots below preserve the earlier sequence. Their references to open PRs or pending capabilities are historical; the current direction above and the phase evidence take precedence.
 
 Current state (2026-11-28, D-103): 006 and 007-B/C merged in PR 15 (`3187c70`). Spec 008-B, persisted attribution with the Q-007 production defaults, merged in PR 16 (`f15b6e4`); see its [evidence](../../specs/008-attribution-engine/evidence-008b.md). 016-B (attribution reports, ROAS, a funnel and a conversions list from stored credit) is implemented under D-089 and merged in PR 18 (`633ea9a`) after the D-090 corrections (see the [016-B evidence](../../specs/016-analytics-reporting/evidence-016b.md)); 017-A (plans, limits, agency closure and the agreement record) is implemented under D-092 with migration `0031_saas_plans` and merged in PR 19 (`06d6a19`) after Claude's [merge review](../../specs/017-saas-lifecycle/merge-review-017a.md) (see the [017-A evidence](../../specs/017-saas-lifecycle/evidence-017a.md)). 016-C (retained exports, scheduled reports and the white-label delivery contract) is implemented under D-095 with migration `0032_report_delivery` and merged in PR 20 (`e3b3005`) after Claude's [merge review](../../specs/016-analytics-reporting/merge-review-016c.md) (see the [016-C evidence](../../specs/016-analytics-reporting/evidence-016c.md)); 017-B (the offboarding export, provider disconnection and purge of closed agencies) is implemented under D-098 with migration `0033_agency_offboarding` and merged in PR 21 (`04dc323`) after Claude's [merge review](../../specs/017-saas-lifecycle/merge-review-017b.md) (see the [017-B evidence](../../specs/017-saas-lifecycle/evidence-017b.md)); 017-C, subscription billing through Paddle, is prepared under D-102 in its [entry review](../../specs/017-saas-lifecycle/entry-review-017c.md), approved as recommended (D-103) and implemented on `codex/spec-017c-saas-billing` with migration `0034_saas_billing`, open for review in PR 22 (see the [017-C evidence](../../specs/017-saas-lifecycle/evidence-017c.md)); native rollout, live providers and deployment stay separately gated.
 
@@ -20,7 +30,7 @@ Current progress: 001/002 are merged in PR 1 (`98747a2`), 003 in PR 2 (`bab3a33`
 | L6: React | 018 | Agency and client workflows and missing-data states. | Integrated interface using approved backend contracts. |
 | L7: Quality and security | 019 | End-to-end, load, recovery, and user acceptance evidence. | Release blockers resolved and acceptance documented. |
 | L8: Production | 020 | Staging, deployment, monitoring, restore, and rollback. | Provider approvals, recovery drills, and owner acceptance. |
-| After L8: Expansion | 021 | Selected advanced capabilities. | Independent value assessment, specification, and approval. |
+| After completed L6: selected expansion | 021 / D-112, D-114 | Content, advertising, commerce and audience capabilities in reviewed slices. | Frontend prerequisite satisfied; approve the concrete next slice; L7/L8 still gate release. |
 
 ## External dependencies
 Platform review, business verification, access tiers, developer accounts, payment/CRM/scheduler selection, permitted test data, jurisdiction and retention, expected load, and budget may constrain delivery. Access investigations may begin early once authorized; writing a connector does not guarantee provider approval.
@@ -30,4 +40,4 @@ SQLAlchemy, Psycopg, and Alembic are approved and implemented. Local authenticat
 ## Review process
 Present the problem, scope, alternatives, costs, acceptance examples, and unresolved questions for one specification at a time. After approval and repository authorization, divide implementation into small PRs.
 
-Native mobile applications and SDKs, replay/heatmaps, MMM, incrementality, autonomous outreach or ad actions, a full CRM, partner payouts, and enterprise SSO are proposed expansion candidates. They remain recorded, not deleted or unilaterally deferred.
+Session replay and the other capabilities explicitly listed in the D-112 program are selected for post-frontend work, with their detailed contracts still to be reviewed. Unselected native mobile applications/SDKs, heatmaps, MMM, incrementality, autonomous outreach/ad actions, a full CRM, partner payouts and enterprise SSO remain recorded candidates; they are not selected merely by proximity to replay or CRM integrations.

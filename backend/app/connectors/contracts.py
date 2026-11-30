@@ -23,6 +23,13 @@ approval a connect must carry.
 request and described after the exchange (an ad account or a dataset), the day zone of each
 connection taken from its account, streams stored in the dedicated spend tables, and delivery
 providers that send conversion events and are never synchronized.
+
+021-B1.1 (D-118) adds what store providers need: a store named by the connect request, whose
+name builds the authorization, exchange, refresh and revocation calls (the adapter receives
+account=); a callback query the adapter verifies before the exchange; a store that can be
+live in only one connection of the platform; streams stored as commerce facts and ledger
+evidence; a history limit for grants without a given scope; and webhook deliveries that
+carry their topic and, for compliance topics, the order IDs and the provider's reference.
 """
 
 from collections.abc import Mapping
@@ -97,8 +104,9 @@ class StreamSpec:
     inventory: bool = False
     confirm_cost: Mapping[str, int] | None = None
     # 014-A (D3): "advertising" stores the stream's pages in the spend tables, never in
-    # connector_records, whose read route needs only client:read.
-    storage: Literal["records", "advertising"] = "records"
+    # connector_records, whose read route needs only client:read. 021-B1.1: "commerce" stores
+    # them as store facts and ledger evidence (app.commerce.store), never in connector_records.
+    storage: Literal["records", "advertising", "commerce"] = "records"
 
 
 # A named daily quota bucket (011-A, D10): its unit, the provider-wide cap the runtime keeps
@@ -143,6 +151,11 @@ class QuotaBucket:
 # act_<digits> or a "dataset" ID), which the adapter describes after the exchange (D2);
 # connection_day_zone takes each connection's day zone from its account (D4); delivery marks a
 # provider that sends conversion events and declares no streams (D9).
+# 021-B1.1 (D-118): named_account "shop" names a store, and the adapter's authorization_url,
+# exchange, refresh and revoke receive account=; callback_signature has the adapter verify the
+# callback query before the exchange; exclusive_account keeps an account live in one
+# connection of the whole platform, checked before the exchange; limited_history (scope,
+# days) limits a stream's history to that many days for a grant without the scope (A2).
 @dataclass(frozen=True)
 class Capability:
     provider: str
@@ -176,9 +189,15 @@ class Capability:
     day_zone: str | None = None
     agent_disclosure: str | None = None
     label_refresh_days: int | None = None
-    named_account: Literal["ad_account", "dataset"] | None = None
+    named_account: Literal["ad_account", "dataset", "shop"] | None = None
     connection_day_zone: bool = False
     delivery: bool = False
+    callback_signature: bool = False
+    exclusive_account: bool = False
+    limited_history: tuple[str, int] | None = None
+    # 021-IG-P (D-122): a reader connection holds a token for another lane (Instagram public
+    # profiles) and reads no stream of its own, so the runtime schedules no synchronization.
+    reader: bool = False
 
     def __post_init__(self) -> None:
         if self.authorization_check_days is not None and not self.buckets:
@@ -206,9 +225,10 @@ class Capability:
             return spec.data_delay_hours
         return self.data_delay_hours
 
-    # The declared streams, or the single stream of a 009 adapter; none for a delivery provider.
+    # The declared streams, or the single stream of a 009 adapter; none for a delivery provider
+    # or a reader (021-IG-P).
     def stream_specs(self) -> tuple[StreamSpec, ...]:
-        if self.delivery:
+        if self.delivery or self.reader:
             return ()
         return self.streams or (
             StreamSpec(self.stream, None, self.history_days, self.overlap_days),
@@ -222,6 +242,18 @@ class Capability:
     def primary_stream(self) -> str:
         specs = self.stream_specs()
         return specs[0].name if specs else ""
+
+    # The history limit of a stream for a grant with these scopes (021-B1.1, A2).
+    def history_limit(self, stream: str, granted: tuple[str, ...] | list[str]) -> int:
+        spec = self.stream_spec(stream)
+        days = spec.history_days if spec is not None else self.history_days
+        if self.limited_history is not None and self.limited_history[0] not in granted:
+            return min(days, self.limited_history[1])
+        return days
+
+    # Whether a grant with these scopes has the limited history of limited_history.
+    def history_limited(self, granted: tuple[str, ...] | list[str]) -> bool:
+        return self.limited_history is not None and self.limited_history[0] not in granted
 
     # The metrics a stream carries.
     def stream_metrics(self, stream: str) -> tuple[MetricSpec, ...]:
@@ -303,15 +335,22 @@ class ProviderPage:
     covered_from: datetime | None
     complete_through: datetime | None
     account_label: str | None = None
+    # 021-B1.1: allow-listed attributes of the account the page was read for (a store's
+    # numeric ID), present on every page, an empty one included.
+    account_attributes: Mapping[str, str | int | bool | None] = field(default_factory=dict)
 
 
 # A provider webhook delivery after its adapter verified the signature over the raw body: the
 # provider's event ID and the external account it concerns. The payload itself is not kept
-# (009-D, D-049 decisions D18 and D19).
+# (009-D, D-049 decisions D18 and D19). 021-B1.1 adds the topic and, for a compliance topic,
+# the order IDs it lists and the provider's reference of the request; nothing else is read.
 @dataclass(frozen=True)
 class WebhookDelivery:
     event_id: str
     external_account_id: str
+    topic: str | None = None
+    orders: tuple[str, ...] = ()
+    reference: str | None = None
 
 
 # A refused delivery with a closed reason: signature_invalid, signature_expired, or
@@ -377,6 +416,11 @@ class ConnectorProvider(Protocol):
     def verify_webhook(
         self, headers: Mapping[str, str], body: bytes, now: datetime
     ) -> WebhookDelivery: ...
+
+    # Verify the callback query before the code is exchanged (021-B1.1); raises
+    # CallbackRejected or ProviderError. Only adapters whose Capability declares
+    # callback_signature are called; account is the store the connect named.
+    def verify_callback(self, query: tuple[tuple[str, str], ...], account: str) -> None: ...
 
     # Revoke one token. Returns "done" when the provider confirms the token is unusable
     # (including an already revoked token), or "unsupported"; raises ProviderError otherwise.

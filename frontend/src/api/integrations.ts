@@ -40,12 +40,14 @@ export function updatePaymentSource(
   agencyId: string,
   clientId: string,
   sourceId: string,
-  change: { name?: string; status?: 'active' | 'disabled'; live_integration_ids?: number[] },
+  // confirm_no_overlap answers the question a reactivation asks while a store of the client
+  // records payments itself (021-B1.1, D-118 A1).
+  change: { name?: string; status?: 'active' | 'disabled'; live_integration_ids?: number[]; confirm_no_overlap?: boolean },
 ) {
   return call(
     api.PATCH('/agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}', {
       params: { path: { ...scope(agencyId, clientId), source_id: sourceId } },
-      body: change,
+      body: { confirm_no_overlap: false, ...change },
     }),
   );
 }

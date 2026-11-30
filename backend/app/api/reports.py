@@ -393,6 +393,16 @@ class Unresolved(Output):
     external_completeness: Literal["unknown"]
 
 
+# 021-B1.1 (D-118 A2): a store connection whose history is limited to 60 days, so later
+# refunds or captures of older orders may be missing from the revenue.
+class StoreHistoryLimit(Output):
+    connection_id: UUID
+    provider: str
+    store: str | None
+    limit_days: int
+    reason: Literal["read_all_orders_not_granted"]
+
+
 class RevenueReportResult(Output):
     contract_version: str
     family: Literal["revenue"]
@@ -406,6 +416,7 @@ class RevenueReportResult(Output):
     totals: list[RevenueTotal]
     comparison: list[RevenueComparison] | None
     unresolved: Unresolved
+    store_history_limits: list[StoreHistoryLimit] = []
     rows: list[RevenueRow]
     page: PageView
     dependencies: list[Dependency]

@@ -25,8 +25,10 @@ from pydantic import Field
 
 from app.api.dependencies import BrowserDep, RawBody, ReaderDep, SessionDep
 from app.api.schemas import PLAN_LIMIT, AuthorizationURL, ErrorResponse, Input, Output
+from app.commerce import privacy as commerce_privacy
 from app.config import Settings
 from app.connectors.contracts import SignedRequest, WebhookRejected
+from app.models.connectors import COMMERCE_PROVIDERS
 from app.security import now_utc
 from app.services.access import Principal, resolve_scope
 from app.services.auth import enforce_rate_limit
@@ -43,6 +45,7 @@ from app.services.connectors import (
     connection_view,
     get_connection,
     list_connections,
+    provider_catalog,
     provider_for,
     stream_names,
 )
@@ -63,26 +66,43 @@ class AgentApproval(Input):
 
 
 # 014 (D2): an advertising connect names its ad account (act_<digits>) or dataset (<digits>).
+# 021-B1.1 (D-118): a store connect names the store's .myshopify.com address.
+# 021-H1 (D-120, HE-02): the provider is one the connection-provider catalog lists as
+# connectable; it is checked against the registered adapters, so a new provider needs no change
+# here. A provider that is not registered answers provider_unavailable.
 class ConnectInput(Input):
-    provider: Literal[
-        "synthetic",
-        "synthetic_instagram",
-        "instagram",
-        "synthetic_youtube",
-        "youtube",
-        "synthetic_meta_ads",
-        "synthetic_meta_capi",
-        "meta_ads",
-        "meta_capi",
-    ]
+    provider: str = Field(min_length=1, max_length=32, pattern=r"^[a-z][a-z0-9_]{0,31}$")
     agent_approval: AgentApproval | None = None
     account: str | None = Field(
-        default=None, min_length=1, max_length=32, pattern=r"^(act_)?[1-9][0-9]{0,19}$"
+        default=None,
+        min_length=1,
+        max_length=128,
+        pattern=r"^((act_)?[1-9][0-9]{0,19}|[A-Za-z0-9][A-Za-z0-9-]{0,99}\.myshopify\.com)$",
     )
 
 
 class ReconnectInput(Input):
     agent_approval: AgentApproval | None = None
+
+
+# The connection-provider catalog (021-H1, D-120 HE-02; hybrid connect engine section 6.3).
+class ProviderRequirements(Output):
+    # The account a connect names: an ad account, a dataset or a store address (014, 021-B1.1).
+    account: Literal["ad_account", "dataset", "shop"] | None
+    # The version of the agent approval a connect carries (011 D13).
+    approval: str | None
+    # The professional account types the account must have (Instagram Login).
+    account_types: list[Literal["business", "creator"]]
+
+
+class ConnectionProviderItem(Output):
+    provider: str
+    family: Literal["social", "advertising", "conversions", "commerce", "public", "test"]
+    lane: Literal["authorized", "guided", "public_profile", "import"]
+    availability: Literal["available", "test_accounts_only", "not_enabled", "plan_limit_reached"]
+    reason: Literal["switched_off", "rules_not_current"] | None
+    requirements: ProviderRequirements
+    synthetic: bool
 
 
 class AccountReference(Output):
@@ -156,6 +176,8 @@ class StreamCoverage(Output):
     covered_from: datetime | None
     complete_through: datetime | None
     history_limit_days: int
+    # 021-B1.1 (A2): the grant lacks the scope of the provider's full history.
+    history_limited: bool = False
     sync: SyncState
 
 
@@ -358,6 +380,36 @@ def reconnect(
     return AuthorizationURL(authorization_url=url)
 
 
+# The providers a client's members may be offered when connecting an account, with each one's
+# availability and requirements (021-H1), for readers with client:read. No secret, setting
+# value or provider message is returned.
+@router.get(
+    "/agencies/{agency_id}/clients/{client_id}/connection-providers",
+    response_model=list[ConnectionProviderItem],
+)
+def list_connection_providers(
+    agency_id: UUID, client_id: UUID, request: Request, session: SessionDep, principal: ReaderDep
+) -> list[ConnectionProviderItem]:
+    resolve_scope(session, principal, agency_id, client_id)
+    state = request.app.state
+    return [
+        ConnectionProviderItem(
+            provider=entry.provider,
+            family=entry.family,
+            lane=entry.lane,
+            availability=entry.availability,
+            reason=entry.reason,
+            requirements=ProviderRequirements(
+                account=entry.account,
+                approval=entry.approval,
+                account_types=list(entry.account_types),
+            ),
+            synthetic=entry.synthetic,
+        )
+        for entry in provider_catalog(session, state.settings, state.connector_providers, agency_id)
+    ]
+
+
 @router.get(
     "/agencies/{agency_id}/clients/{client_id}/connections",
     response_model=list[ConnectionResponse],
@@ -518,6 +570,7 @@ def callback(
                 request.cookies.get(settings.connector_cookie_name),
                 code,
                 request.cookies.get(settings.cookie_name),
+                query=tuple(request.query_params.multi_items()),
             )
         except ConnectorError as failure:
             known = failure.code in CALLBACK_ERRORS
@@ -568,6 +621,18 @@ def provider_webhook(
     except WebhookRejected as rejection:
         status = 400 if rejection.reason == "invalid_delivery" else 401
         raise ConnectorError(rejection.reason, status) from None
+    # 021-B1.1: store notifications carry a topic (read triggers, uninstall, compliance).
+    if provider in COMMERCE_PROVIDERS:
+        return DeliveryResult(
+            result=commerce_privacy.receive(
+                state.engine,
+                state.settings,
+                provider,
+                delivery,
+                now_utc(),
+                stream_names(adapter),
+            )
+        )
     return DeliveryResult(
         result=receive_delivery(state.engine, provider, delivery, now_utc(), stream_names(adapter))
     )

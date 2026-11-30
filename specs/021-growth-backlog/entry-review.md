@@ -2,8 +2,6 @@
 
 Prepared: 2026-11-29, Africa/Cairo. Authority: D-112 selects the capabilities; D-114 requests the specifications and agent handoff. Current update: GP-01 was approved under D-115 and A1 is implemented; its [independent review](review-021-a1-2026-11-29.md) records the corrections and verification. Later slices remain proposals with their own prerequisites. PR/merge and production are separate.
 
-Current continuation: D-116 starts [A2 and hybrid attribution](entry-review-021-a2-hybrid.md). A2.0 is authorized for existing-contract implementation; the remaining protocol/vendor decisions are explicit in its packet. A1 was published at `81376cc` and remains unmerged; its application code is not in this A2 preparation tree. Use the [A2 agent prompt](implementation-prompt-021-a2-hybrid.md) for the next increment.
-
 ## Starting point
 
 Connect is one multi-agency product for social content and advertising measurement. Its advantage must be an inspectable content/ad-to-net-revenue workflow, useful agency operations and affordable delivery. The [selected inventory](post-frontend-program.md) contains G01-G22. It does not select all historical backlog ideas.
@@ -58,4 +56,4 @@ No provider account, real customer data, native database, advertising budget, ou
 
 ## Review handoff
 
-GP-01 is approved under D-115 and A1 is implemented; do not request that approval again or rebuild it. Follow its [review](review-021-a1-2026-11-29.md) and the [execution tracker](execution-tracker.md). D-116 authorizes the independent existing-contract A2.0 increment in the [dedicated prompt](implementation-prompt-021-a2-hybrid.md); later H-01/H-02 decisions concretize the still-pending probe/continuity contracts. Later adapter migrations and API definitions must still be finalized against verified provider facts before implementation.
+GP-01 is approved under D-115 and A1 is implemented; do not request that approval again or rebuild it. Follow its [review](review-021-a1-2026-11-29.md) and the [execution tracker](execution-tracker.md) before continuing. The next A2 preparation needs its exact source-continuity contract and GP-03 where applicable. Later adapter migrations and API definitions must still be finalized against verified provider facts before implementation.

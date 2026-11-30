@@ -12,13 +12,14 @@ import { ErrorNotice } from '@/components/Notice';
 
 import { connectionErrors } from './errors';
 import { leaveForProvider } from './leaveForProvider';
-import { providerOf } from './providers';
 
 interface ReconnectDialogProps {
   agencyId: string;
   clientId: string;
   connection: Connection;
   providerName: string;
+  /** The version of the approval the provider's catalog entry names (021-H1). */
+  disclosure: string;
   onClose: () => void;
 }
 
@@ -26,16 +27,15 @@ interface ReconnectDialogProps {
  * Reconnecting an account whose provider needs the holder's approval asks for that approval
  * again, as the first connection did (specification 011, D13).
  */
-export function ReconnectDialog({ agencyId, clientId, connection, providerName, onClose }: ReconnectDialogProps) {
+export function ReconnectDialog({ agencyId, clientId, connection, providerName, disclosure, onClose }: ReconnectDialogProps) {
   const client = useQuery(clientQuery(agencyId, clientId));
-  const disclosure = providerOf(connection.provider)?.approval ?? null;
   const [approved, setApproved] = useState(false);
   const [missing, setMissing] = useState(false);
   const [problem, setProblem] = useState<ErrorMessage | null>(null);
   const boxRef = useRef<HTMLInputElement>(null);
 
   const request = useMutation({
-    mutationFn: () => reconnect(agencyId, clientId, connection.id, disclosure ? { approved: true, disclosure } : null),
+    mutationFn: () => reconnect(agencyId, clientId, connection.id, { approved: true, disclosure }),
     onSuccess: ({ authorization_url: address }) => setProblem(leaveForProvider(address, { agencyId, clientId })),
     onError: (failure) => setProblem(describeError(failure, connectionErrors)),
   });

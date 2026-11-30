@@ -927,6 +927,78 @@ CLASSES: dict[str, DataClass] = {
             "017-C",
         ),
         DataClass(
+            "commerce.transaction_fact",
+            "One transaction of one store order as last read: order and transaction IDs, kind, "
+            "status, gateway, manual and test flags, amount in minor units and currency, times, "
+            "parent transaction, mapping outcome and the evidence row it posted; no customer, "
+            "address, email, phone, name, note, line item or payment detail (D-118 SH-4).",
+            Sensitivity.HIGH,
+            Personal.PSEUDONYMOUS,
+            Provenance.OBSERVED,
+            "Erased with the store at disconnect, uninstall, closure or shop/redact (D-118 "
+            "SH-7); otherwise deleted 395 days after its last read (provisional, Q-012).",
+            "021-B1.1",
+        ),
+        DataClass(
+            "commerce.gateway_authority",
+            "The financial authority of one payment gateway of one store connection: the "
+            "gateway name, authority, optional payment source, manual flag, deciding membership "
+            "and times of the decision, overlap confirmation and first posting.",
+            Sensitivity.MEDIUM,
+            Personal.NONE,
+            Provenance.PROVIDED,
+            "Erased with the store at disconnect (D-118 SH-7).",
+            "021-B1.1",
+        ),
+        DataClass(
+            "commerce.privacy_request",
+            "One verified store compliance notification: provider, topic, store connection, a "
+            "digest of the provider's reference, the order count and, until the operator "
+            "completes a data request, its order IDs; no customer ID, email or phone.",
+            Sensitivity.MEDIUM,
+            Personal.PSEUDONYMOUS,
+            Provenance.OBSERVED,
+            "Order IDs cleared at completion; the receipt is deleted 395 days after receipt "
+            "(provisional, Q-012).",
+            "021-B1.1",
+        ),
+        DataClass(
+            "public_profile.account",
+            "One public Instagram Business or Creator account a client tracks: platform, "
+            "username, Instagram account ID, state, adding membership and read times; public "
+            "data, never joined to people, consent or revenue; no biography, website or media "
+            "(D-122 IP-3).",
+            Sensitivity.MEDIUM,
+            Personal.PSEUDONYMOUS,
+            Provenance.PROVIDED,
+            "Deleted when the profile is removed, on the account owner's request or by the "
+            "agency purge (D-122 IP-4).",
+            "021-IG-P",
+        ),
+        DataClass(
+            "public_profile.observation",
+            "One day's public counts of a tracked account (followers, follows, media) or of one "
+            "of its recent posts (likes, comments, reel views), each with its state: observed, "
+            "hidden by the owner or not returned by Meta.",
+            Sensitivity.LOW,
+            Personal.PSEUDONYMOUS,
+            Provenance.OBSERVED,
+            "Deleted 395 days after its day, with its profile, or by the agency purge (D-122 "
+            "IP-4).",
+            "021-IG-P",
+        ),
+        DataClass(
+            "public_profile.media",
+            "One public post of a tracked account: Instagram media ID, media and product type, "
+            "publication time and permalink; no caption or media file (D-122 IP-3).",
+            Sensitivity.LOW,
+            Personal.PSEUDONYMOUS,
+            Provenance.OBSERVED,
+            "Deleted with its profile, 395 days after it was last seen, or by the agency purge "
+            "(D-122 IP-4).",
+            "021-IG-P",
+        ),
+        DataClass(
             "system.schema_version",
             "Migration revision marker.",
             Sensitivity.LOW,
@@ -3492,6 +3564,188 @@ TABLES: dict[str, TablePolicy] = {
                 "D-103",
                 "Kept with the agency as the record of its closure's provider actions; the "
                 "purge waits until none is pending (D10).",
+            ),
+        ),
+    ),
+    "commerce_transactions": TablePolicy(
+        {
+            **_same("tenancy.configuration", "id", "agency_id", "client_id", "connection_id"),
+            **_same(
+                "commerce.transaction_fact",
+                "order_ref",
+                "transaction_ref",
+                "kind",
+                "status",
+                "gateway",
+                "manual_gateway",
+                "test",
+                "currency",
+                "currency_exponent",
+                "amount_minor",
+                "parent_ref",
+                "processed_at",
+                "order_updated_at",
+                "outcome",
+                "evidence_id",
+                "first_seen_at",
+                "last_read_at",
+            ),
+        },
+        (
+            _row(
+                RuleStatus.DEFERRED,
+                "D-118; Q-012",
+                "Erased with the store at disconnect, uninstall, closure or shop/redact (SH-7); "
+                "otherwise deleted by tracking_lifecycle 395 days after the last read "
+                "(provisional).",
+            ),
+        ),
+    ),
+    "commerce_gateways": TablePolicy(
+        {
+            **_same(
+                "tenancy.configuration",
+                "id",
+                "agency_id",
+                "client_id",
+                "connection_id",
+                "payment_source_id",
+                "decided_by_membership_id",
+            ),
+            **_same(
+                "commerce.gateway_authority",
+                "gateway",
+                "authority",
+                "manual_gateway",
+                "first_seen_at",
+                "decided_at",
+                "overlap_confirmed_at",
+                "posted_at",
+                "updated_at",
+            ),
+        },
+        (_row(APPROVED, "D-118", "Erased with the store at disconnect (SH-7)."),),
+    ),
+    "commerce_privacy_requests": TablePolicy(
+        {
+            **_same("tenancy.configuration", "id", "agency_id", "client_id", "connection_id"),
+            **_same(
+                "commerce.privacy_request",
+                "provider",
+                "topic",
+                "reference_digest",
+                "orders_count",
+                "order_refs",
+                "outcome",
+                "received_at",
+                "completed_at",
+            ),
+        },
+        (
+            _row(
+                RuleStatus.DEFERRED,
+                "D-118; Q-012",
+                "Order IDs cleared when the operator completes a data request; the receipt is "
+                "deleted by tracking_lifecycle 395 days after receipt (provisional).",
+            ),
+        ),
+    ),
+    "public_profiles": TablePolicy(
+        {
+            **_same(
+                "tenancy.configuration",
+                "id",
+                "agency_id",
+                "client_id",
+                "added_by_membership_id",
+            ),
+            **_same(
+                "public_profile.account",
+                "platform",
+                "username",
+                "external_id",
+                "state",
+                "added_at",
+                "last_read_at",
+                "last_outcome",
+                "next_read_at",
+                "manual_read_at",
+            ),
+        },
+        (
+            _row(
+                APPROVED,
+                "D-122",
+                "Deleted when the profile is removed, with its observations and posts (IP-4).",
+            ),
+        ),
+    ),
+    "public_profile_observations": TablePolicy(
+        {
+            **_same("tenancy.configuration", "id", "agency_id", "client_id", "profile_id"),
+            **_same(
+                "public_profile.observation",
+                "observed_on",
+                "observed_at",
+                "followers_count",
+                "followers_state",
+                "follows_count",
+                "follows_state",
+                "media_count",
+                "media_state",
+            ),
+        },
+        (
+            _row(
+                APPROVED,
+                "D-122",
+                "Deleted by tracking_lifecycle 395 days after its day, or with its profile (IP-4).",
+            ),
+        ),
+    ),
+    "public_media": TablePolicy(
+        {
+            **_same("tenancy.configuration", "id", "agency_id", "client_id", "profile_id"),
+            **_same(
+                "public_profile.media",
+                "media_id",
+                "media_type",
+                "product_type",
+                "published_at",
+                "permalink",
+                "first_seen_at",
+                "last_seen_at",
+            ),
+        },
+        (
+            _row(
+                APPROVED,
+                "D-122",
+                "Deleted by tracking_lifecycle 395 days after it was last seen, or with its "
+                "profile (IP-4).",
+            ),
+        ),
+    ),
+    "public_media_observations": TablePolicy(
+        {
+            **_same("tenancy.configuration", "id", "agency_id", "client_id", "media_row_id"),
+            **_same(
+                "public_profile.observation",
+                "observed_on",
+                "observed_at",
+                "like_count",
+                "like_state",
+                "comments_count",
+                "comments_state",
+                "view_count",
+                "view_state",
+            ),
+        },
+        (
+            _row(
+                APPROVED,
+                "D-122",
+                "Deleted by tracking_lifecycle 395 days after its day, or with its post (IP-4).",
             ),
         ),
     ),

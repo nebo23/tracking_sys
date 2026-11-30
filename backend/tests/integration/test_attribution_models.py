@@ -24,7 +24,7 @@ from app.models import AttributionModelVersion, AuditEvent, RevenueEvidence
 
 pytestmark = pytest.mark.integration
 CONFIG = Config(str(BACKEND_ROOT / "alembic.ini"))
-HEAD = "0034_saas_billing"
+HEAD = "0036_public_profiles"
 TABLES = (
     "attribution_model_versions",
     "attribution_conversions",

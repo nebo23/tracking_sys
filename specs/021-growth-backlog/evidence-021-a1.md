@@ -79,7 +79,7 @@ Frontend at `59b338c`:
 
 ## 8. Original implementation checks at `0b89237` (2026-11-29)
 
-All commands ran in `.worktrees/spec-021a1-connection-recovery/frontend`, with `node_modules` linked to the `main` worktree's installed copy (same `package-lock.json`). The original implementation tree is `0b89237`; its parent is `3830fab`. This evidence is historical when copied into later preparation branches.
+All commands ran in `.worktrees/spec-021a1-connection-recovery/frontend`, with `node_modules` linked to the `main` worktree's installed copy (same `package-lock.json`). The tree is the commit that adds this section; its parent is `3830fab`.
 
 | Check | Result |
 |---|---|
@@ -132,6 +132,6 @@ No backend test was run: A1 changes no backend file. No live provider, native `t
 
 ## 11. Independent review corrections (2026-11-29)
 
-The owner requested review and publication if verification succeeds. The [review report](review-021-a1-2026-11-29.md) records R021A1-01 (stale request acknowledgment), R021A1-02 (automatic recovery after a delayed/budget-stopped run), and R021A1-03 (program status reconciliation), including the failing regression evidence and final check results. Its published correction commit is `81376cc`, a child of `0b89237`.
+The owner requested review and publication if verification succeeds. The [review report](review-021-a1-2026-11-29.md) records R021A1-01 (stale request acknowledgment), R021A1-02 (automatic recovery after a delayed/budget-stopped run), and R021A1-03 (program status reconciliation), including the failing regression evidence and final check results. Its correction commit is a child of `0b89237`.
 
 The final full frontend suite passes 750 tests in 42 files, including 95 connection cases and 35 sync-rule cases. Typecheck, lint, API consistency, build and bundle checks pass; the first page remains 831.41 kB. The report distinguishes the two targeted browser passes from the original implementation's wider journey evidence. No backend, schema, API, dependency, provider configuration or live-account change is included.

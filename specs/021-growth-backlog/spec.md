@@ -1,5 +1,5 @@
 # 021-growth-backlog — Growth and advanced feature backlog
-Status: D-112 selects the program; D-114 prepares the implementation packet. Frontend prerequisite satisfied by PR 24/D-113. A1 is implemented/reviewed and published at `81376cc`, not merged. D-116 starts the [A2/hybrid continuation](entry-review-021-a2-hybrid.md), with A2.0 authorized but not implemented by this packet. Remaining concrete GP/H protocols, schemas and suppliers are pending where specified. Original inventory prepared: 2026-10-28. Updated: 2026-11-29.
+Status: D-112 selects the program; D-114 prepares the implementation packet. Frontend prerequisite satisfied by PR 24/D-113. GP-01 is approved under D-115 and A1 is implemented; see its [review](review-021-a1-2026-11-29.md). GP-02 through GP-12 and later implementation remain pending. Original inventory prepared: 2026-10-28. Updated: 2026-11-29.
 
 ## Sources
 Deferred PDF/IDEA rows and the owner's D-112 direction. See the [feature register](../../docs/product/feature-register.md) and the [selected post-frontend program](post-frontend-program.md). D-112 selects that program, not every historical backlog item or a requirement to finish every selected feature before launch.

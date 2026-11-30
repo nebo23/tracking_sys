@@ -245,6 +245,17 @@ body {
   border-color: var(--border-focus);
   background: var(--surface-selected);
 }
+/* A choice that cannot be taken now stays readable; the sentence beside it says why. */
+.a-choice--card:has(:disabled) {
+  border-style: dashed;
+  cursor: not-allowed;
+}
+.a-choice--card:has(:disabled) .c-radio {
+  cursor: not-allowed;
+}
+.a-choice--card:has(:disabled) .c-radio::before {
+  background: var(--surface-disabled);
+}
 /* The sentence sits on a line of its own, under the name and clear of the control. */
 .a-choice__more {
   flex-basis: 100%;

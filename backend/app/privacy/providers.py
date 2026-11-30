@@ -70,6 +70,14 @@ REVIEW_015 = date(2027, 11, 21)
 # Specification 017-C verification (D-103) and the annual review it sets.
 VERIFIED_017 = date(2026, 11, 28)
 REVIEW_017 = date(2027, 11, 28)
+# Specification 021-B1.1 verification (D-118). The review is due before the end of support
+# of the pinned GraphQL Admin API version 2026-10 (2027-10-16), so an unreviewed adapter
+# leaves the registry first.
+VERIFIED_021B = date(2026, 11, 29)
+REVIEW_021B = date(2027, 9, 30)
+# Specification 021-IG-P verification (D-122) and the annual review it sets.
+VERIFIED_021P = date(2026, 11, 30)
+REVIEW_021P = date(2027, 11, 30)
 
 RULES: tuple[ProviderRule, ...] = (
     ProviderRule(
@@ -333,6 +341,69 @@ RULES: tuple[ProviderRule, ...] = (
         VERIFIED_017,
         RuleStatus.CURRENT,
         REVIEW_017,
+    ),
+    ProviderRule(
+        "instagram",
+        "instagram.business_discovery",
+        "public_profile.observation",
+        "Public counts of tracked Business or Creator accounts and of their 25 most recent "
+        "posts, 395 days after their day (D-122 IP-4); no caption, biography, website or "
+        "media file",
+        "Removing the profile, the account owner's request or the agency purge: delete at "
+        "once (Platform Terms 3.d)",
+        "Facebook Login for Business user token (instagram_basic, pages_show_list, "
+        "pages_read_engagement, instagram_manage_insights), 60 days, no refresh; Platform "
+        "Rate Limiting with X-App-Usage; age-gated accounts are not returned",
+        "Public data labelled public, never joined to people, consent or revenue; "
+        "development mode with the owner's role; Advanced Access and Business "
+        "Verification before customer agencies (owner access track)",
+        ("fact-sheet-021-igp sections 1, 2, 4 and 6",),
+        "021-IG-P, 020",
+        VERIFIED_021P,
+        RuleStatus.CURRENT,
+        REVIEW_021P,
+    ),
+    ProviderRule(
+        "shopify",
+        "shopify.admin_api",
+        "commerce.transaction_fact",
+        "Transaction-level facts of store orders (IDs, kind, status, gateway, manual and test "
+        "flags, presentment amount and currency, times, parent) while the store is connected, "
+        "at most 395 days after the last read (provisional, Q-012); posted revenue evidence "
+        "while the store is connected (D-118 SH-4, SH-7); protected customer data Level 1 "
+        "only: no name, address, email, phone, line item or payment detail",
+        "Disconnect, uninstall (app/uninstalled), agency closure or shop/redact erase the "
+        "store's facts and evidence and rebuild the client's ledger (SH-7)",
+        "Authorization code grant with expiring offline tokens (1 hour, 90-day rotating "
+        "refresh) over the GraphQL Admin API 2026-10; a disconnect uninstalls the app "
+        "(appUninstall)",
+        "One Connect app with public distribution; read_orders, and read_all_orders only "
+        "after Shopify approved it (D-118 A2); an IP allowlist, the app review, the protected "
+        "customer data review and HTTPS hosting (020) precede live use; no live call in B1.1",
+        ("fact-sheet-021-b1-1-shopify sections 1-2, 5-6",),
+        "021-B1.1, 020",
+        VERIFIED_021B,
+        RuleStatus.CURRENT,
+        REVIEW_021B,
+    ),
+    ProviderRule(
+        "shopify",
+        "shopify.privacy_webhooks",
+        "commerce.privacy_request",
+        "Compliance receipts 395 days (provisional, Q-012); a data request's order IDs until "
+        "the operator completes it; webhook digests 7 days; no payload, customer ID, email or "
+        "phone",
+        "customers/redact removes the person links of the listed orders; shop/redact erases "
+        "a store that is still connected; requests complete within 30 days",
+        "HMAC-SHA256 of the raw body under the app's client secret (X-Shopify-Hmac-Sha256, "
+        "base64), deduplicated by X-Shopify-Webhook-Id; notifications only trigger reads",
+        "Mandatory for App Store apps; app-specific subscriptions in the app configuration "
+        "with identifier-only payloads (include_fields); invalid signatures answer 401",
+        ("fact-sheet-021-b1-1-shopify sections 3-4",),
+        "021-B1.1, 020",
+        VERIFIED_021B,
+        RuleStatus.CURRENT,
+        REVIEW_021B,
     ),
     ProviderRule(
         "google",

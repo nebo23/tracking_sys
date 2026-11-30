@@ -1,9 +1,9 @@
 import { isIdentifier } from '@/lib/identifier';
 
 // While the browser is at a provider, the application remembers which client the person was
-// connecting, so the return leads back to that client. Only the two identifiers are kept, for
-// this tab only, and they are removed when the person returns. The outcome itself comes from the
-// API; this record grants nothing.
+// connecting, so the return leads back to that client. Only the two identifiers are kept, with
+// the page and whether a store was connected, for this tab only, and they are removed when the
+// person returns. The outcome itself comes from the API; this record grants nothing.
 const KEY = 'connect.pendingConnection';
 
 /** The page that started the connection, and that the return leads back to. */
@@ -13,6 +13,16 @@ export interface PendingConnection {
   agencyId: string;
   clientId: string;
   place?: ConnectionPlace;
+  /**
+   * A store (021-B1.1) is connected only once in all of Connect, so its refusal as already
+   * connected names that rule instead of the client.
+   */
+  store?: true;
+  /**
+   * A reader of public profiles (021-IG-P) needs exactly one Instagram professional account linked
+   * to a Facebook Page, so its refusal names that rule.
+   */
+  reader?: true;
 }
 
 export const pendingConnection = {
@@ -30,9 +40,15 @@ export const pendingConnection = {
       if (stored === null) return null;
       const value: unknown = JSON.parse(stored);
       if (typeof value !== 'object' || value === null) return null;
-      const { agencyId, clientId, place } = value as Record<string, unknown>;
+      const { agencyId, clientId, place, store, reader } = value as Record<string, unknown>;
       if (!isIdentifier(agencyId) || !isIdentifier(clientId)) return null;
-      return place === 'integrations' ? { agencyId, clientId, place } : { agencyId, clientId };
+      return {
+        agencyId,
+        clientId,
+        ...(place === 'integrations' ? { place } : {}),
+        ...(store === true ? { store } : {}),
+        ...(reader === true ? { reader } : {}),
+      };
     } catch {
       return null;
     }

@@ -9,9 +9,13 @@ export type Connection = components['schemas']['ConnectionResponse'];
 export type Coverage = components['schemas']['CoverageResponse'];
 export type StreamCoverage = components['schemas']['StreamCoverage'];
 export type SyncState = components['schemas']['SyncState'];
+export type SyncInput = components['schemas']['SyncInput'];
+export type SyncRequest = components['schemas']['SyncRequestResponse'];
 export type CostState = components['schemas']['CostState'];
 export type ConnectInput = components['schemas']['ConnectInput'];
 export type ProviderId = ConnectInput['provider'];
+export type ConnectionProviderItem = components['schemas']['ConnectionProviderItem'];
+export type ProviderFamily = ConnectionProviderItem['family'];
 export type AgentApproval = components['schemas']['AgentApproval'];
 
 const scope = (agencyId: string, clientId: string) => ({ params: { path: { agency_id: agencyId, client_id: clientId } } });
@@ -40,6 +44,18 @@ export const clientSummaryQuery = (agencyId: string, clientId: string) =>
     staleTime: 60_000,
   });
 
+/**
+ * The providers a person may be offered for this client (021-H1): each one's family, how it
+ * connects, whether it can be connected now and what a connect needs. A provider the API has not
+ * registered is listed with the reason; nothing here is a secret or a setting value.
+ */
+export const connectionProvidersQuery = (agencyId: string, clientId: string) =>
+  queryOptions({
+    queryKey: clientKey(agencyId, clientId, 'connection-providers'),
+    queryFn: () => call(api.GET('/agencies/{agency_id}/clients/{client_id}/connection-providers', scope(agencyId, clientId))),
+    staleTime: 60_000,
+  });
+
 /** Freshness, the latest run, each stream's covered range and the cost of the day. */
 export const coverageQuery = (agencyId: string, clientId: string, connectionId: string) =>
   queryOptions({
@@ -64,12 +80,17 @@ export function reconnect(agencyId: string, clientId: string, connectionId: stri
   );
 }
 
-/** Queues a read of the newest data. An open run of the same kind is returned as it is. */
-export function requestSync(agencyId: string, clientId: string, connectionId: string) {
+/**
+ * Queues a read of one stream: its newest data (incremental), or `days` of history before the
+ * oldest stored day (backfill). Without an input the API reads the newest data of the provider's
+ * first stream. An open run of the same kind on the stream is returned as it is; an open run of
+ * the other kind is refused with sync_in_progress.
+ */
+export function requestSync(agencyId: string, clientId: string, connectionId: string, input: SyncInput | null = null) {
   return call(
     api.POST('/agencies/{agency_id}/clients/{client_id}/connections/{connection_id}/sync', {
       ...one(agencyId, clientId, connectionId),
-      body: null,
+      body: input,
     }),
   );
 }

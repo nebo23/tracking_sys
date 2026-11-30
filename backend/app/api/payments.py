@@ -51,12 +51,16 @@ class PaymentSourceInput(Input):
     name: Annotated[str, Field(min_length=1, max_length=200)]
     hmac_secret: HmacSecret
     live_integration_ids: IntegrationIds
+    # 021-B1.1 (D-118 A1): the Owner or Admin confirms that the payments of this source do
+    # not also reach a store gateway with store authority.
+    confirm_no_overlap: bool = False
 
 
 class PaymentSourceUpdate(Input):
     name: Annotated[str, Field(min_length=1, max_length=200)] | None = None
     status: Literal["active", "disabled"] | None = None
     live_integration_ids: IntegrationIds | None = None
+    confirm_no_overlap: bool = False
 
 
 class SecretInput(Input):
@@ -118,6 +122,7 @@ def create_payment_source(
         name=data.name,
         hmac_secret=data.hmac_secret,
         live_integration_ids=data.live_integration_ids,
+        confirm_no_overlap=data.confirm_no_overlap,
     )
     session.refresh(source)
     return _view(source)
@@ -166,6 +171,7 @@ def update_payment_source(
         name=data.name,
         status=data.status,
         live_integration_ids=data.live_integration_ids,
+        confirm_no_overlap=data.confirm_no_overlap,
     )
     return _view(source)
 

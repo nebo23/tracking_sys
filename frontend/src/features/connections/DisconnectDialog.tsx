@@ -11,6 +11,7 @@ import { FormDialog } from '@/components/FormDialog';
 import { ErrorNotice } from '@/components/Notice';
 
 import { connectionErrors } from './errors';
+import { isStore } from './providers';
 
 interface DisconnectDialogProps {
   agencyId: string;
@@ -23,7 +24,8 @@ interface DisconnectDialogProps {
 
 /**
  * Disconnecting stops the reading now and removes what was stored, and it cannot be undone. So
- * it is asked twice: the dialog says what happens, and the person ticks that they understand.
+ * it is asked twice: the dialog says what happens, and the person ticks that they understand. A
+ * store's disconnect also erases its sales and refunds and recalculates attribution (D-118 A4).
  */
 export function DisconnectDialog({ agencyId, clientId, connection, name, onClose }: DisconnectDialogProps) {
   const queryClient = useQueryClient();
@@ -67,7 +69,7 @@ export function DisconnectDialog({ agencyId, clientId, connection, name, onClose
       onSubmit={submit}
     >
       <p>
-        <FormattedMessage id="connections.disconnect.text" />
+        <FormattedMessage id={isStore(connection.provider) ? 'connections.disconnect.storeText' : 'connections.disconnect.text'} />
       </p>
       <ErrorNotice message={problem} />
       <div className="c-field">

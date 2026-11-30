@@ -1,0 +1,323 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { pendingConnection } from '@/features/connections/pendingConnection';
+import { goTo } from '@/lib/browser';
+
+import { enter } from '../support/actions';
+import { agency, asRole, client, connection, connectionsPath, coverage, fakeApi, json, refused, withClients } from '../support/api';
+import { forgetEverything, openApp } from '../support/app';
+
+// Stores (specification 021-B1.1, D-118): the connect dialog, the store card with its Payments
+// panel, the disconnect wording and the overlap confirmations. Every value is synthetic.
+
+vi.mock('@/lib/browser', async (original) => ({ ...(await original<typeof import('@/lib/browser')>()), goTo: vi.fn() }));
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-29T12:00:00Z') });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  forgetEverything();
+});
+
+const base = `/agencies/${agency.id}/clients/${client.id}/connections`;
+const shop = 'olive-thyme.myshopify.com';
+const store = connection({
+  id: 'e1111111-1111-4111-8111-111111111111',
+  provider: 'shopify',
+  account: { external_account_id: shop, label: 'Olive & Thyme Store' },
+  granted_scopes: ['read_orders'],
+});
+const one = `${base}/${store.id}`;
+const sources = `/agencies/${agency.id}/clients/${client.id}/payment-sources`;
+const paymob = {
+  id: 'f1111111-1111-4111-8111-111111111111',
+  provider: 'paymob',
+  region: 'egypt',
+  name: 'Online shop',
+  status: 'active',
+  live_integration_ids: [4567890],
+  callback_path: '/payments/paymob/callback/pk',
+  created_at: '2026-11-20T10:00:00Z',
+  updated_at: '2026-11-20T10:00:00Z',
+};
+
+const orders = (given: Record<string, unknown> = {}) => ({
+  stream: 'orders',
+  state: 'complete',
+  covered_from: '2026-09-30T00:00:00Z',
+  complete_through: '2026-11-29T00:00:00Z',
+  history_limit_days: 60,
+  history_limited: true,
+  sync: { state: 'idle', kind: null, reason: null, next_attempt_at: null },
+  ...given,
+});
+
+const gateway = (name: string, given: Record<string, unknown> = {}) => ({
+  gateway: name,
+  authority: 'unassigned',
+  payment_source_id: null,
+  manual: false,
+  first_seen_at: '2026-11-28T10:00:00Z',
+  decided_at: null,
+  overlap_confirmed_at: null,
+  locked: false,
+  outcomes: {},
+  ...given,
+});
+
+const summary = (given: Record<string, unknown> = {}) => ({
+  connection_id: store.id,
+  provider: 'shopify',
+  store: { domain: shop, name: 'Olive & Thyme Store', development: true },
+  history: { limited: true, limit_days: 60, reason: 'read_all_orders_not_granted' },
+  last_read_at: '2026-11-29T09:00:00Z',
+  outcomes: { held_authority: 2, posted: 3, test_mode: 1 },
+  amounts: [
+    { block: 'verified', kind: 'sales', currency: 'EGP', exponent: 2, amount: '1500.00' },
+    { block: 'verified', kind: 'adjustments', currency: 'EGP', exponent: 2, amount: '200.00' },
+    { block: 'held', kind: 'sales', currency: 'EGP', exponent: 2, amount: '700.00' },
+  ],
+  gateways: [
+    gateway('shopify_payments', { authority: 'store', decided_at: '2026-11-28T11:00:00Z', locked: true, outcomes: { posted: 3, test_mode: 1 } }),
+    gateway('paymob', { outcomes: { held_authority: 2 } }),
+  ],
+  active_payment_sources: 1,
+  ...given,
+});
+
+type Routes = Parameters<typeof fakeApi>[0];
+
+const serving = (more: Routes = {}, summaryAnswer: Routes[string] = json(200, summary())): Routes => ({
+  ...withClients([client], { [client.id]: [store] }),
+  [`GET ${one}/coverage`]: json(200, coverage({ connection_id: store.id, streams: [orders()] })),
+  [`GET ${one}/commerce`]: summaryAnswer,
+  [`GET ${sources}`]: json(200, [paymob]),
+  ...more,
+});
+
+const card = async () => within((await screen.findByRole('heading', { name: 'Shopify', level: 2 })).closest('article') as HTMLElement);
+const panel = async () => within(await screen.findByRole('region', { name: 'Payments' }));
+
+async function choose(user: UserEvent, method: string) {
+  await user.click(await (await panel()).findByRole('button', { name: `Choose who records ${method}` }));
+  return within(await screen.findByRole('dialog', { name: `Who records ${method}?` }));
+}
+
+describe('connecting a store', () => {
+  it('asks for the store address, refuses anything else, and sends it in lowercase', async () => {
+    const server = fakeApi({ ...withClients([client], { [client.id]: [] }), [`POST ${base}`]: json(200, { authorization_url: 'https://olive-thyme.myshopify.com/admin/oauth/authorize?state=abc' }) });
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    await user.click(await screen.findByRole('button', { name: 'Connect account' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Connect an account' }));
+    await user.click(dialog.getByRole('radio', { name: /^Shopify/ }));
+    expect(dialog.getByText("The payments, refunds and captures of one store's orders, without customer details.")).toBeInTheDocument();
+    const field = dialog.getByLabelText('Store address');
+
+    await enter(user, field, 'olive-thyme.example');
+    await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
+    expect(
+      await dialog.findByText(
+        "Enter the store's myshopify address, such as your-store.myshopify.com, shown in Shopify under Settings, Domains. A custom domain cannot be used here.",
+      ),
+    ).toBeInTheDocument();
+    expect(field).toHaveFocus();
+    expect(server.sent(`POST ${base}`)).toHaveLength(0);
+
+    await user.clear(field);
+    await enter(user, field, ' Olive-Thyme.myshopify.com ');
+    await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
+    await waitFor(() => expect(server.sent(`POST ${base}`)).toHaveLength(1));
+    expect(server.sent(`POST ${base}`)[0]?.body).toEqual({ provider: 'shopify', account: shop });
+    // The return knows a store was connected, and nothing else of it.
+    expect(pendingConnection.get()).toEqual({ agencyId: agency.id, clientId: client.id, store: true });
+    expect(goTo).toHaveBeenCalledWith('https://olive-thyme.myshopify.com/admin/oauth/authorize?state=abc');
+  });
+
+  // D-124: a full address and the admin address become the myshopify address; a custom domain is
+  // refused with the hint and never sent.
+  it.each([
+    ['https://Olive-Thyme.myshopify.com/', 'olive-thyme.myshopify.com'],
+    ['http://olive-thyme.myshopify.com', 'olive-thyme.myshopify.com'],
+    ['admin.shopify.com/store/olive-thyme', 'olive-thyme.myshopify.com'],
+    ['https://admin.shopify.com/store/Olive-Thyme/orders?inbox=1', 'olive-thyme.myshopify.com'],
+  ])('takes %s as the store %s', async (typed, sent) => {
+    const server = fakeApi({ ...withClients([client], { [client.id]: [] }), [`POST ${base}`]: json(200, { authorization_url: 'https://olive-thyme.myshopify.com/admin/oauth/authorize?state=abc' }) });
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    await user.click(await screen.findByRole('button', { name: 'Connect account' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Connect an account' }));
+    await user.click(dialog.getByRole('radio', { name: /^Shopify/ }));
+    await enter(user, dialog.getByLabelText('Store address'), typed);
+    await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
+    await waitFor(() => expect(server.sent(`POST ${base}`)).toHaveLength(1));
+    expect(server.sent(`POST ${base}`)[0]?.body).toEqual({ provider: 'shopify', account: sent });
+  });
+
+  it('refuses a custom domain with the hint of where the myshopify address is shown', async () => {
+    const server = fakeApi(withClients([client], { [client.id]: [] }));
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    await user.click(await screen.findByRole('button', { name: 'Connect account' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Connect an account' }));
+    await user.click(dialog.getByRole('radio', { name: /^Shopify/ }));
+    expect(dialog.getByText(/shown in Shopify under Settings, Domains\. A full address or the admin address/)).toBeInTheDocument();
+    for (const typed of ['https://brand.example/', 'www.brand.example', 'admin.shopify.com/store/', 'olive.myshopify.com.evil']) {
+      await user.clear(dialog.getByLabelText('Store address'));
+      await enter(user, dialog.getByLabelText('Store address'), typed);
+      await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
+      expect(await dialog.findByText(/A custom domain cannot be used here\./)).toBeInTheDocument();
+    }
+    expect(server.sent(`POST ${base}`)).toHaveLength(0);
+  });
+
+  it('names the store rule when the store is already connected anywhere in Connect', async () => {
+    fakeApi(withClients([client], { [client.id]: [] }));
+    openApp(`${connectionsPath}?failed=account_already_connected&store=true`);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This store is already connected in Connect, to this client or another. Disconnect that connection, or remove the app from the store in Shopify, then connect again.',
+    );
+  });
+
+  it('keeps the general sentence for an account that is not a store', async () => {
+    fakeApi(withClients([client], { [client.id]: [] }));
+    openApp(`${connectionsPath}?failed=account_already_connected`);
+    expect(await screen.findByRole('alert')).toHaveTextContent('This account is already connected to this client.');
+  });
+});
+
+describe('the card of a store', () => {
+  it('says that its history is limited, and offers no older history', async () => {
+    fakeApi(serving());
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const account = await card();
+    expect(await account.findByText('History limited to 60 days')).toBeInTheDocument();
+    expect(account.getByText(/Refunds or captures of older orders may be missing/)).toBeInTheDocument();
+    await user.click(account.getByRole('button', { name: 'Sync' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Sync Shopify' }));
+    const older = dialog.getByRole('radio', { name: /older history/i });
+    expect(older).toBeDisabled();
+    expect(dialog.getByText("Shopify lets Connect read only this store's recent orders, so older history cannot be read.")).toBeInTheDocument();
+  });
+
+  it('shows who records each method, the counted and held amounts, and what was kept without counting', async () => {
+    fakeApi(serving());
+    openApp(connectionsPath);
+    const payments = await panel();
+    expect(await payments.findByText('2 payments wait for a choice')).toBeInTheDocument();
+    expect(payments.getByText('Connect counts nothing of a payment method until you choose who records it. Choose below for each method.')).toBeInTheDocument();
+    const rows = payments.getAllByRole('row');
+    expect(within(rows[1] as HTMLElement).getByText('shopify_payments')).toBeInTheDocument();
+    expect(within(rows[1] as HTMLElement).getByText('This store')).toBeInTheDocument();
+    expect(within(rows[1] as HTMLElement).getByText('Final')).toBeInTheDocument();
+    // A method whose payments posted can no longer be chosen again.
+    expect(within(rows[1] as HTMLElement).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(rows[2] as HTMLElement).getByText('Not chosen yet')).toBeInTheDocument();
+    expect(payments.getByText('Counted sales').nextElementSibling).toHaveTextContent('1,500.00');
+    expect(payments.getByText('Sales waiting for a choice').nextElementSibling).toHaveTextContent('700.00');
+    expect(payments.getByText('Test payments').nextElementSibling).toHaveTextContent('1');
+  });
+
+  it('asks a reader without financial access for it, and shows no amount', async () => {
+    fakeApi(asRole('analyst', serving({}, refused(403, 'access_denied'))));
+    openApp(connectionsPath);
+    const payments = await panel();
+    expect(await payments.findByText(/The store's payments need financial access to this client/)).toBeInTheDocument();
+    expect(payments.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('lets an analyst with financial access read the panel, without choosing', async () => {
+    fakeApi(asRole('analyst', serving()));
+    openApp(connectionsPath);
+    const payments = await panel();
+    expect(await payments.findByText(/until an owner or admin of the agency chooses who records it/)).toBeInTheDocument();
+    expect(payments.queryByRole('button', { name: /Choose who records/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('choosing who records a payment method', () => {
+  const route = `PUT ${one}/commerce/gateways`;
+  const saved = json(200, { gateway: 'paymob', authority: 'store', payment_source_id: null, decided_at: '2026-11-29T12:00:00Z', overlap_confirmed_at: '2026-11-29T12:00:00Z', locked: false });
+
+  it('asks to confirm that the payments do not also reach the client\'s payment source (A1)', async () => {
+    const server = fakeApi(serving({ [route]: saved }));
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const dialog = await choose(user, 'paymob');
+    expect(dialog.getByRole('radio', { name: /Shopify records these payments/ })).toBeChecked();
+    expect(dialog.getByText('Once a payment of this method is counted, this choice can no longer be changed.')).toBeInTheDocument();
+    expect(dialog.getByText(/If the same payments reach that source, each sale would be counted twice/)).toBeInTheDocument();
+
+    await user.click(dialog.getByRole('button', { name: 'Save choice' }));
+    expect(await dialog.findByText('Tick the box to confirm.')).toBeInTheDocument();
+    const box = dialog.getByRole('checkbox', { name: "The payments of this method do not also reach the client's payment source" });
+    expect(box).toHaveFocus();
+    expect(server.sent(route)).toHaveLength(0);
+
+    await user.click(box);
+    await user.click(dialog.getByRole('button', { name: 'Save choice' }));
+    await waitFor(() => expect(server.sent(route)).toHaveLength(1));
+    expect(server.sent(route)[0]?.body).toEqual({ gateway: 'paymob', authority: 'store', confirm_no_overlap: true });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('names the other source without asking about an overlap', async () => {
+    const server = fakeApi(serving({ [route]: saved }));
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const dialog = await choose(user, 'paymob');
+    await user.click(dialog.getByRole('radio', { name: /Another connected source records these payments/ }));
+    expect(dialog.queryByRole('checkbox')).not.toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: /Payment source \(optional\)/ }));
+    await user.click(await screen.findByRole('option', { name: 'Online shop' }));
+    await user.click(dialog.getByRole('button', { name: 'Save choice' }));
+    await waitFor(() => expect(server.sent(route)).toHaveLength(1));
+    expect(server.sent(route)[0]?.body).toEqual({ gateway: 'paymob', authority: 'other_source', payment_source_id: paymob.id, confirm_no_overlap: false });
+  });
+
+  it('asks again when the API knows of a source the summary did not count', async () => {
+    let answers = 0;
+    const server = fakeApi(
+      serving({ [route]: () => (answers++ === 0 ? refused(409, 'overlap_confirmation_required') : saved) }, json(200, summary({ active_payment_sources: 0 }))),
+    );
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const dialog = await choose(user, 'paymob');
+    expect(dialog.queryByRole('checkbox')).not.toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Save choice' }));
+    const box = await dialog.findByRole('checkbox', { name: "The payments of this method do not also reach the client's payment source" });
+    expect(server.sent(route)[0]?.body).toEqual({ gateway: 'paymob', authority: 'store', confirm_no_overlap: false });
+    await user.click(box);
+    await user.click(dialog.getByRole('button', { name: 'Save choice' }));
+    await waitFor(() => expect(server.sent(route)).toHaveLength(2));
+    expect(server.sent(route)[1]?.body).toEqual({ gateway: 'paymob', authority: 'store', confirm_no_overlap: true });
+  });
+
+  it('says so when a payment of the method was counted in the meantime', async () => {
+    fakeApi(serving({ [route]: refused(409, 'authority_locked') }, json(200, summary({ active_payment_sources: 0 }))));
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const dialog = await choose(user, 'paymob');
+    await user.click(dialog.getByRole('button', { name: 'Save choice' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent('A payment of this method was already counted, so the choice can no longer change.');
+  });
+});
+
+describe('disconnecting a store', () => {
+  it('says that its sales and refunds are erased and attribution is recalculated (A4)', async () => {
+    fakeApi(serving());
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    await user.click((await card()).getByRole('button', { name: 'Disconnect' }));
+    const dialog = within(await screen.findByRole('alertdialog', { name: 'Disconnect Shopify (Olive & Thyme Store)?' }));
+    expect(
+      dialog.getByText(
+        "Connect stops reading this store now and erases the store's sales and refunds from Connect, then recalculates attribution without them. Reports will no longer include them. This cannot be undone.",
+      ),
+    ).toBeInTheDocument();
+  });
+});
