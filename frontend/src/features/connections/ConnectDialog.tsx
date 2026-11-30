@@ -115,7 +115,7 @@ export function ConnectDialog({ agencyId, clientId, clientName, onClose, place =
   const submit = () => {
     if (!provider) return;
     // A store's address is a host name, which Shopify writes in lowercase; its field also takes a
-    // full address and the admin address (D-123).
+    // full address and the admin address (D-124).
     const field = provider.account;
     const number = field?.normalize ? field.normalize(account) : field?.text ? account.trim().toLowerCase() : account.trim();
     const found = {

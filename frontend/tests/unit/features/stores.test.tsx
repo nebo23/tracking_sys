@@ -137,7 +137,7 @@ describe('connecting a store', () => {
     expect(goTo).toHaveBeenCalledWith('https://olive-thyme.myshopify.com/admin/oauth/authorize?state=abc');
   });
 
-  // D-123: a full address and the admin address become the myshopify address; a custom domain is
+  // D-124: a full address and the admin address become the myshopify address; a custom domain is
   // refused with the hint and never sent.
   it.each([
     ['https://Olive-Thyme.myshopify.com/', 'olive-thyme.myshopify.com'],

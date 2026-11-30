@@ -1,6 +1,6 @@
 # Owner live check: Shopify (021-B1.1)
 
-Status: written on 2026-11-30 under D-123 for the Shopify adapter merged in PR 26 (D-118, D-119). It extends the [local live guide](../local-live.md), whose one-time steps and `.env` keys it assumes. Every Shopify fact below was read on **2026-11-30** from Shopify's official pages (listed at the end); the [B1.1 fact sheet](../../../specs/021-growth-backlog/fact-sheet-021-b1-1-shopify.md) holds the earlier reading of 2026-11-29.
+Status: written on 2026-11-30 under D-124 for the Shopify adapter merged in PR 26 (D-118, D-119). It extends the [local live guide](../local-live.md), whose one-time steps and `.env` keys it assumes. Every Shopify fact below was read on **2026-11-30** from Shopify's official pages (listed at the end); the [B1.1 fact sheet](../../../specs/021-growth-backlog/fact-sheet-021-b1-1-shopify.md) holds the earlier reading of 2026-11-29.
 
 This check is **owner-operated and read-only**:
 - Use a **development store only**, never a real store.
@@ -135,7 +135,7 @@ If a secret was ever pasted anywhere, rotate it:
 
 1. Start Connect with `python -m app.local_live`.
 2. Open a client's **Connections**, then **Connect account**, and choose **Shopify**.
-3. Enter the store address. The field takes any of these (D-123):
+3. Enter the store address. The field takes any of these (D-124):
    - `<name>.myshopify.com`, shown in the store admin under **Settings > Domains**;
    - the full address, for example `https://<name>.myshopify.com/`;
    - the admin address `admin.shopify.com/store/<name>`, whose `<name>` is the store's myshopify name.

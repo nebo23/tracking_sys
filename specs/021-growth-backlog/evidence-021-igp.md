@@ -1,6 +1,6 @@
 # Spec 021-IG-P: evidence for Instagram public profiles
 
-Date: 2026-11-30, Africa/Cairo. Authority: D-122, which approves IP-1 to IP-7 of the [entry review](entry-review-021-igp.md) as recommended, after the [fact sheet](fact-sheet-021-igp.md). D-123 adds the owner's Shopify requests delivered with this unit. Branch: `codex/spec-021igp-instagram-public-profiles`, stacked on the head of unit H1 (`b6a2757`, PR 28), which is stacked on L0 (PR 27).
+Date: 2026-11-30, Africa/Cairo. Authority: D-122, which approves IP-1 to IP-7 of the [entry review](entry-review-021-igp.md) as recommended, after the [fact sheet](fact-sheet-021-igp.md). D-124 adds the owner's Shopify requests delivered with this unit. Branch: `codex/spec-021igp-instagram-public-profiles`, stacked on the head of unit H1 (`b6a2757`, PR 28), which is stacked on L0 (PR 27).
 
 ## 1. What changed
 
@@ -14,8 +14,8 @@ Date: 2026-11-30, Africa/Cairo. Authority: D-122, which approves IP-1 to IP-7 of
 | **Schema (IP-7).** Migration `0036_public_profiles`: four tables with database-checked count states, the two provider names in the connection constraints, the audit values, the purge steps (the new tables first, then those of `0035`), grants for `tracking_app` and `tracking_lifecycle`, and a downgrade that refuses stored state | `backend/migrations/versions/0036_public_profiles.py`, `backend/app/models/public_profiles.py`, `backend/app/models/connectors.py`, `backend/app/models/tenancy.py` |
 | **Retention and policy (IP-4).** Observations are deleted 395 days after their day and posts 395 days after they were last seen (`TRACKING_PUBLIC_PROFILE_RETENTION_DAYS`); removal deletes everything at once; the agency purge deletes all four tables; the tables are classified and excluded from the agency export as public provider data | `backend/app/services/lifecycle.py`, `backend/app/data_policy.py`, `docs/engineering/data-lifecycle.md` |
 | **Interface (IP-6).** A Public profiles section on Connections (the reader's state with connect, reconnect and disconnect for this client's reader; the followed accounts with each count's state; add by username, read now, remove after a confirmation) and a Public profiles panel on Analyze, Content (latest counts and recent posts). The reader leaves the account grid and the account dialog. English and Arabic, both themes | `frontend/src/features/publicProfiles/`, `frontend/src/features/connections/`, `frontend/src/features/analyze/ContentPage.tsx`, `frontend/src/api/publicProfiles.ts`, `frontend/src/i18n/` |
-| **D-123 store address forms.** The Shopify field also takes a full address (scheme and trailing slash removed) and `admin.shopify.com/store/<name>`, both sent as `<name>.myshopify.com`; the hint names Settings, Domains; a custom domain is refused and never sent | `frontend/src/features/connections/providers.ts`, `frontend/src/features/connections/ConnectDialog.tsx` |
-| **Documents.** The connectors guide, the owner live-check guides for [Instagram public profiles](../../docs/engineering/live-checks/instagram-public.md) and [Shopify](../../docs/engineering/live-checks/shopify.md) (D-123), the local live guide's index of live checks, D-122 and D-123 | `docs/engineering/`, `docs/planning/decisions.md`, `AGENTS.md` |
+| **D-124 store address forms.** The Shopify field also takes a full address (scheme and trailing slash removed) and `admin.shopify.com/store/<name>`, both sent as `<name>.myshopify.com`; the hint names Settings, Domains; a custom domain is refused and never sent | `frontend/src/features/connections/providers.ts`, `frontend/src/features/connections/ConnectDialog.tsx` |
+| **Documents.** The connectors guide, the owner live-check guides for [Instagram public profiles](../../docs/engineering/live-checks/instagram-public.md) and [Shopify](../../docs/engineering/live-checks/shopify.md) (D-124), the local live guide's index of live checks, D-122 and D-124 | `docs/engineering/`, `docs/planning/decisions.md`, `AGENTS.md` |
 
 The contract diff against H1: three added paths (five operations), ten added schemas and the family value `public` added to `ConnectionProviderItem`; no other schema changed. No new dependency.
 
@@ -45,7 +45,7 @@ The contract diff against H1: three added paths (five operations), ten added sch
 
 ## 4. Publication
 
-The commits are pushed to `codex/spec-021igp-instagram-public-profiles` under D-051. No pull request is opened: PR 27 and PR 28 are open, Claude reviews them, nothing is pushed to their branches (D-123), and the stacking limit of D-120 applies. After they merge, this branch is brought up to date with `main` and its pull request is opened. D-122 and D-123 are renumbered then, if a merge record took them.
+The commits are pushed to `codex/spec-021igp-instagram-public-profiles` under D-051. No pull request is opened: PR 27 and PR 28 are open, Claude reviews them, nothing is pushed to their branches (D-124), and the stacking limit of D-120 applies. After they merge, this branch is brought up to date with `main` and its pull request is opened. D-122 and D-124 are renumbered then, if a merge record took them.
 
 ## 5. Gates that stay closed
 

@@ -427,7 +427,7 @@ describe('the audit log', () => {
   });
 });
 
-// D-123: the store field takes the myshopify address, a full address with http:// or https:// and a
+// D-124: the store field takes the myshopify address, a full address with http:// or https:// and a
 // trailing slash, and the admin address admin.shopify.com/store/<name>; a custom domain is refused.
 describe('the address of a store', () => {
   it.each([

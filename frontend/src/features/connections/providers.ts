@@ -62,7 +62,7 @@ const ADMIN = /^admin\.shopify\.com\/store\/([a-z0-9][a-z0-9-]{0,99})(\/.*)?$/;
 
 /**
  * A Shopify store's address as the API takes it, <name>.myshopify.com, from what a person may paste
- * (D-123): the address itself, a full address with http:// or https:// and a trailing slash, or the
+ * (D-124): the address itself, a full address with http:// or https:// and a trailing slash, or the
  * admin address admin.shopify.com/store/<name>, whose name is the store's myshopify name. Anything
  * else, a custom domain included, is null: Connect never looks a custom domain up.
  */
