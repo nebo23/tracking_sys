@@ -203,6 +203,34 @@ def test_at_most_twenty_five_posts_are_kept_and_unusable_ones_are_skipped() -> N
     assert found.media[0].permalink is None
 
 
+# R029-02: only what migration 0036 accepts is kept (its permalink check, IDs of at most 24
+# digits, counts within a bigint), so an unusual answer cannot fail the store of a read.
+def test_values_the_store_refuses_are_never_kept() -> None:
+    graph = DiscoveryGraph()
+    items = [post(f"1800000000000{index:04d}") for index in range(7)]
+    items[0]["permalink"] = "https://xinstagram.com/p/1/"
+    items[1]["permalink"] = "https://www.instagram.com"
+    items[2]["permalink"] = "https://WWW.instagram.com/p/1/"
+    items[3]["permalink"] = "https://user@www.instagram.com/p/1/"
+    items[4]["id"] = "9" * 25
+    items[5]["like_count"] = 2**63
+    items[6]["comments_count"] = "9" * 20
+    graph.profiles["synthetic.brand"] = public_profile(followers=2**63, media=items)
+    found = _reader(graph).discover(TOKEN, READER_ID, "synthetic.brand")
+    assert [item.permalink for item in found.media[:4]] == [None, None, None, None]
+    assert [item.media_id for item in found.media] == [
+        item["id"] for index, item in enumerate(items) if index != 4
+    ]
+    assert (found.media[4].likes.value, found.media[4].likes.state) == (None, "hidden")
+    assert (found.media[5].comments.value, found.media[5].comments.state) == (None, "hidden")
+    assert (found.followers.value, found.followers.state) == (None, "not_returned")
+    assert found.media[5].permalink and found.media[5].permalink.startswith(
+        "https://www.instagram.com/p/"
+    )
+    graph.profiles["long.account"] = public_profile("1" * 25)
+    assert _reader(graph).discover(TOKEN, READER_ID, "long.account").state == "unavailable"
+
+
 @pytest.mark.parametrize("body", [{"id": READER_ID}, {"business_discovery": {"username": "x"}}])
 def test_an_answer_without_a_discovered_account_is_unavailable(body) -> None:
     graph = DiscoveryGraph()

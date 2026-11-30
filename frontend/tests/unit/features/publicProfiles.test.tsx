@@ -307,6 +307,11 @@ describe('public profiles on Analyze, Content', () => {
     expect(panel.getByText(/apart from the insights of its connected accounts/)).toBeInTheDocument();
     expect(await panel.findByText('1,200')).toBeInTheDocument();
     expect(panel.getByText('Following').nextElementSibling).toHaveTextContent('Not returned by Instagram');
+    // R029-01: the day and the time of the latest read are said, not the message's name.
+    const asOf = panel.getByText(/^As of /);
+    expect(asOf).toHaveTextContent(/^As of .+, read .+\.$/);
+    expect(asOf.querySelector('time')).not.toBeNull();
+    expect(panel.queryByText('analyze.public.asOf')).toBeNull();
     const posts = within(await panel.findByRole('table', { name: 'Recent posts' }));
     const [, reel, photo] = posts.getAllByRole('row');
     expect(reel).toHaveTextContent('Reel');

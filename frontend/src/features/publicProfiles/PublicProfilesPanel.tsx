@@ -93,7 +93,7 @@ export function PublicProfilesPanel({ agencyId, clientId }: { agencyId: string; 
               <p className="u-tertiary">
                 <FormattedMessage
                   id="analyze.public.asOf"
-                  values={{ day: <UtcDay value={profile.latest.observed_on} />, read: <RelativeTime value={profile.latest.observed_at} /> }}
+                  values={{ day: <UtcDay value={profile.latest.observed_on} />, when: <RelativeTime value={profile.latest.observed_at} /> }}
                 />
               </p>
               <QueryStates query={detail} />

@@ -17,12 +17,21 @@ from uuid import UUID
 import pytest
 from alembic import command
 from alembic.config import Config
+from discovery_graph import post, public_profile
 from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
 from app.config import BACKEND_ROOT
+from app.connectors.instagram_public import InstagramPublicProvider
+from app.connectors.meta_ads import Reply
 from app.connectors.synthetic_instagram_public import SyntheticInstagramPublicProvider
-from app.models import AuditEvent, ConnectorConnection, ConnectorTokenSecret, PublicProfile
+from app.models import (
+    AuditEvent,
+    ConnectorConnection,
+    ConnectorTokenSecret,
+    PublicMedia,
+    PublicProfile,
+)
 from app.security import now_utc
 from app.services import public_profiles as service
 from app.services.connectors import process_connectors
@@ -301,9 +310,37 @@ def test_unavailable_accounts_and_a_changed_account_behind_a_username(lab):
     assert found["state"] == "unavailable" and found["latest"]["followers"]["value"] == 1200
     lab.twin.define_profile(BRAND, account_id="17841400000000902", followers=5)
     assert lab.worker(now=now_utc() + timedelta(days=2, minutes=2)) == {"observed": 1}
-    # Another account now holds the username: the first account's data is gone.
+    # Another account now holds the username: the first account's data is gone, its posts and
+    # their earlier counts included (the merge review's mutation sample, S4).
     assert lab.count("public_profile_observations") == 1
+    assert lab.count("public_media") == 2 and lab.count("public_media_observations") == 2
     assert _profile(lab).external_id == "17841400000000902"
+
+
+# R029-02: a live answer with a value migration 0036 refuses (a permalink outside instagram.com,
+# a media ID longer than 24 digits) is read within the stored rules: the post is kept without
+# its permalink, the unusable one is skipped, and the worker's pass completes.
+def test_a_live_answer_outside_the_stored_rules_does_not_fail_the_pass(lab):
+    w = lab.w
+    lab.reader()
+    lab.add("owner_a", w.a, w.a1)
+    odd = post("18000000000000001")
+    odd["permalink"] = "https://xinstagram.com/p/1/"
+    body = {"business_discovery": public_profile(media=[odd, post("9" * 25)]), "id": READER}
+    calls = []
+
+    def graph(method, url, form=None):
+        calls.append(url)
+        return Reply(200, body, {})
+
+    live = InstagramPublicProvider("1000000000000888", "synthetic", "2", transport=graph)
+    registry = {"synthetic_instagram_public": live}
+    assert service.read_public_profiles(w.db.runtime, lab.config, registry) == {"observed": 1}
+    assert len(calls) == 1
+    with Session(w.db.migration) as session:
+        stored = session.scalars(select(PublicMedia)).all()
+    assert [(item.media_id, item.permalink) for item in stored] == [("18000000000000001", None)]
+    assert _profile(lab).state == "active"
 
 
 def test_a_rate_limit_defers_the_providers_reads_in_the_pass(lab):

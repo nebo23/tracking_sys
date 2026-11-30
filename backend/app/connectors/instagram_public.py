@@ -70,6 +70,14 @@ USAGE_PAUSE = 80
 LONG_LIVED_SECONDS = 60 * 86400
 # An Instagram username: 1 to 30 letters, digits, periods and underscores (D-122 IP-3).
 USERNAME = re.compile(r"[a-z0-9._]{1,30}")
+# What migration 0036 stores: an account or media ID of 1 to 24 digits, a permalink on
+# instagram.com or one of its subdomains (its check constraint), and a count within a bigint. An
+# answer's value outside them is not kept, so it cannot fail the store of the whole read and
+# stop the worker's pass (R029-02).
+NUMERIC_ID = re.compile(r"[0-9]{1,24}")
+PERMALINK = re.compile(r"https://([a-z0-9-]+[.])*instagram[.]com/")
+COUNT_DIGITS = 19
+COUNT_MAX = 2**63 - 1
 ACCOUNT_FIELDS = ("followers_count", "follows_count", "media_count")
 MEDIA_FIELDS = ("like_count", "comments_count", "view_count")
 MEDIA_TYPES = frozenset({"IMAGE", "VIDEO", "CAROUSEL_ALBUM"})
@@ -133,12 +141,16 @@ def valid_username(value: object) -> bool:
 
 
 def _count(value: Any, *, hideable: bool) -> Count:
-    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
-        return Count(value, "observed")
     if isinstance(value, str) and value.isascii() and value.isdigit():
-        return Count(int(value), "observed")
+        value = int(value) if len(value) <= COUNT_DIGITS else None
+    if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= COUNT_MAX:
+        return Count(value, "observed")
     # The owner can hide likes, comments and views; then the field is not returned at all.
     return Count(None, "hidden" if hideable else "not_returned")
+
+
+def _identifier(value: Any) -> str | None:
+    return value if isinstance(value, str) and NUMERIC_ID.fullmatch(value) else None
 
 
 def _text(value: Any, limit: int) -> str | None:
@@ -155,19 +167,17 @@ def _instant(value: Any) -> datetime | None:
     return parsed.astimezone(UTC) if parsed.tzinfo else None
 
 
+# A post's address only as the stored rule accepts it: https on instagram.com or a subdomain.
 def _permalink(value: Any) -> str | None:
     text = _text(value, 512)
-    if text is None:
-        return None
-    parts = urllib.parse.urlsplit(text)
-    return text if parts.scheme == "https" and parts.netloc.endswith("instagram.com") else None
+    return text if text is not None and PERMALINK.match(text) else None
 
 
 # Read one discovered media object: only the allowlisted fields, each count with its state. A
 # reel carries view_count; another product type has no views, which is "not_returned".
 def _media(item: Mapping[str, Any]) -> PublicMedia | None:
-    media_id = item.get("id")
-    if not (isinstance(media_id, str) and media_id.isascii() and media_id.isdigit()):
+    media_id = _identifier(item.get("id"))
+    if media_id is None:
         return None
     product = item.get("media_product_type")
     product = product if product in PRODUCT_TYPES else None
@@ -189,8 +199,8 @@ def discovery_of(body: Mapping[str, Any]) -> Discovery:
     found = body.get("business_discovery")
     if not isinstance(found, dict):
         return Discovery("unavailable")
-    account_id = found.get("id")
-    if not (isinstance(account_id, str) and account_id.isascii() and account_id.isdigit()):
+    account_id = _identifier(found.get("id"))
+    if account_id is None:
         return Discovery("unavailable")
     media = found.get("media") if isinstance(found.get("media"), dict) else {}
     items = media.get("data") if isinstance(media.get("data"), list) else []
