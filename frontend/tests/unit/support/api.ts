@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 
 import type { Connection, Coverage } from '@/api/connections';
+import type { components } from '@/api/schema';
 import type { Member } from '@/api/team';
 
 // A stand-in for the API: answers by method and path, and keeps what was sent so a test can
@@ -144,6 +145,7 @@ export const coverage = (given: Record<string, unknown> = {}): Coverage =>
       covered_from: '2026-10-27T00:00:00Z',
       complete_through: '2026-11-25T00:00:00Z',
       history_limit_days: 30,
+      history_limited: false,
       sync: quietRun,
     },
   ],
@@ -201,9 +203,76 @@ export const withClients = (
     clients.flatMap((item) => [
       [`GET /agencies/${agency.id}/clients/${item.id}`, json(200, item)],
       [`GET /agencies/${agency.id}/clients/${item.id}/connections`, json(200, connections[item.id] ?? [])],
+      [`GET /agencies/${agency.id}/clients/${item.id}/connection-providers`, json(200, providerCatalog())],
+      [`GET /agencies/${agency.id}/clients/${item.id}/public-profiles`, json(200, publicProfileList())],
     ]),
   ),
 });
+
+type PublicProfileItem = components['schemas']['PublicProfileItem'];
+type PublicProfileList = components['schemas']['PublicProfileList'];
+
+/** A tracked public profile (021-IG-P), read today with its counts' states, as the API lists it. */
+export const publicProfile = (given: Partial<PublicProfileItem> = {}): PublicProfileItem => ({
+  id: 'f1111111-1111-4111-8111-111111111111',
+  platform: 'instagram',
+  username: 'olive.brand',
+  state: 'active',
+  added_at: '2026-11-29T08:00:00Z',
+  last_read_at: '2026-11-30T08:00:00Z',
+  last_outcome: 'observed',
+  next_read_at: '2026-12-01T08:00:00Z',
+  read_available_at: null,
+  latest: {
+    observed_on: '2026-11-30',
+    observed_at: '2026-11-30T08:00:00Z',
+    followers: { value: 1200, state: 'observed' },
+    follows: { value: null, state: 'not_returned' },
+    media: { value: 48, state: 'observed' },
+  },
+  actions: { read: true, remove: true },
+  ...given,
+});
+
+/** A client's public profiles: none, and no reader, unless a test says otherwise. */
+export const publicProfileList = (given: Partial<PublicProfileList> = {}): PublicProfileList => ({
+  reader: { state: 'missing', connection_id: null, account: null },
+  limits: { client: 10, agency: 50, agency_used: 0 },
+  profiles: [],
+  ...given,
+});
+
+type CatalogItem = components['schemas']['ConnectionProviderItem'];
+
+const catalogEntry = (provider: string, family: CatalogItem['family'], lane: CatalogItem['lane'], requirements: Partial<CatalogItem['requirements']> = {}): CatalogItem => ({
+  provider,
+  family,
+  lane,
+  availability: 'available',
+  reason: null,
+  requirements: { account: null, approval: null, account_types: [], ...requirements },
+  synthetic: provider.startsWith('synthetic'),
+});
+
+/**
+ * The provider catalog of a client as the API states it (021-H1): the product's providers in
+ * manifest order, each available unless a test says otherwise, and no stand-in.
+ */
+export const providerCatalog = (given: Record<string, Partial<CatalogItem>> = {}, extra: CatalogItem[] = []): CatalogItem[] =>
+  [
+    catalogEntry('instagram', 'social', 'authorized', { account_types: ['business', 'creator'] }),
+    catalogEntry('youtube', 'social', 'authorized', { approval: 'dev-agent-approval-1' }),
+    catalogEntry('meta_ads', 'advertising', 'guided', { account: 'ad_account' }),
+    catalogEntry('meta_capi', 'conversions', 'guided', { account: 'dataset' }),
+    catalogEntry('shopify', 'commerce', 'guided', { account: 'shop' }),
+    catalogEntry('instagram_public', 'public', 'authorized', { account_types: ['business', 'creator'] }),
+    catalogEntry('typeform', 'forms', 'authorized'),
+    ...extra,
+  ].map((item) => ({ ...item, ...given[item.provider] }));
+
+/** A stand-in entry of the catalog, as the API lists it when its state file is configured. */
+export const standInEntry = (provider: string, family: CatalogItem['family'], lane: CatalogItem['lane'], requirements: Partial<CatalogItem['requirements']> = {}): CatalogItem =>
+  catalogEntry(provider, family, lane, requirements);
 
 /** Mona with another role in the agency. */
 export const asRole = (role: 'owner' | 'admin' | 'analyst' | 'client_viewer', routes: Record<string, Answer>): Record<string, Answer> => ({

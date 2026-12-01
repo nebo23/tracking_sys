@@ -70,6 +70,20 @@ REVIEW_015 = date(2027, 11, 21)
 # Specification 017-C verification (D-103) and the annual review it sets.
 VERIFIED_017 = date(2026, 11, 28)
 REVIEW_017 = date(2027, 11, 28)
+# Specification 021-B1.1 verification (D-118). The review is due before the end of support
+# of the pinned GraphQL Admin API version 2026-10 (2027-10-16), so an unreviewed adapter
+# leaves the registry first.
+VERIFIED_021B = date(2026, 11, 29)
+REVIEW_021B = date(2027, 9, 30)
+# Specification 021-IG-P verification (D-122) and the annual review it sets.
+VERIFIED_021P = date(2026, 11, 30)
+REVIEW_021P = date(2027, 11, 30)
+# Specification 021-A3.1 verification (D-122) and the annual review it sets.
+VERIFIED_021A31 = date(2026, 11, 30)
+REVIEW_021A31 = date(2027, 11, 30)
+# Specification 021-A3.2 verification (D-122 WA-2) and the annual review it sets.
+VERIFIED_021A32 = date(2026, 12, 1)
+REVIEW_021A32 = date(2027, 12, 1)
 
 RULES: tuple[ProviderRule, ...] = (
     ProviderRule(
@@ -282,18 +296,83 @@ RULES: tuple[ProviderRule, ...] = (
         "calcom.webhooks",
         "booking.record",
         "Booking IDs, event type, schedule and status only, 13 months after the last update "
-        "(D-068 E9); no attendee, answer, note or meeting link",
+        "(D-068 E9); no attendee, answer, note or meeting link; a lead link only through the "
+        "hidden ts_ref one-time form reference (021-A3.0, D-129), never a token in a field",
         "Workspace deletion (017); the source is disabled to stop intake; subject erasure clears "
         "the link",
         "HMAC-SHA256 webhooks (x-cal-signature-256) under the client's write-only secret, over "
         "HTTPS (020)",
         "The client's own Cal.com account and webhook; no Cal.com API key and no outbound call; "
         "a booking is never revenue",
-        ("W-1", "W-2", "W-3", "W-4"),
-        "015",
+        ("W-1", "W-2", "W-3", "W-4", "fact-sheet-021-a3-0-form-references section 1"),
+        "015, 021-A3.0",
         REVERIFIED_015,
         RuleStatus.CURRENT,
         REVIEW_015,
+    ),
+    ProviderRule(
+        "tally",
+        "tally.webhooks",
+        "event.content",
+        "One trusted lead_signal event per submission whose hidden ts_ref redeems a one-time "
+        "form reference of a subject with attribution consent (021-A3.0, D-129), kept as other "
+        "events (004); delivery rows 30 days (D-068 E9); no answer, file, PDF link, token or "
+        "respondent detail",
+        "Workspace deletion (017); the source is disabled to stop intake; subject erasure "
+        "deletes the event",
+        "HMAC-SHA256 base64 webhooks (Tally-Signature) under the form owner's signing secret, "
+        "over the raw body or Tally's re-serialized JSON (WA-1), over HTTPS (020); one form per "
+        "source",
+        "The client's own Tally account and form webhook; no Tally API key and no outbound "
+        "call; a submission is a lead, never revenue",
+        (
+            "fact-sheet-021-a3-1-tally sections 1 and 2",
+            "fact-sheet-021-a3-0-form-references section 1",
+        ),
+        "021-A3.1, 021-A3.0, 020",
+        VERIFIED_021A31,
+        RuleStatus.CURRENT,
+        REVIEW_021A31,
+    ),
+    ProviderRule(
+        "typeform",
+        "typeform.oauth_api",
+        "credential.token",
+        "Sealed access and rotating refresh tokens of the person's own Typeform account while the "
+        "forms connection is active; the account ID and alias only; the form IDs and titles "
+        "listed for a choice are not stored (021-A3.2)",
+        "Disconnect, reconnect, agency closure or the operator purge destroy the tokens and "
+        "disable the connection's Typeform sources",
+        "Authorization code grant with the client secret (no PKCE stated); one-week access "
+        "tokens and rotating refresh tokens (offline scope); no revocation endpoint is stated",
+        "forms:read to list the person's forms; webhooks:write only to register and remove the "
+        "webhook of a form the person chose, with Connect's callback and secret; no answer is "
+        "read through the API; the EU Responses Data Center is not supported; a live check "
+        "needs a paid Typeform plan (webhooks and hidden fields)",
+        ("fact-sheet-021-a3-2-typeform section 1",),
+        "021-A3.2, 020",
+        VERIFIED_021A32,
+        RuleStatus.CURRENT,
+        REVIEW_021A32,
+    ),
+    ProviderRule(
+        "typeform",
+        "typeform.webhooks",
+        "event.content",
+        "One trusted lead_signal event per response whose hidden ts_ref redeems a one-time form "
+        "reference of a subject with attribution consent (021-A3.0), kept as other events "
+        "(004); delivery rows 30 days (D-068 E9); no answer, file, variable or respondent detail",
+        "Workspace deletion (017); a disabled source answers 410 so Typeform turns the webhook "
+        "off; subject erasure deletes the event",
+        "Typeform-Signature (sha256= and the base64 HMAC-SHA256 of the raw body) under the "
+        "secret Connect registered, over HTTPS (020); one form per source",
+        "The person's own Typeform form and the webhook Connect registered on it; a response "
+        "is a lead, never revenue",
+        ("fact-sheet-021-a3-2-typeform sections 1 and 2", "fact-sheet-021-a3-0-form-references"),
+        "021-A3.2, 020",
+        VERIFIED_021A32,
+        RuleStatus.CURRENT,
+        REVIEW_021A32,
     ),
     ProviderRule(
         "whatsapp",
@@ -333,6 +412,69 @@ RULES: tuple[ProviderRule, ...] = (
         VERIFIED_017,
         RuleStatus.CURRENT,
         REVIEW_017,
+    ),
+    ProviderRule(
+        "instagram",
+        "instagram.business_discovery",
+        "public_profile.observation",
+        "Public counts of tracked Business or Creator accounts and of their 25 most recent "
+        "posts, 395 days after their day (D-122 IP-4); no caption, biography, website or "
+        "media file",
+        "Removing the profile, the account owner's request or the agency purge: delete at "
+        "once (Platform Terms 3.d)",
+        "Facebook Login for Business user token (instagram_basic, pages_show_list, "
+        "pages_read_engagement, instagram_manage_insights), 60 days, no refresh; Platform "
+        "Rate Limiting with X-App-Usage; age-gated accounts are not returned",
+        "Public data labelled public, never joined to people, consent or revenue; "
+        "development mode with the owner's role; Advanced Access and Business "
+        "Verification before customer agencies (owner access track)",
+        ("fact-sheet-021-igp sections 1, 2, 4 and 6",),
+        "021-IG-P, 020",
+        VERIFIED_021P,
+        RuleStatus.CURRENT,
+        REVIEW_021P,
+    ),
+    ProviderRule(
+        "shopify",
+        "shopify.admin_api",
+        "commerce.transaction_fact",
+        "Transaction-level facts of store orders (IDs, kind, status, gateway, manual and test "
+        "flags, presentment amount and currency, times, parent) while the store is connected, "
+        "at most 395 days after the last read (provisional, Q-012); posted revenue evidence "
+        "while the store is connected (D-118 SH-4, SH-7); protected customer data Level 1 "
+        "only: no name, address, email, phone, line item or payment detail",
+        "Disconnect, uninstall (app/uninstalled), agency closure or shop/redact erase the "
+        "store's facts and evidence and rebuild the client's ledger (SH-7)",
+        "Authorization code grant with expiring offline tokens (1 hour, 90-day rotating "
+        "refresh) over the GraphQL Admin API 2026-10; a disconnect uninstalls the app "
+        "(appUninstall)",
+        "One Connect app with public distribution; read_orders, and read_all_orders only "
+        "after Shopify approved it (D-118 A2); an IP allowlist, the app review, the protected "
+        "customer data review and HTTPS hosting (020) precede live use; no live call in B1.1",
+        ("fact-sheet-021-b1-1-shopify sections 1-2, 5-6",),
+        "021-B1.1, 020",
+        VERIFIED_021B,
+        RuleStatus.CURRENT,
+        REVIEW_021B,
+    ),
+    ProviderRule(
+        "shopify",
+        "shopify.privacy_webhooks",
+        "commerce.privacy_request",
+        "Compliance receipts 395 days (provisional, Q-012); a data request's order IDs until "
+        "the operator completes it; webhook digests 7 days; no payload, customer ID, email or "
+        "phone",
+        "customers/redact removes the person links of the listed orders; shop/redact erases "
+        "a store that is still connected; requests complete within 30 days",
+        "HMAC-SHA256 of the raw body under the app's client secret (X-Shopify-Hmac-Sha256, "
+        "base64), deduplicated by X-Shopify-Webhook-Id; notifications only trigger reads",
+        "Mandatory for App Store apps; app-specific subscriptions in the app configuration "
+        "with identifier-only payloads (include_fields); invalid signatures answer 401",
+        ("fact-sheet-021-b1-1-shopify sections 3-4",),
+        "021-B1.1, 020",
+        VERIFIED_021B,
+        RuleStatus.CURRENT,
+        REVIEW_021B,
     ),
     ProviderRule(
         "google",

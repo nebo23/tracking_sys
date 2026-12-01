@@ -10,6 +10,7 @@ import { returnErrorMessage } from '@/features/connections/returnErrors';
 import { cx } from '@/lib/cx';
 
 import { BookingsTab } from './BookingsTab';
+import { FormsTab } from './FormsTab';
 import { integrationTabs, type IntegrationTabId } from './tabs';
 import { ConversionsTab } from './ConversionsTab';
 import { PaymentsTab } from './PaymentsTab';
@@ -29,7 +30,7 @@ export function IntegrationsPage() {
   const { manager, client } = useClient();
   const search = route.useSearch();
   const navigate = route.useNavigate();
-  const tabs = manager ? integrationTabs : integrationTabs.filter((item) => item !== 'payments');
+  const tabs = manager ? integrationTabs : integrationTabs.filter((item) => item !== 'payments' && item !== 'forms');
   const tab = tabs.find((item) => item === search.tab) ?? tabs[0] ?? 'bookings';
   // The return from a provider is said once: the address keeps the tab and drops the outcome.
   const [{ outcome, failed }] = useState(() => ({ outcome: search.outcome, failed: search.failed }));
@@ -79,6 +80,11 @@ export function IntegrationsPage() {
           <TabPanel id="bookings">
             <BookingsTab />
           </TabPanel>
+          {manager ? (
+            <TabPanel id="forms">
+              <FormsTab />
+            </TabPanel>
+          ) : null}
           <TabPanel id="whatsapp">
             <WhatsappTab />
           </TabPanel>

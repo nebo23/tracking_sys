@@ -59,6 +59,9 @@ def live(authenticated_world, api, tmp_path, monkeypatch):
         "synthetic_youtube",
         "synthetic_meta_ads",
         "synthetic_meta_capi",
+        "synthetic_shopify",
+        "synthetic_instagram_public",
+        "synthetic_typeform",
     }
     lab.public = api.new_client(lab.config)
     return lab

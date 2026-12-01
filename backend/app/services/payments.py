@@ -159,9 +159,11 @@ class PaymentSourceAdmin(TenancyService):
         name: str,
         hmac_secret: str,
         live_integration_ids: Sequence[int],
+        confirm_no_overlap: bool = False,
     ) -> PaymentSource:
         actor = self._manager(agency_id, write=True)
         self.get_client(agency_id, client_id)
+        overlap = self._overlap(agency_id, client_id, confirm_no_overlap)
         if provider != "paymob" or region not in REGIONS:
             raise ValueError("Unsupported provider or region.")
         secret = _hmac_secret(hmac_secret)
@@ -184,7 +186,27 @@ class PaymentSourceAdmin(TenancyService):
         self.session.flush()
         _store_secret(self.session, keyring, source, secret, 1)
         self._audit(agency_id, "payment_source.created", "payment_source", source.id, client_id)
+        if overlap:
+            self._audit(
+                agency_id,
+                "payment_source.overlap_confirmed",
+                "payment_source",
+                source.id,
+                client_id,
+            )
         return source
+
+    # 021-B1.1 (D-118 A1, the reverse order): a payment source added or reactivated while a
+    # store of the client has a gateway with store authority needs the confirmation that the
+    # same payments do not also reach that store. Returns whether a confirmation was given.
+    def _overlap(self, agency_id: UUID, client_id: UUID, confirmed: bool) -> bool:
+        from app.services.commerce import store_authority_present
+
+        if not store_authority_present(self.session, agency_id, client_id):
+            return False
+        if not confirmed:
+            raise PaymentError("overlap_confirmation_required", 409)
+        return True
 
     def list(self, agency_id: UUID, client_id: UUID) -> list[PaymentSource]:
         self._manager(agency_id)
@@ -233,6 +255,7 @@ class PaymentSourceAdmin(TenancyService):
         name: str | None = None,
         status: str | None = None,
         live_integration_ids: Sequence[int] | None = None,
+        confirm_no_overlap: bool = False,
     ) -> PaymentSource:
         self._manager(agency_id, write=True)
         self.get_client(agency_id, client_id)
@@ -240,8 +263,20 @@ class PaymentSourceAdmin(TenancyService):
         if status is not None and status not in {"active", "disabled"}:
             raise ValueError("Invalid source status.")
         live = None if live_integration_ids is None else _live_integrations(live_integration_ids)
+        overlap = False
         if status == "active" and source.status != "active":
             require_paymob(self.settings, self._today())
+            # 021-B1.1 (D-118 A1): reactivating a source starts posting again.
+            overlap = self._overlap(agency_id, client_id, confirm_no_overlap)
+        elif (
+            live is not None
+            and source.status == "active"
+            and status != "disabled"
+            and set(live) - set(source.live_integration_ids)
+        ):
+            # Merge review R021B11-03: a newly declared live integration of an active source
+            # starts posting payments that a store gateway may also record.
+            overlap = self._overlap(agency_id, client_id, confirm_no_overlap)
         if name is not None:
             source.name = self._name(name)
         if status is not None:
@@ -250,6 +285,14 @@ class PaymentSourceAdmin(TenancyService):
             source.live_integration_ids = live
         source.updated_at = self.session.scalar(select(func.clock_timestamp()))
         self._audit(agency_id, "payment_source.updated", "payment_source", source.id, client_id)
+        if overlap:
+            self._audit(
+                agency_id,
+                "payment_source.overlap_confirmed",
+                "payment_source",
+                source.id,
+                client_id,
+            )
         return source
 
 

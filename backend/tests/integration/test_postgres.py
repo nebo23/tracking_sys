@@ -131,6 +131,15 @@ def test_postgresql_migration_cycle_and_runtime_permissions(
                 "billing_payments",
                 "billing_adjustments",
                 "billing_actions",
+                "commerce_transactions",
+                "commerce_gateways",
+                "commerce_privacy_requests",
+                "public_profiles",
+                "public_profile_observations",
+                "public_media",
+                "public_media_observations",
+                "installation_probes",
+                "continuity_handoffs",
             }, "Refuse an unknown database schema."
             # 0031 seeds the development plan and 0034 the billing_hold plan; they are the
             # only rows an empty database holds.

@@ -154,7 +154,10 @@ function CalcomSetup({ source, onClose }: { source: IntegrationSource; onClose: 
           <FormattedMessage id="integrations.calcom.setup.secret" />
         </li>
         <li>
-          <FormattedMessage id="integrations.calcom.setup.subject" values={{ field: <span className="u-mono u-ltr">ts_subject</span> }} />
+          <FormattedMessage id="integrations.calcom.setup.field" values={{ field: <span className="u-mono u-ltr">ts_ref</span> }} />
+        </li>
+        <li>
+          <FormattedMessage id="integrations.calcom.setup.reference" values={{ field: <span className="u-mono u-ltr">ts_ref</span>, method: <span className="u-mono u-ltr">continuityReference("cal_com")</span> }} />
         </li>
       </ol>
     </FormDialog>
@@ -188,7 +191,8 @@ function SourcesCard() {
     },
     onError: (failure) => setProblem(describeError(failure)),
   });
-  const rows = [...(sources.data ?? [])].sort((first, second) => first.created_at.localeCompare(second.created_at));
+  // Tally sources are forms (021-A3.1) and live on the Forms tab.
+  const rows = (sources.data ?? []).filter((source) => source.kind !== 'tally' && source.kind !== 'typeform').sort((first, second) => first.created_at.localeCompare(second.created_at));
   const say = (id: MessageId) => ({ label: <FormattedMessage id={id} />, text: intl.formatMessage({ id }) });
   const actionsOf = (source: IntegrationSource): RowAction[] => [
     ...(source.kind === 'cal_com' ? [{ id: 'setup', ...say('integrations.calcom.setupAction'), onAction: () => setSetup(source) }] : []),

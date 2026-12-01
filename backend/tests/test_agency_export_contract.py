@@ -81,6 +81,19 @@ EXCLUDED_TABLES = {
     "billing_payments",
     "billing_adjustments",
     "billing_actions",
+    # 021-B1.1 (D-118): provider-sourced store facts, the gateway decisions over them and the
+    # compliance receipts, like the other connector data and diagnostics.
+    "commerce_transactions",
+    "commerce_gateways",
+    "commerce_privacy_requests",
+    # 021-IG-P (D-122): public data read from Instagram, provider-sourced like other metrics.
+    "public_profiles",
+    "public_profile_observations",
+    "public_media",
+    "public_media_observations",
+    # 021-A2 (D-122): five-minute probe and handoff digests, never offboarding data.
+    "installation_probes",
+    "continuity_handoffs",
 }
 DIGEST = re.compile(r"digest|sha256|fingerprint|secret|token|key_bytes|ciphertext|public_key")
 

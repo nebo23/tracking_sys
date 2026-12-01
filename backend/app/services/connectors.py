@@ -56,6 +56,15 @@ the adapter describes it with the new grant, and a grant that cannot read it end
 with account_unavailable. The connection keeps the account's day zone, incremental windows
 overlap in that zone, and the pages of advertising streams are stored in the spend tables
 under the same fence as the checkpoint. The disconnect purge removes them.
+
+021-B1.1 (D-118) adds store providers. A connect names the store; the store's name builds
+the authorization, exchange, refresh and revocation calls. The callback query is verified
+before the code is exchanged, and, under a per-store advisory lock, a store already held by
+a connection that is not disconnected is refused before any exchange, because an exchange
+retires the other connection's tokens. Pages of commerce streams are stored as store facts
+and ledger evidence under the fence (app.commerce.store), and the ledger catches up after
+the page. A grant without read_all_orders limits the history to 60 days and refuses
+backfill (A2). The disconnect teardown erases the store's data and the ledger rebuilds (SH-7).
 """
 
 import base64
@@ -64,7 +73,8 @@ import hmac
 import logging
 import re
 import zlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
@@ -86,11 +96,12 @@ from sqlalchemy import (
 )
 from sqlalchemy import values as values_clause
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.advertising import outbox, spend
 from app.config import Settings
+from app.connectors import manifest
 from app.connectors.contracts import (
     UNAVAILABLE_REASONS,
     AccountSnapshot,
@@ -102,14 +113,6 @@ from app.connectors.contracts import (
     QuotaBucket,
     TokenGrant,
 )
-from app.connectors.instagram import InstagramProvider
-from app.connectors.meta_ads import MetaAdsProvider, MetaCapiProvider
-from app.connectors.synthetic import SyntheticProvider
-from app.connectors.synthetic_instagram import SyntheticInstagramProvider
-from app.connectors.synthetic_meta_ads import SyntheticMetaAdsProvider
-from app.connectors.synthetic_meta_capi import SyntheticMetaCapiProvider
-from app.connectors.synthetic_youtube import SyntheticYouTubeProvider
-from app.connectors.youtube import YouTubeProvider
 from app.models import (
     Agency,
     AgencyMembership,
@@ -123,6 +126,7 @@ from app.models import (
     ConnectorTokenSecret,
     ConnectorUsageRecord,
 )
+from app.models.connectors import COMMERCE_PROVIDERS
 from app.privacy.providers import feature_allowed, rule
 from app.privacy.token_secrets import (
     AAD_VERSION,
@@ -156,6 +160,8 @@ RETRY_CAP = timedelta(minutes=15)
 RATE_LIMIT_DEFAULT = 60
 RATE_LIMIT_CAP = 3600
 USAGE_LOCK_NAMESPACE = 9009
+# 021-B1.1: serializes the authorizations of one store (exclusive accounts).
+EXCLUSIVE_LOCK_NAMESPACE = 9118
 logger = logging.getLogger("tracking")
 
 
@@ -184,62 +190,114 @@ CALLBACK_ERRORS = frozenset(
 )
 
 
-# Provider rules that must be current before a live adapter is registered (003-C, D-025).
-LIVE_RULES = {
-    "instagram": ("meta.platform_data", "instagram.login_api"),
-    "youtube": ("youtube.authorized_analytics", "youtube.other_data"),
-    "meta_ads": ("meta.platform_data", "meta.marketing_api"),
-    "meta_capi": ("meta.platform_data", "meta.conversions_api"),
-}
+# Provider rules that must be current before a live adapter is registered (003-C, D-025),
+# declared in the provider manifest (021-H1).
+LIVE_RULES = manifest.LIVE_RULES
+
+
+def _rules_current(names: tuple[str, ...], today: date) -> bool:
+    return all(feature_allowed(rule(name), today).allowed for name in names)
 
 
 # Whether every provider rule a live adapter depends on allows it today.
 def rules_allow(provider: str, today: date) -> bool:
-    return all(feature_allowed(rule(name), today).allowed for name in LIVE_RULES[provider])
+    return _rules_current(LIVE_RULES[provider], today)
 
 
-# The adapters this process may use: the development synthetic providers when their state
-# file is configured, and the live Instagram (010-C, D-055), YouTube (011-C, D-060) and Meta
-# advertising (014-D, D-064) adapters when each is enabled and configured and its provider
-# rules are current. A rule that becomes
-# due for review takes effect when the registry is next built, at the API's or worker's next
-# start.
+# Why a provider of the manifest is not registered: its switch is off (for a stand-in, no
+# state file is configured) or one of its rules is not current. None when it is registered.
+def registration_reason(
+    entry: manifest.ProviderManifest, settings: Settings, today: date
+) -> Literal["switched_off", "rules_not_current"] | None:
+    if not entry.switch(settings):
+        return "switched_off"
+    if not _rules_current(entry.rules, today):
+        return "rules_not_current"
+    return None
+
+
+# The adapters this process may use, in manifest order (021-H1): the development synthetic
+# providers when their state file is configured, and the live Instagram (010-C, D-055),
+# YouTube (011-C, D-060), Meta advertising (014-D, D-064) and Shopify (021-B1.1, D-118)
+# adapters when each is enabled and configured and its provider rules are current. A rule that
+# becomes due for review takes effect when the registry is next built, at the API's or
+# worker's next start.
 def build_providers(settings: Settings, today: date | None = None) -> dict[str, ConnectorProvider]:
     registry: dict[str, ConnectorProvider] = {}
-    if settings.connector_synthetic_state is not None:
-        state = settings.connector_synthetic_state
-        registry["synthetic"] = SyntheticProvider(state)
-        registry["synthetic_instagram"] = SyntheticInstagramProvider(
-            state.with_name(state.stem + "-instagram" + state.suffix)
-        )
-        registry["synthetic_youtube"] = SyntheticYouTubeProvider(
-            state.with_name(state.stem + "-youtube" + state.suffix)
-        )
-        registry["synthetic_meta_ads"] = SyntheticMetaAdsProvider(
-            state.with_name(state.stem + "-meta-ads" + state.suffix)
-        )
-        registry["synthetic_meta_capi"] = SyntheticMetaCapiProvider(
-            state.with_name(state.stem + "-meta-capi" + state.suffix)
-        )
-    if settings.connector_instagram_enabled and rules_allow("instagram", today or now_utc().date()):
-        registry["instagram"] = InstagramProvider(
-            settings.instagram_app_id, settings.instagram_app_secret.get_secret_value()
-        )
-    if settings.connector_youtube_enabled and rules_allow("youtube", today or now_utc().date()):
-        registry["youtube"] = YouTubeProvider(
-            settings.youtube_client_id, settings.youtube_client_secret.get_secret_value()
-        )
-    # 014-D (D-064 D12): the Meta advertising adapters, each only while its rules are current.
-    if settings.connector_meta_ads_enabled:
-        meta = (
-            settings.meta_ads_app_id,
-            settings.meta_ads_app_secret.get_secret_value(),
-            settings.meta_ads_config_id,
-        )
-        for name, adapter in (("meta_ads", MetaAdsProvider), ("meta_capi", MetaCapiProvider)):
-            if rules_allow(name, today or now_utc().date()):
-                registry[name] = adapter(*meta)
+    for entry in manifest.MANIFESTS:
+        if registration_reason(entry, settings, today or now_utc().date()) is None:
+            registry[entry.provider] = entry.build(settings)
     return registry
+
+
+# 021-H1 (D-120, HE-02): what a client's members are offered when they connect an account.
+# A registered provider is available, or test_accounts_only while the operator has not stated
+# that its provider review lets any customer account connect (connector_customer_access), or
+# plan_limit_reached while the agency has no connection left on its plan. A live provider that
+# is not registered is listed as not_enabled with the reason; a stand-in that is not registered
+# is not listed. The requirements come from the adapter's capability: the account a connect
+# names, the agent approval version it carries (011 D13) and the account types it needs.
+@dataclass(frozen=True)
+class CatalogEntry:
+    provider: str
+    family: str
+    lane: str
+    availability: Literal["available", "test_accounts_only", "not_enabled", "plan_limit_reached"]
+    reason: Literal["switched_off", "rules_not_current"] | None
+    account: str | None
+    approval: str | None
+    account_types: tuple[str, ...]
+    synthetic: bool
+
+    @property
+    def connectable(self) -> bool:
+        return self.availability in {"available", "test_accounts_only"}
+
+
+def provider_catalog(
+    session: Session,
+    settings: Settings,
+    registry: Mapping[str, ConnectorProvider],
+    agency_id: UUID,
+    today: date | None = None,
+) -> list[CatalogEntry]:
+    try:
+        plans.require_capacity(session, agency_id, "connections")
+        full = False
+    except plans.PlanLimitReached:
+        full = True
+    day = today or now_utc().date()
+    entries = []
+    for entry in sorted(manifest.MANIFESTS, key=lambda item: item.synthetic):
+        provider = registry.get(entry.provider)
+        if provider is None and entry.synthetic:
+            continue
+        if provider is None:
+            availability = "not_enabled"
+            reason = registration_reason(entry, settings, day) or "rules_not_current"
+            capability = entry.capability(settings)
+        else:
+            reason, capability = None, provider.capability
+            if full:
+                availability = "plan_limit_reached"
+            elif entry.synthetic or entry.provider in settings.connector_customer_access:
+                availability = "available"
+            else:
+                availability = "test_accounts_only"
+        entries.append(
+            CatalogEntry(
+                provider=entry.provider,
+                family=entry.family,
+                lane=entry.lane,
+                availability=availability,
+                reason=reason,
+                account=capability.named_account,
+                approval=capability.agent_disclosure,
+                account_types=entry.account_types,
+                synthetic=entry.synthetic,
+            )
+        )
+    return entries
 
 
 # The stream names a provider synchronizes, in declaration order.
@@ -260,12 +318,19 @@ def provider_for(registry: Mapping[str, ConnectorProvider], name: str) -> Connec
 ACCOUNT_FORMS = {
     "ad_account": re.compile(r"act_[1-9][0-9]{0,19}"),
     "dataset": re.compile(r"[1-9][0-9]{0,19}"),
+    # 021-B1.1: a store, by its .myshopify.com name in lower case (fact sheet section 1).
+    "shop": re.compile(r"[a-z0-9][a-z0-9-]{0,99}\.myshopify\.com"),
 }
 
 
 def valid_account(capability: Capability, account: str | None) -> bool:
     form = ACCOUNT_FORMS.get(capability.named_account or "")
     return form is not None and isinstance(account, str) and form.fullmatch(account) is not None
+
+
+# The store name that a store adapter's calls carry (021-B1.1); other adapters receive none.
+def store_arguments(capability: Capability, account: str | None) -> dict[str, str | None]:
+    return {"account": account} if capability.named_account == "shop" else {}
 
 
 def require_keys(settings: Settings) -> LocalKeyring:
@@ -459,7 +524,12 @@ def dispose_grant(provider: ConnectorProvider, grant: TokenGrant, shared: bool =
         if token is None:
             continue
         try:
-            if provider.revoke(token, kind) != "done":
+            if (
+                provider.revoke(
+                    token, kind, **store_arguments(provider.capability, grant.external_account_id)
+                )
+                != "done"
+            ):
                 unresolved.add("unsupported")
         except ProviderError:
             unresolved.add("failed")
@@ -488,6 +558,11 @@ def start_disconnect(
     connection.destruction_status = connection.purge_status = "pending"
     connection.updated_at = now
     _cancel_open_runs(session, connection.id, now, "connection_inactive")
+    # 021-A3.2: the Typeform sources of a forms connection stop with it; a later delivery to
+    # them answers 410, so Typeform turns their webhooks off.
+    from app.services.typeform_forms import disable_connection_sources
+
+    disable_connection_sources(session, connection.id, now)
     from app.services.report_exports import revoke_exports
 
     # 016-C (D-095 D7): the connection's exports are revoked at once, whatever the cause; the
@@ -566,6 +641,8 @@ class ConnectorAdmin(TenancyService):
                 raise ConnectorError("reconnect_not_available", 409)
             provider_name, expected = connection.provider, connection.generation
         provider = provider_for(self.registry, provider_name)
+        if provider.capability.named_account == "shop" and isinstance(account, str):
+            account = account.lower()
         required = provider.capability.agent_disclosure
         if required is not None and agent_disclosure != required:
             raise ConnectorError("agent_approval_required", 422)
@@ -608,6 +685,7 @@ class ConnectorAdmin(TenancyService):
             ),
             redirect_uri=self.settings.connector_redirect_uri,
             scopes=provider.capability.scopes,
+            **store_arguments(provider.capability, account),
         )
         return url, binding
 
@@ -666,6 +744,10 @@ class ConnectorAdmin(TenancyService):
             capability = provider_for(self.registry, connection.provider).capability
             spec = capability.stream_spec(stream)
             assert spec is not None
+            # 021-B1.1 (A2): a grant without the provider's full-history scope reads only
+            # its recent window, so no backfill can be honest.
+            if capability.history_limited(connection.granted_scopes):
+                raise ConnectorError("history_limited", 409)
             if days is None or not 1 <= days <= spec.history_days:
                 raise ConnectorError("invalid_backfill", 422)
             checkpoint = self.session.scalar(
@@ -989,7 +1071,53 @@ def _describe(
     return snapshot
 
 
+def _account_key(provider: str, account: str) -> int:
+    return zlib.crc32(f"{provider}\0{account}".encode()) & 0x7FFFFFFF
+
+
+# 021-B1.1: hold the account's advisory lock (a session-level lock on its own connection)
+# from before the exchange until the installation has committed, and refuse an account
+# that a connection which is not disconnected holds, other than the reconnect target. The
+# refusal comes before any exchange, because a store's new grant retires the tokens of the
+# grant another connection holds. A lock that cannot be taken in time is retryable.
+@contextmanager
+def _exclusive(
+    engine: Engine, capability: Capability, authorization: "_Authorization"
+) -> Iterator[None]:
+    account = authorization.requested_account
+    if not capability.exclusive_account or not account:
+        yield
+        return
+    key = _account_key(capability.provider, account)
+    connection = engine.connect()
+    try:
+        try:
+            connection.execute(select(func.pg_advisory_lock(EXCLUSIVE_LOCK_NAMESPACE, key)))
+        except DBAPIError:
+            raise ConnectorError("provider_unavailable", 503) from None
+        try:
+            query = select(ConnectorConnection.id).where(
+                ConnectorConnection.provider == capability.provider,
+                ConnectorConnection.external_account_id == account,
+                ConnectorConnection.status != "disconnected",
+            )
+            if authorization.connection_id is not None:
+                query = query.where(ConnectorConnection.id != authorization.connection_id)
+            taken = connection.execute(query.limit(1)).first() is not None
+            connection.commit()
+            if taken:
+                raise ConnectorError("account_already_connected", 409)
+            yield
+        finally:
+            connection.rollback()
+            connection.execute(select(func.pg_advisory_unlock(EXCLUSIVE_LOCK_NAMESPACE, key)))
+            connection.commit()
+    finally:
+        connection.close()
+
+
 # Complete a provider callback. Raises ConnectorError with a callback code on any refusal.
+# 021-B1.1: query carries the callback's parameters for adapters that verify them.
 def complete_authorization(
     engine: Engine,
     settings: Settings,
@@ -998,10 +1126,32 @@ def complete_authorization(
     binding: str | None,
     code: str,
     session_token: str | None,
+    query: tuple[tuple[str, str], ...] = (),
 ) -> CallbackResult:
     authorization = _consume(engine, settings, raw_state, binding, session_token)
     provider = provider_for(registry, authorization.provider)
     keyring = require_keys(settings)
+    if provider.capability.callback_signature:
+        try:
+            provider.verify_callback(query, authorization.requested_account or "")
+        except Exception:  # noqa: BLE001 - every refusal is the same fixed answer
+            raise ConnectorError("connection_failed", 400) from None
+    with _exclusive(engine, provider.capability, authorization):
+        return _authorize(
+            engine, settings, provider, keyring, authorization, raw_state, code, session_token
+        )
+
+
+def _authorize(
+    engine: Engine,
+    settings: Settings,
+    provider: ConnectorProvider,
+    keyring: LocalKeyring,
+    authorization: _Authorization,
+    raw_state: str,
+    code: str,
+    session_token: str | None,
+) -> CallbackResult:
     try:
         grant = provider.exchange(
             code=code,
@@ -1009,6 +1159,7 @@ def complete_authorization(
                 pkce_verifier(settings, raw_state) if provider.capability.pkce else None
             ),
             redirect_uri=settings.connector_redirect_uri,
+            **store_arguments(provider.capability, authorization.requested_account),
         )
     except ProviderError as error:
         unavailable = error.kind in {ErrorKind.RETRYABLE, ErrorKind.RATE_LIMITED}
@@ -1675,7 +1826,7 @@ def _refresh(
     if usage is None:
         return None, outcome
     try:
-        grant = provider.refresh(secret)
+        grant = provider.refresh(secret, **store_arguments(provider.capability, claim.account))
     except ProviderError as error:
         _settle(engine, usage, error.kind.value, clock())
         if error.kind is ErrorKind.UNAUTHORIZED:
@@ -1732,6 +1883,11 @@ def _store_page(
             _finish(session, claim, "canceled", now, reason or "fenced")
             return "discarded"
         advertising = spec is not None and spec.storage == "advertising"
+        commerce = spec is not None and spec.storage == "commerce"
+        if commerce:
+            from app.commerce import store as commerce_store
+
+            commerce_store.store_page(session, connection, claim.run_id, page, now)
         if advertising:
             context = spend.PageContext(
                 claim.agency_id,
@@ -1743,7 +1899,7 @@ def _store_page(
                 claim.day_zone,
             )
             spend.store_page(session, connection, context, page, now)
-        for record in () if advertising else page.records:
+        for record in () if advertising or commerce else page.records:
             attributes = {
                 name: value for name, value in record.attributes.items() if name in allowed
             }
@@ -2040,6 +2196,10 @@ def _execute(
         spec = capability.stream_spec(claim.stream)
         sweep = spec is not None and spec.inventory and page.next_cursor is None
         outcome = _store_page(engine, claim, page, clock(), capability, complete=not sweep)
+        if spec is not None and spec.storage == "commerce" and outcome in ("stored", "succeeded"):
+            from app.commerce import store as commerce_store
+
+            commerce_store.after_page(engine, claim.agency_id, claim.client_id)
         if outcome == "stored_last":
             outcome = _sweep(engine, settings, provider, claim, access or "", clock)
             if outcome != "swept":
@@ -2361,7 +2521,7 @@ def _claim_teardowns(
     now: datetime,
     limit: int,
     agency_id: UUID | None = None,
-) -> list[tuple[UUID, str, list[_Outstanding], bool]]:
+) -> list[tuple[UUID, str, list[_Outstanding], bool, str | None]]:
     # 017-B (D-098 D11): the operator command tears down one agency's connections only.
     scope = () if agency_id is None else (ConnectorConnection.agency_id == agency_id,)
     with Session(engine, expire_on_commit=False) as session, session.begin():
@@ -2396,7 +2556,15 @@ def _claim_teardowns(
             shared = _account_shared(
                 session, connection.provider, connection.external_account_id, connection.id
             )
-            claimed.append((connection.id, connection.provider, outstanding, shared))
+            claimed.append(
+                (
+                    connection.id,
+                    connection.provider,
+                    outstanding,
+                    shared,
+                    connection.external_account_id,
+                )
+            )
         return claimed
 
 
@@ -2458,6 +2626,12 @@ def _finalize(engine: Engine, connection_id: UUID, clock: Callable[[], datetime]
             delete(ConnectorRecord).where(ConnectorRecord.connection_id == connection.id)
         )
         spend.purge(session, connection.id)
+        # 021-B1.1 (SH-7): a store's facts, gateways and evidence are erased, and the
+        # client's ledger is reset for its rebuild, in the same transaction.
+        if connection.provider in COMMERCE_PROVIDERS:
+            from app.commerce import erasure
+
+            erasure.erase_connection(session, connection, now)
         outbox.end_connection(session, connection.id, now)
         _cancel_open_runs(session, connection.id, now, "connection_inactive")
         session.flush()
@@ -2522,7 +2696,7 @@ def run_teardowns(
         return now if now is not None else now_utc()
 
     counts: dict[str, int] = {}
-    for connection_id, provider_name, outstanding, shared in _claim_teardowns(
+    for connection_id, provider_name, outstanding, shared, account in _claim_teardowns(
         engine, keyring, clock(), limit, agency_id
     ):
         provider = registry.get(provider_name)
@@ -2534,12 +2708,18 @@ def run_teardowns(
                 _record_revocation(engine, item.secret_id, "shared")
                 continue
             try:
-                outcome = provider.revoke(item.token, item.kind)
+                outcome = provider.revoke(
+                    item.token, item.kind, **store_arguments(provider.capability, account)
+                )
             except ProviderError:
                 continue
             _record_revocation(engine, item.secret_id, outcome)
         result = _finalize(engine, connection_id, clock)
         counts[result] = counts.get(result, 0) + 1
+        if result == "disconnected" and provider_name in COMMERCE_PROVIDERS:
+            from app.commerce import erasure
+
+            erasure.after_erasure(engine, connection_id)
     return counts
 
 
@@ -2556,6 +2736,13 @@ def process_connectors(
     schedule: bool = True,
 ) -> dict[str, dict[str, int]]:
     result = {"teardown": run_teardowns(engine, settings, registry, limit=limit, now=now)}
+    # 021-B1.1 (SH-7): ledger rebuilds after a store erasure continue here, bounded; the
+    # step reports only when a client was behind.
+    from app.commerce import erasure
+
+    rebuilds = erasure.continue_rebuilds(engine)
+    if rebuilds:
+        result["ledger"] = rebuilds
     if schedule:
         result["schedule"] = {
             **expire_reconnects(engine, settings, registry, now=now),
@@ -2563,6 +2750,13 @@ def process_connectors(
             **schedule_syncs(engine, settings, registry, now=now),
         }
     result["sync"] = run_syncs(engine, settings, registry, limit=limit, now=now)
+    # 021-IG-P (D-122 IP-5): the bounded read of due public profiles; reports only when a
+    # reader is registered.
+    from app.services.public_profiles import read_public_profiles
+
+    public = read_public_profiles(engine, settings, registry, now=now)
+    if public:
+        result["public"] = public
     return result
 
 

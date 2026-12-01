@@ -3,8 +3,11 @@
 Pure functions only: no database and no network. parse_calcom reads a verified Cal.com webhook
 body (sources W-1 to W-4 of the second-round entry review) and parse_contract the bookings of the
 provider-neutral signed webhook contract. Both keep only the booking ID, the previous ID of a
-reschedule, the event type, the schedule, the occurrence time and an optional pseudonymous
-subject token; names, emails, phones, answers, notes and meeting links never leave this module.
+reschedule, the event type, the schedule, the occurrence time and an optional link value: for
+Cal.com the one-time form reference of the hidden booking question ts_ref (021-A3.0, D-129),
+for the contract the pseudonymous subject token of the server-to-server body. A token in a
+Cal.com booking field is never read, because Cal.com prefills fields from the booking address.
+Names, emails, phones, answers, notes and meeting links never leave this module.
 
 derive_state computes a booking chain's state from its minimal events, so every delivery order
 of the same events gives the same booking (T-52). The current booking ID is the last ID of the
@@ -44,8 +47,9 @@ RANK = {
     "cancelled": 4,
     "completed": 5,
 }
-SUBJECT_FIELD = "ts_subject"
+REFERENCE_FIELD = "ts_ref"
 SUBJECT_TOKEN = re.compile(r"sbj_[A-Za-z0-9_-]{43}")
+FORM_REFERENCE = re.compile(r"tsr_[A-Za-z0-9_-]{43}")
 REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}")
 
 
@@ -66,7 +70,8 @@ class Event:
     occurred_at: datetime
     start_at: datetime | None
     end_at: datetime | None
-    subject_token: str | None = None  # used once for the link; never stored
+    subject_token: str | None = None  # contract body only; used once for the link, never stored
+    reference: str | None = None  # Cal.com ts_ref; redeemed once for the link, never stored
 
 
 @dataclass(frozen=True)
@@ -101,8 +106,17 @@ def _token(value: Any) -> str | None:
     return value if isinstance(value, str) and SUBJECT_TOKEN.fullmatch(value) else None
 
 
+def _reference(value: Any) -> str | None:
+    return value if isinstance(value, str) and FORM_REFERENCE.fullmatch(value) else None
+
+
 def _event(
-    kind: str, item: Mapping[str, Any], fields: Mapping[str, str], occurred: Any, token: Any
+    kind: str,
+    item: Mapping[str, Any],
+    fields: Mapping[str, str],
+    occurred: Any,
+    token: Any = None,
+    reference: Any = None,
 ) -> Event:
     ref = _ref(item.get(fields["ref"]))
     previous = _ref(item.get(fields["previous"])) if kind == "rescheduled" else None
@@ -126,6 +140,7 @@ def _event(
         start_at,
         end_at,
         _token(token),
+        _reference(reference),
     )
 
 
@@ -146,7 +161,8 @@ CONTRACT_FIELDS = {
 
 
 # A verified Cal.com body. MEETING_ENDED uses a flat payload (W-2); every other trigger nests the
-# booking in payload. The subject token comes from the hidden booking field ts_subject (W-4).
+# booking in payload. The one-time form reference comes from the hidden booking question ts_ref
+# (W-4, D-129); a subject token in any booking field is ignored.
 def parse_calcom(body: Mapping[str, Any]) -> Event:
     trigger = body.get("triggerEvent")
     if trigger not in CALCOM_TRIGGERS:
@@ -156,12 +172,12 @@ def parse_calcom(body: Mapping[str, Any]) -> Event:
     if not isinstance(item, Mapping):
         raise Invalid("invalid_booking")
     responses = item.get("responses")
-    token = None
+    reference = None
     if isinstance(responses, Mapping):
-        field = responses.get(SUBJECT_FIELD)
-        token = field.get("value") if isinstance(field, Mapping) else field
+        field = responses.get(REFERENCE_FIELD)
+        reference = field.get("value") if isinstance(field, Mapping) else field
     occurred = body.get("createdAt") or item.get("createdAt")
-    return _event(kind, item, CALCOM_FIELDS, occurred, token)
+    return _event(kind, item, CALCOM_FIELDS, occurred, reference=reference)
 
 
 # A booking of the signed webhook contract: {"type": "booking.<kind>", "id", "occurred_at",

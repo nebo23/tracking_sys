@@ -75,10 +75,13 @@ from app.models import (
     Booking,
     CollectedEvent,
     CollectionSubject,
+    CommercePrivacyRequest,
+    CommerceTransaction,
     ConnectorConnection,
     ConnectorOAuthTransaction,
     ConnectorRecord,
     ConnectorWebhookDelivery,
+    ContinuityHandoff,
     ConversionAcknowledgement,
     ConversionDelivery,
     CrmDeal,
@@ -88,6 +91,7 @@ from app.models import (
     IdentityHandoff,
     IdentityLink,
     IngestionSourceSecret,
+    InstallationProbe,
     IntegrationDelivery,
     IntegrationSourceSecret,
     MailOutbox,
@@ -95,6 +99,9 @@ from app.models import (
     PasswordCredential,
     PaymentCallbackDiagnostic,
     PaymentSourceSecret,
+    PublicMedia,
+    PublicMediaObservation,
+    PublicProfileObservation,
     ReportExport,
     ReportExportContent,
     RevenueImport,
@@ -106,6 +113,7 @@ from app.models import (
 )
 from app.services.collection import LOCK_NAMESPACE as CLIENT_LOCK_NAMESPACE
 from app.services.collection import client_lock_key
+from app.services.continuity import ENDED_GRACE
 
 # Session-level advisory lock in PostgreSQL's two-key space, which does not overlap the 64-bit
 # keys of the registration and verification email locks: (specification 003, job).
@@ -277,6 +285,46 @@ def targets(settings: LifecycleSettings) -> tuple[Target, ...]:
     def whatsapp_messages(cutoff: datetime) -> ColumnElement[bool]:
         return WhatsappMessage.received_at < before(
             settings.whatsapp_message_retention_days, cutoff
+        )
+
+    # 021-B1.1 (D-118, provisional under Q-012): store transaction facts 395 days after their
+    # last read, and compliance request receipts 395 days after receipt.
+    def commerce_facts(cutoff: datetime) -> ColumnElement[bool]:
+        return CommerceTransaction.last_read_at < before(
+            settings.commerce_fact_retention_days, cutoff
+        )
+
+    def commerce_requests(cutoff: datetime) -> ColumnElement[bool]:
+        return CommercePrivacyRequest.received_at < before(
+            settings.commerce_request_retention_days, cutoff
+        )
+
+    # 021-IG-P (D-122 IP-4): public profile and post observations 395 days after their day, and
+    # posts 395 days after they were last seen (with their remaining observations).
+    def profile_days(cutoff: datetime) -> ColumnElement[bool]:
+        return PublicProfileObservation.observed_on < (
+            before(settings.public_profile_retention_days, cutoff).date()
+        )
+
+    def media_days(cutoff: datetime) -> ColumnElement[bool]:
+        return PublicMediaObservation.observed_on < (
+            before(settings.public_profile_retention_days, cutoff).date()
+        )
+
+    def public_posts(cutoff: datetime) -> ColumnElement[bool]:
+        return PublicMedia.last_seen_at < before(settings.public_profile_retention_days, cutoff)
+
+    # 021-A2 (D-122, H-01 and GP-03): probes and continuity handoffs one hour after they end.
+    def probes(cutoff: datetime) -> ColumnElement[bool]:
+        return (
+            func.coalesce(InstallationProbe.consumed_at, InstallationProbe.expires_at)
+            < cutoff - ENDED_GRACE
+        )
+
+    def continuity(cutoff: datetime) -> ColumnElement[bool]:
+        return (
+            func.coalesce(ContinuityHandoff.consumed_at, ContinuityHandoff.expires_at)
+            < cutoff - ENDED_GRACE
         )
 
     # 017-C (D-103 D7, D6; provisional under Q-012): billing events 395 days after receipt, and
@@ -469,6 +517,33 @@ def targets(settings: LifecycleSettings) -> tuple[Target, ...]:
         Target("bookings", Booking, Booking.id, bookings),
         Target("crm_deals", CrmDeal, CrmDeal.id, deals),
         Target("whatsapp_messages", WhatsappMessage, WhatsappMessage.id, whatsapp_messages),
+        Target(
+            "commerce_transactions",
+            CommerceTransaction,
+            CommerceTransaction.id,
+            commerce_facts,
+        ),
+        Target(
+            "commerce_privacy_requests",
+            CommercePrivacyRequest,
+            CommercePrivacyRequest.id,
+            commerce_requests,
+        ),
+        Target(
+            "public_profile_observations",
+            PublicProfileObservation,
+            PublicProfileObservation.id,
+            profile_days,
+        ),
+        Target(
+            "public_media_observations",
+            PublicMediaObservation,
+            PublicMediaObservation.id,
+            media_days,
+        ),
+        Target("public_media", PublicMedia, PublicMedia.id, public_posts),
+        Target("installation_probes", InstallationProbe, InstallationProbe.id, probes),
+        Target("continuity_handoffs", ContinuityHandoff, ContinuityHandoff.id, continuity),
         Target("billing_events", BillingEvent, BillingEvent.id, billing_events),
         Target("billing_checkouts", BillingCheckout, BillingCheckout.id, billing_checkouts),
         Target("auth_rate_limits", AuthRateLimit, AuthRateLimit.bucket_key, rate_limits),

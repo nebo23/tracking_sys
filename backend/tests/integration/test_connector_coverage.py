@@ -111,6 +111,8 @@ def test_009c_coverage_and_metric_states(lab, api):
             "covered_from": None,
             "complete_through": None,
             "history_limit_days": 30,
+            # 021-B1.1 (A2): only a store grant without read_all_orders is limited.
+            "history_limited": False,
         }
     ]
     assert _metrics(body) == {
@@ -134,6 +136,7 @@ def test_009c_coverage_and_metric_states(lab, api):
         "covered_from": _iso(NEWEST - 3 * DAY),
         "complete_through": _iso(NEWEST),
         "history_limit_days": 30,
+        "history_limited": False,
     }
     assert _metrics(body) == {
         "impressions": "available",

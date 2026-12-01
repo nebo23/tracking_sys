@@ -14,6 +14,8 @@ export type SyncRequest = components['schemas']['SyncRequestResponse'];
 export type CostState = components['schemas']['CostState'];
 export type ConnectInput = components['schemas']['ConnectInput'];
 export type ProviderId = ConnectInput['provider'];
+export type ConnectionProviderItem = components['schemas']['ConnectionProviderItem'];
+export type ProviderFamily = ConnectionProviderItem['family'];
 export type AgentApproval = components['schemas']['AgentApproval'];
 
 const scope = (agencyId: string, clientId: string) => ({ params: { path: { agency_id: agencyId, client_id: clientId } } });
@@ -39,6 +41,18 @@ export const clientSummaryQuery = (agencyId: string, clientId: string) =>
   queryOptions({
     queryKey: tenantKey(agencyId, 'clients', 'connections', clientId),
     queryFn: () => call(api.GET('/agencies/{agency_id}/clients/{client_id}/connections', scope(agencyId, clientId))),
+    staleTime: 60_000,
+  });
+
+/**
+ * The providers a person may be offered for this client (021-H1): each one's family, how it
+ * connects, whether it can be connected now and what a connect needs. A provider the API has not
+ * registered is listed with the reason; nothing here is a secret or a setting value.
+ */
+export const connectionProvidersQuery = (agencyId: string, clientId: string) =>
+  queryOptions({
+    queryKey: clientKey(agencyId, clientId, 'connection-providers'),
+    queryFn: () => call(api.GET('/agencies/{agency_id}/clients/{client_id}/connection-providers', scope(agencyId, clientId))),
     staleTime: 60_000,
   });
 

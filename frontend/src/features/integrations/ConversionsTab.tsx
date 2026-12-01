@@ -28,7 +28,7 @@ import { ErrorNotice, Notice } from '@/components/Notice';
 import { RowMenu, type RowAction } from '@/components/RowMenu';
 import { Moment } from '@/components/Time';
 import { ConnectDialog } from '@/features/connections/ConnectDialog';
-import { datasetProviders, isDataset } from '@/features/connections/providers';
+import { isDataset } from '@/features/connections/providers';
 import { reasonMessage } from '@/features/tracking/rules';
 import type { MessageId } from '@/i18n';
 import { focusFirstInvalid } from '@/lib/focusFirstInvalid';
@@ -291,7 +291,7 @@ function DestinationsCard() {
       ) : null}
       {dialog ? <DestinationDialog destination={dialog === 'new' ? null : dialog} datasets={dialog === 'new' ? free : datasets} onClose={() => setDialog(null)} /> : null}
       {connecting ? (
-        <ConnectDialog agencyId={agencyId} clientId={clientId} clientName={client.name} providers={datasetProviders} place="integrations" onClose={() => setConnecting(false)} />
+        <ConnectDialog agencyId={agencyId} clientId={clientId} clientName={client.name} place="integrations" onClose={() => setConnecting(false)} />
       ) : null}
       {turningOff ? (
         <ConfirmDialog

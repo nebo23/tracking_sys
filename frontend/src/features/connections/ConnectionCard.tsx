@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { FormattedMessage, useIntl } from 'react-intl';
 
-import { connectionsKey, coverageQuery, reconnect, type Connection, type CostState, type Coverage, type StreamCoverage, type SyncState } from '@/api/connections';
+import { connectionProvidersQuery, connectionsKey, coverageQuery, reconnect, type Connection, type CostState, type Coverage, type StreamCoverage, type SyncState } from '@/api/connections';
 import { describeError, type ErrorMessage } from '@/api/errors';
 import { Badge } from '@/components/Badge';
 import { Icon } from '@/components/Icon';
@@ -16,8 +16,9 @@ import { DisconnectDialog } from './DisconnectDialog';
 import { connectionErrors } from './errors';
 import { leaveForProvider } from './leaveForProvider';
 import { ProviderMark, useProviderName } from './ProviderMark';
-import { providerOf } from './providers';
+import { isStore, providerOf } from './providers';
 import { ReconnectDialog } from './ReconnectDialog';
+import { StorePayments } from './StorePayments';
 import { StreamLabel, SyncDialog, type SyncRequested } from './SyncDialog';
 import { anythingToRequest, coveragePollInterval, hasOpenRun } from './syncRules';
 
@@ -209,12 +210,14 @@ export function ConnectionCard({ agencyId, clientId, connection, manager }: Conn
   const queryClient = useQueryClient();
   const providerName = useProviderName()(connection.provider);
   const provider = providerOf(connection.provider);
+  const store = isStore(connection.provider);
   const [problem, setProblem] = useState<ErrorMessage | null>(null);
   // The news of an accepted request, with the time of the coverage the card held when it came.
   const [requested, setRequested] = useState<(SyncRequested & { basis: number }) | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
-  const [approving, setApproving] = useState(false);
+  // The approval version the provider's catalog entry names, while its dialog is open.
+  const [approving, setApproving] = useState<string | null>(null);
   const scope = { agencyId, clientId };
 
   const coverage = useQuery({
@@ -234,17 +237,21 @@ export function ConnectionCard({ agencyId, clientId, connection, manager }: Conn
 
   const again = useMutation({
     mutationFn: () => reconnect(agencyId, clientId, connection.id, null),
-    onSuccess: ({ authorization_url: address }) => setProblem(leaveForProvider(address, scope)),
+    onSuccess: ({ authorization_url: address }) =>
+      setProblem(leaveForProvider(address, store ? { ...scope, store: true } : scope)),
     async onError(failure) {
       setProblem(describeError(failure, connectionErrors));
       await refresh();
     },
   });
 
-  const startReconnect = () => {
+  const startReconnect = async () => {
     setProblem(null);
-    // A provider that needs the account holder's approval asks for it again.
-    if (provider?.approval != null) setApproving(true);
+    // A provider that needs the account holder's approval asks for it again, in the version its
+    // catalog entry names (021-H1). Without the catalog the API answers what is missing.
+    const catalog = await queryClient.fetchQuery(connectionProvidersQuery(agencyId, clientId)).catch(() => null);
+    const approval = catalog?.find((item) => item.provider === connection.provider)?.requirements.approval ?? null;
+    if (approval !== null) setApproving(approval);
     else if (!again.isPending) again.mutate();
   };
 
@@ -255,6 +262,8 @@ export function ConnectionCard({ agencyId, clientId, connection, manager }: Conn
   };
 
   const account = connection.account?.label ?? connection.account?.external_account_id;
+  // A store that Shopify lets read only its recent orders (D-118 A2).
+  const limited = coverage.isSuccess ? coverage.data.streams.find((stream) => stream.history_limited) : undefined;
   const titleId = `connection-${connection.id}`;
   const canSync = manager && connection.status === 'active';
   const actions: ReactNode[] = [];
@@ -275,7 +284,7 @@ export function ConnectionCard({ agencyId, clientId, connection, manager }: Conn
         type="button"
         className={cx('c-btn c-btn--primary c-btn--sm', again.isPending && 'is-loading')}
         aria-busy={again.isPending || undefined}
-        onClick={startReconnect}
+        onClick={() => void startReconnect()}
       >
         {again.isPending ? <span className="c-spinner" aria-hidden="true" /> : null}
         <FormattedMessage id="connections.reconnect" />
@@ -377,6 +386,12 @@ export function ConnectionCard({ agencyId, clientId, connection, manager }: Conn
         {coverage.isSuccess && connection.status === 'active' && coverage.data.freshness === 'never_synced' ? (
           <Pending coverage={coverage.data} manager={manager} />
         ) : null}
+        {/* A store that Shopify lets read only its recent orders says so (D-118 A2). */}
+        {store && limited ? (
+          <Notice tone="warning" quiet title={<FormattedMessage id="connections.store.limited.title" values={{ days: limited.history_limit_days }} />}>
+            <FormattedMessage id="connections.store.limited.text" values={{ days: limited.history_limit_days }} />
+          </Notice>
+        ) : null}
         {coverage.isSuccess ? (
           <dl className="c-dl">
             <dt>
@@ -423,6 +438,9 @@ export function ConnectionCard({ agencyId, clientId, connection, manager }: Conn
             )}
           </dl>
         ) : null}
+        {store && connection.status !== 'disconnecting' ? (
+          <StorePayments agencyId={agencyId} clientId={clientId} connection={connection} manager={manager} />
+        ) : null}
       </div>
 
       {actions.length > 0 ? <div className="c-card__footer">{actions}</div> : null}
@@ -450,7 +468,7 @@ export function ConnectionCard({ agencyId, clientId, connection, manager }: Conn
         />
       ) : null}
       {approving ? (
-        <ReconnectDialog agencyId={agencyId} clientId={clientId} connection={connection} providerName={providerName} onClose={() => setApproving(false)} />
+        <ReconnectDialog agencyId={agencyId} clientId={clientId} connection={connection} providerName={providerName} disclosure={approving} onClose={() => setApproving(null)} />
       ) : null}
     </article>
   );

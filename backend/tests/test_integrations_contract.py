@@ -21,11 +21,12 @@ from app.integrations.bookings import (
 from app.integrations.deals import parse_deal
 
 TOKEN = "sbj_" + "S" * 43
+REFERENCE = "tsr_" + "R" * 43
 
 
 def test_calcom_events_keep_only_booking_fields():
     # T-54: names, emails, phones, answers, notes and meeting links never leave the parser.
-    event = parse_calcom(calcom("BOOKING_CREATED", "uid-1", subject_token=TOKEN))
+    event = parse_calcom(calcom("BOOKING_CREATED", "uid-1", reference=REFERENCE))
     assert (event.kind, event.ref, event.previous_ref, event.event_type_ref) == (
         "created",
         "uid-1",
@@ -34,7 +35,7 @@ def test_calcom_events_keep_only_booking_fields():
     )
     assert event.occurred_at == datetime(2026, 11, 10, 9, 0, tzinfo=UTC)
     assert event.start_at == datetime(2026, 11, 12, 10, 0, tzinfo=UTC)
-    assert event.subject_token == TOKEN
+    assert (event.reference, event.subject_token) == (REFERENCE, None)
     assert not any(value in repr(event) for value in FORBIDDEN)
     moved = parse_calcom(calcom("BOOKING_RESCHEDULED", "uid-2", previous="uid-1"))
     assert (moved.kind, moved.previous_ref) == ("rescheduled", "uid-1")
@@ -74,12 +75,25 @@ def test_calcom_refusals(body, error):
 
 def test_invalid_subject_tokens_are_dropped():
     assert (
-        parse_calcom(calcom("BOOKING_CREATED", "uid-3", subject_token="short")).subject_token
-        is None
-    )
-    assert (
         parse_contract(booking_event("created", "b-1", subject_token=TOKEN)).subject_token == TOKEN
     )
+    assert (
+        parse_contract(booking_event("created", "b-1", subject_token="short")).subject_token is None
+    )
+
+
+def test_calcom_reads_only_a_one_time_reference_never_a_token():
+    # D-129: Cal.com prefills booking fields from the booking address, so a token in a booking
+    # field is never read; only the hidden ts_ref with the tsr_ form links.
+    token_only = parse_calcom(calcom("BOOKING_CREATED", "uid-3", subject_token=TOKEN))
+    assert (token_only.subject_token, token_only.reference) == (None, None)
+    for value in ("short", TOKEN, "tsr_" + "R" * 42, "tsr_" + "R" * 43 + "\n"):
+        parsed = parse_calcom(calcom("BOOKING_CREATED", "uid-4", reference=value))
+        assert parsed.reference is None, value
+    plain = calcom("BOOKING_CREATED", "uid-5")
+    plain["payload"]["responses"]["ts_ref"] = REFERENCE  # a plain value, as for other fields
+    assert parse_calcom(plain).reference == REFERENCE
+    assert parse_contract(booking_event("created", "b-2")).reference is None
 
 
 def _events():

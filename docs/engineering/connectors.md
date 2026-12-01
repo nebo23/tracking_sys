@@ -16,6 +16,7 @@ Connectors need the D-025 token keyring of the [event collection guide](event-co
 | `TRACKING_INSTAGRAM_APP_ID`, `TRACKING_INSTAGRAM_APP_SECRET` | The Meta app's Instagram app ID (digits) and app secret, kept only in the ignored `.env` and required when the adapter is enabled. The 010-B feasibility tool reads the same values. |
 | `TRACKING_CONNECTOR_YOUTUBE_ENABLED` | Registers the live YouTube adapter (011-C) when true, with the client ID and secret set and the `youtube.authorized_analytics` and `youtube.other_data` rules current. Default false. Turning it off is the kill switch. |
 | `TRACKING_YOUTUBE_CLIENT_ID`, `TRACKING_YOUTUBE_CLIENT_SECRET` | The connector's own Google Web client (`...apps.googleusercontent.com`) and secret, kept only in the ignored `.env`. The client must differ from the Google sign-in and Gmail sender clients. The 011-B feasibility tool reads the same values. |
+| `TRACKING_CONNECTOR_CUSTOMER_ACCESS` | 021-H1: a JSON list of the live providers whose provider review lets any customer account connect, for example `["instagram"]` once Meta grants Advanced Access (010-D). The server cannot see a provider's review state; until a provider is listed, the catalog offers it as `test_accounts_only`. Only live provider names are accepted. Default `[]`. |
 
 The synthetic provider never makes network calls. Its authorization URL uses the reserved `.invalid` domain. Tests approve it with `SyntheticProvider.approve`, which stands in for the provider's consent page and returns the code that the provider would send to the callback.
 
@@ -108,7 +109,7 @@ D-055 adds `instagram`, the adapter for the Instagram API with Instagram Login (
 | Tokens | No PKCE and no revocation endpoint; the long-lived token refreshes itself through `ig_refresh_token`. |
 | Signed requests | Verified with the app secret and accepted for 24 hours after Meta signed them. |
 
-Meta redirects only to an HTTPS redirect URI registered on the app, so a browser connect through `/connectors/oauth/callback` needs the API hosted at such an address (020), where the deauthorize and data deletion URLs are registered as well. Until App Review, Advanced Access and Business Verification (010-D), Meta's development mode lets only people with a role on the app authorize it, and live use stays with owner-authorized test accounts. The tests use the in-memory `backend/tests/instagram_graph.py`; nothing in the suite contacts Meta.
+Meta redirects only to an HTTPS redirect URI registered on the app, so a browser connect through `/connectors/oauth/callback` needs the API hosted at such an address (020), where the deauthorize and data deletion URLs are registered as well. Until App Review, Advanced Access and Business Verification (010-D), Meta's development mode lets only people with a role on the app authorize it, and live use stays with owner-authorized test accounts. D-121 adds the owner's own professional account on the owner's workstation. There the local relay `https://localhost/connectors/oauth/callback` (`python -m app.callback_relay`) forwards Meta's redirect to the loopback callback; see the [local live guide](local-live.md). The tests use the in-memory `backend/tests/instagram_graph.py`; nothing in the suite contacts Meta.
 
 ## YouTube providers (011-A and 011-C)
 D-058 and D-060 add two providers:
@@ -146,10 +147,10 @@ Both follow:
 - **Adapter switched off or rules past their review date.** While `TRACKING_CONNECTOR_YOUTUBE_ENABLED` is false (the kill switch), or while either provider rule is past its review date (2027-11-18), the registry has no `youtube` provider. Its connections are then neither synced nor checked, and the grace purge skips them. Run the operator purge within 30 days of switching the adapter off (P-1 III.D.2), and renew the rule review before 2027-11-18.
 - **Rejected client.** While Google rejects the connector's client (`connector_client_rejected` in the log), connections keep their data without a working authorization check. Within 30 days (P-1), either repair the client, for example by aligning `TRACKING_YOUTUBE_CLIENT_SECRET` with the console after a secret rotation, or run the operator purge.
 
-Google accepts the loopback callback, so a browser connect through `/connectors/oauth/callback` works locally. While the Google Cloud project is in Testing:
+Google accepts the loopback callback, so a browser connect through `/connectors/oauth/callback` works locally. Google also accepts the relay address of D-121. While the Google Cloud project is in Testing:
 - only its test users can authorize;
 - refresh tokens last 7 days;
-- live use stays with the owner's test channels until 011-D.
+- live use stays with the owner's test channels and, under D-121, the owner's own channel on the owner's workstation ([local live guide](local-live.md)) until 011-D.
 
 The tests use the in-memory `backend/tests/youtube_api.py` and the synthetic adapter; nothing in the suite contacts Google.
 
@@ -160,3 +161,64 @@ D-064 adds four providers, documented in the [advertising guide](advertising.md)
 - **Advertising storage.** Spend streams store their pages in `ad_accounts`, `ad_objects` and `ad_spend_facts` under the fence of the checkpoint, never in `connector_records`.
 - **Delivery providers.** A delivery provider declares no streams and is never synchronized; the worker command adds a bounded delivery step, which needs the token and tombstone keyrings and otherwise reports `not_configured` (see [Configuration](#configuration)).
 - **Teardown.** The disconnect purge also removes spend rows, cancels open deliveries and disables the destination.
+
+## Provider manifest and catalog (021-H1)
+D-120 approves the hybrid connect engine's catalog (HE-02 to HE-04; see the [proposal](../../specs/021-growth-backlog/hybrid-connect-engine.md)). Every provider is declared once in `app.connectors.manifest`: its identifier, family (`social`, `advertising`, `conversions`, `commerce`, `public`, `test`), lane (`authorized`, `guided`, `public_profile`, `import`), synthetic twin, the operator switch, the provider rules of `LIVE_RULES`, how its adapter and capability are built, the account types it needs and whether `app.connector_purge` applies to it. `build_providers` registers, in manifest order, every entry whose switch is on and whose rules are current.
+
+`GET /agencies/{agency_id}/clients/{client_id}/connection-providers`, for readers with `client:read`, describes what a client's members may be offered: each provider's family, lane, availability (`available`, `test_accounts_only`, `not_enabled` with `switched_off` or `rules_not_current`, `plan_limit_reached`), its requirements (the named account, the agent approval version, the account types) and whether it is a stand-in. The connect dialog renders from it, so a provider that cannot be connected shows its reason before the click, and the Analyze pages find social and advertising accounts by family. `ConnectInput.provider` is any provider name of the form `^[a-z][a-z0-9_]{0,31}$`; one that is not registered answers `404 provider_unavailable`.
+
+The conformance kit (`backend/tests/connector_kit.py`, run by `tests/test_connector_conformance.py`) holds every manifest entry and every adapter with its synthetic twin to the same checks: the manifest's capability is the adapter's own, the provider is admitted by the connection constraints, a live provider's twin has the same family, lane, named account, approval, streams and stream metrics, a social provider's metrics match the reporting catalog, the authorization URL carries state, redirect URI and PKCE exactly as declared, a refused code raises, a grant names its account and every required scope and hides its tokens, refresh works where declared, streams page to the end and resume their cursors, absent values carry closed reasons, a rate limit is rate-limited or retryable, revocation matches its scope, and declared webhooks, signed requests and callback signatures accept a valid input and reject a changed one.
+
+### Adding a provider
+1. Write the eight-point fact sheet of `specs/021-growth-backlog/provider-readiness.md` from current official documentation, and record the owner's decision.
+2. Write the adapter and its synthetic twin against `app.connectors.contracts`; the twin answers the same streams and metrics with synthetic data and contacts nobody.
+3. Add its provider rules to `app.privacy.providers`, and its manifest entry (with `twin`, `rules`, `account_types` and `purgeable`) to `app.connectors.manifest`; add the operator switch and credentials to `app.config.Settings` and the provider name to `CUSTOMER_ACCESS_PROVIDERS`.
+4. Add the provider names to the connection constraints with one constraint-only migration (HE-03) and to `PROVIDERS` in `app.models.connectors`.
+5. For a social provider, add its reporting family to `app.reporting.catalog`.
+6. Add its subject to `tests/test_connector_conformance.py`: the adapter wired to an in-memory stand-in of the provider, with its consent, refusal and rate-limit hooks; run the kit.
+7. Add its name, the sentence of what it reads and its mark (or none) to `frontend/src/features/connections/providers.ts` and the English and Arabic strings; the catalog does the rest of the interface.
+8. Add the owner's live-check guide (D-120 f).
+
+## Store providers (021-B1.1)
+D-118 adds `synthetic_shopify` (development, from the same state setting with the suffix `-shopify`) and the live `shopify` (`app.connectors.shopify`, GraphQL Admin API `2026-10`), which stays off unless `TRACKING_CONNECTOR_SHOPIFY_ENABLED` is set with its client ID and secret. They are documented in the [commerce guide](commerce.md). The runtime extensions they need:
+- **Named store.** A connect names the store by its `.myshopify.com` address (`named_account = "shop"`), and that address builds the authorization, exchange, refresh and revoke calls. The OAuth transaction keeps it in `requested_account`, widened to 128 characters by `0035_shopify_commerce`.
+- **Signed callback.** `callback_signature`: the callback route passes the whole query to the adapter, which verifies Shopify's HMAC and the store before anything else; a failure is the fixed outcome `connection_failed`.
+- **One live connection per store.** `exclusive_account`: under a per-store advisory lock, a store held by any connection that is not `disconnected` is refused with `account_already_connected` before the code is exchanged, backed by the partial unique index `uq_connector_connections_live_store`.
+- **Limited history.** `limited_history`: a grant without `read_all_orders` reads 60 days, reports `history_limited: true` in the coverage of its streams, and refuses backfills with `409 history_limited`.
+- **Commerce storage.** Store pages are stored as transaction facts and revenue evidence under the fence of the checkpoint, never in `connector_records`; a store's notifications only queue reads.
+- **Teardown.** The teardown erases the store's facts, evidence and dependent attribution through `erase_commerce_connection(uuid)`, and the worker rebuilds the client's ledger.
+
+## Instagram public profiles (021-IG-P)
+D-122 approves IP-1 to IP-7 of the [IG-P entry review](../../specs/021-growth-backlog/entry-review-021-igp.md), after the [fact sheet](../../specs/021-growth-backlog/fact-sheet-021-igp.md) showed that Business Discovery is not available through Instagram Login.
+
+**The reader.** The reader is the provider `instagram_public` (`app.connectors.instagram_public`), with its stand-in `synthetic_instagram_public` (from the synthetic state setting with the suffix `-instagram-public`).
+- Its family is `public` and its lane is `authorized`.
+- Its capability declares `reader`: it has no stream, so the runtime schedules no synchronization for it, and nothing of the reader's own account is stored.
+- It connects through Facebook Login for Business on the owner's Meta app, with a configuration that grants a user token with `instagram_basic`, `pages_show_list`, `pages_read_engagement` and `instagram_manage_insights` (`config_id`, `response_type=code`).
+- The exchange turns the short-lived token into the 60-day long-lived one (`fb_exchange_token`), checks it with `debug_token`, and keeps the one Instagram professional account of the granted Pages (`/me/accounts`). No linked account, or several, ends the connect with `account_unavailable`; the interface then names the rule.
+- There is no refresh and no revocation endpoint. An expired or refused token makes the reader `reconnect_required`, and the person removes the app in Facebook's settings.
+- The adapter stays off unless `TRACKING_CONNECTOR_INSTAGRAM_PUBLIC_ENABLED` is set with `TRACKING_INSTAGRAM_PUBLIC_APP_ID`, `TRACKING_INSTAGRAM_PUBLIC_APP_SECRET` and `TRACKING_INSTAGRAM_PUBLIC_CONFIG_ID` (digits), and it is registered only while the rules `meta.platform_data` and `instagram.business_discovery` are current (verified 2026-11-30, reviewed by 2027-11-30).
+
+**Reads.** `discover` reads one username with the allowlisted fields only: the account's `id`, `followers_count`, `follows_count` and `media_count`; and for each of its 25 most recent posts, its `id`, `media_type`, `media_product_type`, `timestamp`, `permalink`, `like_count`, `comments_count` and `view_count`. No caption, biography, website or media file is requested.
+- Every count carries a state. `hidden` is a like, comment or reel view count that the owner hides. `not_returned` is a `follows_count` that Meta does not mark public, or the views of a post that is not a reel. A missing count is never 0.
+- An account that Meta does not return (age-gated, personal, private, unknown or refused) is `unavailable`.
+- Platform Rate Limiting codes, and an `X-App-Usage` of 80 percent or more, raise a rate-limited error, which defers the provider's reads in that pass.
+- The worker step of `app.services.connectors.process_connectors` (`read_public_profiles`, 20 profiles per pass) reads each profile once a day. The reader of a profile is the active reader connected for its own client, or otherwise the agency's earliest connected active reader of an active client (IP-2); the API names a reader only to the client that holds it.
+
+**Routes.** All routes are under `/agencies/{agency_id}/clients/{client_id}/public-profiles` (`contracts/openapi.json`):
+- `GET` (client:read) lists the profiles, the reader's state and the limits. The agency's use is shown to Owners and Admins only.
+- `POST` (Owner or Admin) adds `{"platform": "instagram", "username": ...}`. The username has 1 to 30 characters `[A-Za-z0-9._]` and is kept in lower case. The refusals are `409 profile_exists` and `409 profile_limit_reached` (10 per client, 50 per agency, under the agency lock). The action is audited as `public_profile.added`.
+- `GET /{id}?days=1..90` (client:read) returns the daily counts and the 25 most recent posts with their latest counts.
+- `DELETE /{id}` (Owner or Admin) deletes the profile with every observation and post at once, audited as `public_profile.removed`.
+- `POST /{id}/read` (Owner or Admin) queues one more read, at most one per hour. A read asked within the hour answers `429 read_too_soon` with `Retry-After`; without a usable reader the answer is `409 reader_missing` or `409 reader_reconnect_required`.
+
+**Storage and lifecycle.** Migration `0036_public_profiles` adds `public_profiles`, `public_profile_observations` (one row per day; the day's last read wins), `public_media` and `public_media_observations`. Each count has a state column, checked by the database.
+- If another Instagram account now holds a followed username, the earlier account's observations and posts are cleared.
+- The lifecycle job deletes observations 395 days after their day, and posts 395 days after they were last seen (`TRACKING_PUBLIC_PROFILE_RETENTION_DAYS`, IP-4).
+- The agency purge deletes all four tables. They are public data, so they are excluded from the agency export, and they are never joined to people, consent, events, the ledger or attribution.
+
+**Interface.** The Connections page has a Public profiles section: the reader's state, with connect, reconnect and disconnect for this client's reader; the followed accounts with their counts; adding by username, with or without the @; one manual read per hour; and removal after a confirmation. The reader does not appear in the account grid or in the account dialog. Analyze, Content has a Public profiles panel with the latest counts and the recent posts. Both name every hidden or missing value.
+
+**Conformance.** The kit's declaration checks hold that `reader` is declared exactly for the `public` family, without streams, delivery or a named account. Its behavior checks read a public profile through each reader: every count has a state, and a value only when observed. They also confirm that an unknown username is unavailable and that a rate limit is rate-limited or retryable.
+
+**Follow-ups.** Meta's Unified Login is "the recommended setup for new integrations" (fact sheet section 1). D-122 records an evaluation of it for later; IG-P uses Facebook Login for Business (IP-1). The owner's live check is in [live-checks/instagram-public.md](live-checks/instagram-public.md).

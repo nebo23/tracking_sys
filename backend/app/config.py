@@ -30,6 +30,17 @@ PROJECT_ROOT = BACKEND_ROOT.parent
 PADDLE_API_KEY = re.compile(r"pdl_(live|sdbx)_apikey_[a-z0-9]{26}_[A-Za-z0-9]{22}_[A-Za-z0-9]{3}")
 PADDLE_CLIENT_TOKEN = re.compile(r"(test|live)_[A-Za-z0-9]{27}")
 PADDLE_WEBHOOK_SECRET = re.compile(r"pdl_ntfset_[!-~]{5,245}")
+# The live providers that TRACKING_CONNECTOR_CUSTOMER_ACCESS may name (021-H1); a unit test
+# keeps this list equal to the live entries of app.connectors.manifest.
+CUSTOMER_ACCESS_PROVIDERS = (
+    "instagram",
+    "youtube",
+    "meta_ads",
+    "meta_capi",
+    "shopify",
+    "instagram_public",
+    "typeform",
+)
 
 
 # Read and validate database connection settings shared by the API, worker, and migrations.
@@ -174,6 +185,12 @@ class Settings(DatabaseSettings):
     # budgets (Q-004).
     connector_sync_interval_hours: int = Field(default=24, ge=1, le=168)
     connector_connection_daily_units: int = Field(default=100, ge=1, le=100000)
+    # 021-H1 (D-120, HE-02): the live providers whose provider review lets any customer account
+    # connect, for example after Meta App Review grants Advanced Access (010-D) or Google
+    # verifies the app (011-D). The server cannot see a provider's review state, so the
+    # operator states it; until then a registered live provider is offered as
+    # test_accounts_only, which only accounts with a role on the provider's app can use.
+    connector_customer_access: list[str] = Field(default_factory=list, max_length=32)
     # Instagram API with Instagram Login (specification 010-C, D-055). The live adapter stays
     # off unless explicitly enabled with the Meta app's ID and secret from ignored .env, and it
     # is registered only while the Meta and Instagram provider rules are current. Until App
@@ -198,6 +215,32 @@ class Settings(DatabaseSettings):
     meta_ads_app_id: str = ""
     meta_ads_app_secret: SecretStr = SecretStr("")
     meta_ads_config_id: str = ""
+    # Shopify stores (specification 021-B1.1, D-118). The live adapter stays off unless
+    # explicitly enabled with the Connect app's client ID and secret from ignored .env, and it
+    # is registered only while the Shopify provider rules are current. read_all_orders is
+    # requested only while shopify_all_orders_approved states that Shopify approved the scope
+    # for the app (amendment A2); otherwise a store's history is limited to 60 days. B1.1 makes
+    # no live call.
+    # 021-IG-P (D-122 IP-1): the Instagram public-profile reader through Facebook Login for
+    # Business on the owner's Meta app, off by default and registered only while the
+    # meta.platform_data and instagram.business_discovery rules are current. The Meta app ID
+    # and secret and the login configuration ID (a user-token configuration granting
+    # instagram_basic, pages_show_list, pages_read_engagement and instagram_manage_insights)
+    # stay in ignored .env.
+    connector_instagram_public_enabled: bool = False
+    instagram_public_app_id: str = ""
+    instagram_public_app_secret: SecretStr = SecretStr("")
+    instagram_public_config_id: str = ""
+    connector_shopify_enabled: bool = False
+    shopify_client_id: str = ""
+    shopify_client_secret: SecretStr = SecretStr("")
+    shopify_all_orders_approved: bool = False
+    # Typeform forms (specification 021-A3.2, D-122 WA-2): the OAuth app's client ID and
+    # secret stay in ignored .env; the adapter is registered only while switched on and the
+    # typeform.oauth_api and typeform.webhooks rules are current.
+    connector_typeform_enabled: bool = False
+    typeform_client_id: str = ""
+    typeform_client_secret: SecretStr = SecretStr("")
     # Paymob payments (specification 015-B, D-067 decision D12). The Paymob source type stays
     # off unless explicitly enabled, and it is usable only while the payments.processor_records
     # and paymob.accept provider rules are current. Merchant HMAC secrets are entered through
@@ -210,6 +253,14 @@ class Settings(DatabaseSettings):
     # entered or issued through the API and sealed under the token keyring.
     integrations_calcom_enabled: bool = False
     integrations_webhook_enabled: bool = False
+    # Tally form submissions (specification 021-A3.1, D-122): off unless enabled, and usable only
+    # while the tally.webhooks rule is current. The form owner's signing secret is entered through
+    # the API and sealed under the token keyring. Nothing calls Tally.
+    integrations_tally_enabled: bool = False
+    # The public HTTPS origin providers deliver to when Connect registers a webhook itself
+    # (021-A3.2, Typeform): the owner's tunnel for a live check, the production API host
+    # under 020. Empty means no webhook is registered. HTTP only on loopback.
+    integrations_public_origin: str = ""
     # WhatsApp Cloud API referrals (specification 015-E, D-068 E7 and E11). The intake stays off
     # unless enabled with the Meta app secret (signatures) and a verify token (the handshake)
     # from ignored .env, and it is usable only while the whatsapp.cloud_api rule is current.
@@ -326,6 +377,15 @@ class Settings(DatabaseSettings):
     # The connector callback must be the fixed route on this API (HTTP only on loopback), and
     # the synthetic provider exists only in development.
     def _validate_connectors(self) -> None:
+        # The names of live providers of the manifest (app.connectors.manifest), which cannot
+        # be imported here; a stand-in is always offered to everyone.
+        for name in self.connector_customer_access:
+            if name not in CUSTOMER_ACCESS_PROVIDERS:
+                raise ValueError(
+                    "TRACKING_CONNECTOR_CUSTOMER_ACCESS names live providers only: "
+                    + ", ".join(CUSTOMER_ACCESS_PROVIDERS)
+                    + "."
+                )
         callback = urlsplit(self.connector_redirect_uri)
         loopback = callback.hostname in {"127.0.0.1", "localhost", "::1"}
         if (
@@ -338,6 +398,21 @@ class Settings(DatabaseSettings):
             or callback.password
         ):
             raise ValueError("The connector callback must be this API's fixed callback route.")
+        if self.integrations_public_origin:
+            public = urlsplit(self.integrations_public_origin)
+            local = public.hostname in {"127.0.0.1", "localhost", "::1"}
+            if (
+                public.scheme not in {"http", "https"}
+                or (public.scheme == "http" and not local)
+                or not public.hostname
+                or public.path
+                or public.query
+                or public.fragment
+                or public.username
+                or public.password
+                or "*" in self.integrations_public_origin
+            ):
+                raise ValueError("The public integrations origin must be an exact HTTPS origin.")
         if self.connector_complete_url:
             target = urlsplit(self.connector_complete_url)
             origin = f"{target.scheme}://{target.netloc}"
@@ -390,6 +465,52 @@ class Settings(DatabaseSettings):
                     "The Meta advertising connectors require the app ID, secret and login "
                     "configuration ID."
                 )
+        if self.connector_instagram_public_enabled:
+            app_id, config_id = self.instagram_public_app_id, self.instagram_public_config_id
+            secret = self.instagram_public_app_secret.get_secret_value()
+            if not (
+                app_id.isascii()
+                and app_id.isdigit()
+                and len(app_id) <= 32
+                and config_id.isascii()
+                and config_id.isdigit()
+                and len(config_id) <= 32
+                and secret.isascii()
+                and secret.isprintable()
+                and secret.strip() == secret
+                and 1 <= len(secret) <= 128
+            ):
+                raise ValueError(
+                    "The Instagram public-profile reader requires the Meta app ID, secret and "
+                    "login configuration ID."
+                )
+        if self.connector_shopify_enabled:
+            client = self.shopify_client_id
+            secret = self.shopify_client_secret.get_secret_value()
+            if not (
+                client.isascii()
+                and client.isalnum()
+                and 1 <= len(client) <= 64
+                and secret.isascii()
+                and secret.isprintable()
+                and secret.strip() == secret
+                and 8 <= len(secret) <= 128
+            ):
+                raise ValueError("The Shopify connector requires the app's client ID and secret.")
+        if self.connector_typeform_enabled:
+            client = self.typeform_client_id
+            secret = self.typeform_client_secret.get_secret_value()
+            if not (
+                client.isascii()
+                and client.isprintable()
+                and client.strip() == client
+                and 1 <= len(client) <= 128
+                and secret.isascii()
+                and secret.isprintable()
+                and secret.strip() == secret
+                and 8 <= len(secret) <= 256
+            ):
+                raise ValueError("The Typeform connector requires the app's client ID and secret.")
         if self.whatsapp_enabled:
             secrets = (
                 self.whatsapp_app_secret.get_secret_value(),
@@ -565,6 +686,13 @@ class LifecycleSettings(DatabaseSettings):
     deal_retention_days: int = Field(default=395, ge=0, le=395)
     # 015-E (D-068 E9): WhatsApp referral messages 395 days after receipt.
     whatsapp_message_retention_days: int = Field(default=395, ge=0, le=395)
+    # 021-B1.1 (D-118, provisional development values under Q-012): store transaction facts
+    # 395 days after their last read, and compliance request receipts 395 days after receipt.
+    commerce_fact_retention_days: int = Field(default=395, ge=0, le=395)
+    commerce_request_retention_days: int = Field(default=395, ge=0, le=395)
+    # 021-IG-P (D-122 IP-4): public profile and post observations 395 days after their day, and
+    # posts 395 days after they were last seen.
+    public_profile_retention_days: int = Field(default=395, ge=0, le=395)
     # 017-C (D-103 D7, provisional under Q-012): Paddle events 395 days after receipt, and open
     # or expired checkouts 30 days after their expiry.
     billing_event_retention_days: int = Field(default=395, ge=0, le=395)

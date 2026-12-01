@@ -146,6 +146,9 @@ def populate_direct(
                 "destination",
                 "delivery",
                 "agency_export",
+                "public_profile",
+                "public_media",
+                "handoff_subject",
             )
         }
     )
@@ -248,6 +251,39 @@ def populate_direct(
             f"{SEALED})",
             {},
         ),
+        # 021-A2 (D-122): a probe and a continuity handoff.
+        (
+            "INSERT INTO installation_probes (id, agency_id, client_id, source_id, origin, "
+            "capability_digest, protocol_version, created_at, expires_at) VALUES "
+            f"({common}, :webhook, 'https://www.agency-a.example.test', :probe_digest, 1, "
+            "now(), now() + interval '5 minutes')",
+            {"probe_digest": digest()},
+        ),
+        (
+            "INSERT INTO collection_subjects (id, agency_id, client_id, token_digest, "
+            "issuance_channel) VALUES (:handoff_subject, :agency, :client, :subject_digest, "
+            "'browser')",
+            {"subject_digest": digest()},
+        ),
+        (
+            "INSERT INTO continuity_handoffs (id, agency_id, client_id, source_id, "
+            "collection_subject_id, destination, destination_version, reference_digest, "
+            "consent_receipt_id, created_at, expires_at) VALUES "
+            f"({common}, :webhook, :handoff_subject, 'calendly', 1, :reference_digest, "
+            "gen_random_uuid(), now(), now() + interval '5 minutes')",
+            {"reference_digest": digest()},
+        ),
+        # 021-A3.1 (D-122): a lead event from the integration source (a Tally form).
+        (
+            "INSERT INTO collected_events (id, agency_id, client_id, event_id, event_type, "
+            "subject_id, channel, integration_source_id, trust_rank, occurred_at, "
+            "first_received_at, last_received_at, payload, fingerprint, consent_basis, "
+            "traffic_label, policy_version, expires_at) VALUES (gen_random_uuid(), :agency, "
+            ":client, gen_random_uuid(), 'lead_signal', :handoff_subject, 'webhook', "
+            ':integration, 2, now(), now(), now(), \'{"action": "form_submitted"}\'::jsonb, '
+            ":event_digest, ARRAY[]::uuid[], 'unclassified', '004.1', now() + interval '395 days')",
+            {"event_digest": digest()},
+        ),
         (
             "INSERT INTO link_utm_templates (id, agency_id, client_id, name, parameters) VALUES "
             f"({common}, 'Synthetic template', '{{}}'::jsonb)",
@@ -305,6 +341,34 @@ def populate_direct(
         (
             "INSERT INTO invitation_client_grants (agency_id, invitation_id, client_id) VALUES "
             "(:agency, :invitation, :client)",
+            {},
+        ),
+        # 021-IG-P (D-122): a tracked public profile with a day's counts and one post.
+        (
+            "INSERT INTO public_profiles (id, agency_id, client_id, platform, username, state, "
+            "added_by_membership_id, next_read_at) VALUES (:public_profile, :agency, :client, "
+            "'instagram', :username, 'active', :member, now() + interval '1 day')",
+            {"username": f"synthetic.{secrets.token_hex(4)}"},
+        ),
+        (
+            "INSERT INTO public_profile_observations (id, agency_id, client_id, profile_id, "
+            "observed_on, observed_at, followers_count, followers_state, follows_count, "
+            "follows_state, media_count, media_state) VALUES "
+            f"({common}, :public_profile, current_date, now(), 10, 'observed', NULL, "
+            "'not_returned', 1, 'observed')",
+            {},
+        ),
+        (
+            "INSERT INTO public_media (id, agency_id, client_id, profile_id, media_id, "
+            "first_seen_at, last_seen_at) VALUES (:public_media, :agency, :client, "
+            ":public_profile, '18000000000000001', now(), now())",
+            {},
+        ),
+        (
+            "INSERT INTO public_media_observations (id, agency_id, client_id, media_row_id, "
+            "observed_on, observed_at, like_count, like_state, comments_count, comments_state, "
+            f"view_count, view_state) VALUES ({common}, :public_media, current_date, now(), "
+            "NULL, 'hidden', 2, 'observed', NULL, 'not_returned')",
             {},
         ),
     ]

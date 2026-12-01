@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { grantConsent, sendPageView, signedPost } from './support/collect.ts';
+import { grantConsent, sendPageView, sendProbe, signedPost } from './support/collect.ts';
 import { newPerson, registered, signedInBrowser, withAgency } from './support/people.ts';
 import { stack } from './support/stack.ts';
 import { withClient } from './support/tenants.ts';
@@ -38,6 +38,25 @@ test('an owner sets up website tracking, sees what arrived and erases a visitor'
     const code = await install.getByRole('textbox', { name: 'Code for the page' }).inputValue();
     expect(code).toContain(`collector: "${stack.apiOrigin}"`);
     expect(code).toContain(`publicKey: "${publicKey}"`);
+
+    // 021-A2: the exact site comparison and a probe from the site, received by Connect.
+    const address = install.getByLabel('Address of the site you install on');
+    await address.fill('https://shop.olive.example/pricing');
+    await install.getByRole('button', { name: 'Compare with the registered sites' }).click();
+    await expect(install.getByText(/Enter the site without a page path/)).toBeVisible();
+    await address.fill('https://SHOP.olive.example');
+    await install.getByRole('button', { name: 'Compare with the registered sites' }).click();
+    await expect(install.getByText('This address is one of the sites registered on this source.')).toBeVisible();
+    await install.getByRole('button', { name: 'Start a check' }).click();
+    const command = await install.getByRole('textbox', { name: /Run this in the browser console/ }).inputValue();
+    const capability = /installationProbe\("(ipc_[A-Za-z0-9_-]{43})"\)/.exec(command)?.[1] ?? '';
+    expect(await sendProbe(publicKey, site, capability)).toBe('received');
+    await expect(install.getByText(/Connect received the probe from this site/)).toBeVisible({ timeout: 15000 });
+    const summary = await install.getByRole('textbox', { name: 'Support summary' }).inputValue();
+    expect(summary).toContain('probe=observed');
+    expect(summary).toContain('site_address=configured');
+    expect(summary).not.toContain('olive');
+    expect(summary).not.toContain(capability);
     await install.getByRole('button', { name: 'Done' }).click();
     await expect(rowWith(page, 'Main website').getByText('shop.olive.example')).toBeVisible();
   });

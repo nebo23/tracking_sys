@@ -9,8 +9,9 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 # processed callback and the 015-D booking and CRM callbacks (D-068) up to 64 KiB, the 015-E
 # WhatsApp notifications up to 3 MiB (Meta's documented maximum), the CSV preview and
 # commit up to 2 MiB, the 016-C branding logo up to 256 KiB (D-095 D11), and the 017-C Paddle
-# webhook up to 256 KiB (D-103 D7). Each entry is a method, a full-path pattern and a limit in
-# bytes; every other route keeps the default.
+# webhook up to 256 KiB (D-103 D7), the 021-B1.1 Shopify notifications up to 256 KiB
+# (D-118) and the 021-A3.2 Typeform responses up to 256 KiB. Each entry is a method, a
+# full-path pattern and a limit in bytes; every other route keeps the default.
 ROUTE_LIMITS: tuple[tuple[str, re.Pattern[str], int], ...] = (
     ("POST", re.compile(r"/payments/paymob/callback/[^/]+"), 65536),
     ("POST", re.compile(r"/integrations/(?:cal-com|webhook)/[^/]+"), 65536),
@@ -22,6 +23,11 @@ ROUTE_LIMITS: tuple[tuple[str, re.Pattern[str], int], ...] = (
     ),
     ("PUT", re.compile(r"/agencies/[^/]+/branding/logo"), 262144),
     ("POST", re.compile(r"/billing/paddle/webhook"), 262144),
+    # 021-B1.1 (D-118): Shopify notifications, compliance payloads included.
+    ("POST", re.compile(r"/connectors/webhooks/(?:synthetic_)?shopify"), 262144),
+    # 021-A3.2 (D-122 WA-2): Typeform responses carry every answer of the form, which Connect
+    # verifies and then ignores.
+    ("POST", re.compile(r"/integrations/typeform/[^/]+"), 262144),
 )
 
 

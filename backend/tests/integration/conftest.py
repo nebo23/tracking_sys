@@ -30,6 +30,15 @@ from app.services.tenancy import Role, tenancy_transaction
 
 # Children before parents, so each guarded test can empty the tables in this order.
 TABLES = (
+    "continuity_handoffs",
+    "installation_probes",
+    "public_media_observations",
+    "public_media",
+    "public_profile_observations",
+    "public_profiles",
+    "commerce_privacy_requests",
+    "commerce_transactions",
+    "commerce_gateways",
     "billing_actions",
     "billing_adjustments",
     "billing_payments",
@@ -77,6 +86,8 @@ TABLES = (
     "whatsapp_numbers",
     "crm_deals",
     "crm_stage_rules",
+    # 021-A3.1 (0038): events may reference an integration source.
+    "collected_events",
     "booking_events",
     "bookings",
     "integration_deliveries",
@@ -105,7 +116,6 @@ TABLES = (
     "deletion_tombstones",
     "deletion_requests",
     "event_diagnostics",
-    "collected_events",
     "managed_links",
     "link_domains",
     "link_destination_origins",

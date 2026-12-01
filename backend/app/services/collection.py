@@ -88,6 +88,8 @@ class Channel:
     kind: Literal["browser", "server", "webhook"]
     source_id: UUID | None = None
     credential_id: UUID | None = None
+    # 021-A3.1: a trusted webhook event from an integration source (a Tally form).
+    integration_source_id: UUID | None = None
 
     @property
     def trust_rank(self) -> int:
@@ -360,6 +362,10 @@ def record_consent(
             is not ConsentState.GRANTED
         ):
             detach_bookings(session, client_id, subject.id)
+            # 021-A2 (GP-03): a continuity handoff also needs current attribution consent.
+            from app.services.continuity import drop_continuity
+
+            drop_continuity(session, client_id, subject.id)
             # 007-C (J6): an association also needs current attribution consent.
             from app.services.revenue_identity import unlink
 
@@ -509,8 +515,13 @@ def admit(
     *,
     recheck,
     user_agent: str = "",
+    subject: CollectionSubject | None = None,
 ) -> Admission:
+    """subject: a subject the caller resolved under the client lock (a redeemed form reference,
+    021-A3.0); the envelope's token is then not read. Every other check is unchanged."""
     keys = require_tombstone_keys(settings)
+    if (subject is None) == (envelope.subject_token is None):
+        raise ValueError("Admit takes either a subject token or a resolved subject.")
     now = lock_client(session, client_id)
     recheck()
     day = now.date()
@@ -526,7 +537,10 @@ def admit(
         parsed = parse_payload(envelope)
     except Rejected as rejection:
         return finish("rejected", rejection.reason)
-    subject = find_subject(session, client_id, envelope.subject_token)
+    if subject is None:
+        subject = find_subject(session, client_id, envelope.subject_token)
+    elif subject.client_id != client_id:
+        raise ValueError("A resolved subject belongs to the admitting client.")
     if subject is None:
         token_digest = digest(envelope.subject_token)
         deleted = _tombstones(
@@ -585,6 +599,7 @@ def admit(
         "channel": channel.kind,
         "source_id": channel.source_id,
         "credential_id": channel.credential_id,
+        "integration_source_id": channel.integration_source_id,
         "trust_rank": channel.trust_rank,
         "occurred_at": envelope.occurred_at,
         "payload": minimized.payload,
@@ -794,6 +809,9 @@ def erase_subject_row(
     session.flush()
     detached = detach_bookings(session, client_id, subject.id)
     from app.services import identity
+    from app.services.continuity import drop_continuity
+
+    drop_continuity(session, client_id, subject.id)
 
     held = list(
         session.scalars(select(CollectedEvent.id).where(CollectedEvent.subject_id == subject.id))

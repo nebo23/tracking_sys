@@ -2,10 +2,10 @@ import { randomBytes } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { bookingCreated, dealStage, signedPost } from './support/collect.ts';
+import { bookingCreated, dealStage, signedPost, tallyPost, tallySubmission, typeformPost, typeformResponse } from './support/collect.ts';
 import { newPerson, registered, signedInBrowser, withAgency } from './support/people.ts';
 import { stack } from './support/stack.ts';
-import { answerAtProvider, standInDataset, withClient } from './support/tenants.ts';
+import { answerAtProvider, defineStandInTypeformForm, standInDataset, standInTypeformWebhooks, withClient } from './support/tenants.ts';
 
 // The integrations are switched on in the disposable stack. Nothing calls Paymob, Cal.com or Meta:
 // the journey signs its own synthetic callbacks with the secrets this run issues, and the Meta
@@ -60,6 +60,59 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     await page.reload();
     await expect(figure(page, 'Bookings', 'Scheduled')).toHaveText('1');
     await expect(figure(page, 'Bookings', 'Linked to a visitor')).toHaveText('0');
+  });
+
+  await test.step('a Tally form is bound to its form and accepts only its signed submissions (021-A3.1)', async () => {
+    const tallySecret = randomBytes(24).toString('hex');
+    await page.getByRole('tab', { name: 'Forms' }).click();
+    await page.getByRole('button', { name: 'Add a Tally form' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Add a Tally form' });
+    await dialog.getByLabel('Name').fill('Lead form');
+    await dialog.getByLabel('Form ID').fill('wA8bQ2');
+    await dialog.getByLabel('Signing secret').fill(tallySecret);
+    await dialog.getByRole('button', { name: 'Add source' }).click();
+    const setup = page.getByRole('dialog', { name: 'Set up Lead form in Tally' });
+    const address = await setup.getByRole('textbox', { name: 'Callback address' }).inputValue();
+    expect(address).toMatch(new RegExp(`^${stack.apiOrigin}/integrations/tally/isk_`));
+    // D-129 (021-A3.0): the hidden field carries only the tracker's one-time reference.
+    await expect(setup.getByText('ts_ref', { exact: true })).toBeVisible();
+    await expect(setup.getByText('continuityReference("tally")', { exact: true })).toBeVisible();
+    await expect(setup.getByText('ts_subject')).toHaveCount(0);
+    await setup.getByRole('button', { name: 'Done' }).click();
+    await expect(rowWith(page, 'Lead form').getByText('wA8bQ2')).toBeVisible();
+    expect((await tallyPost(address, tallySecret, tallySubmission(`s${Date.now()}`, 'wA8bQ2'))).status).toBe(200);
+    expect((await tallyPost(address, `${tallySecret}x`, tallySubmission('forged', 'wA8bQ2'))).status).toBe(401);
+    expect(await page.content()).not.toContain(tallySecret);
+  });
+
+  await test.step('a Typeform account is connected and Connect registers a form\'s webhook (021-A3.2)', async () => {
+    const account = `tf-${Date.now()}`;
+    const form = `Jf${String(Date.now()).slice(-8)}`;
+    defineStandInTypeformForm(account, form, 'Consultation request');
+    await answerAtProvider(page, { provider: 'synthetic_typeform', account, label: 'Olive forms' });
+    const typeformCard = page.getByRole('region', { name: 'Typeform forms' });
+    await typeformCard.getByRole('button', { name: 'Connect Typeform' }).click();
+    const connect = page.getByRole('dialog', { name: 'Connect an account' });
+    await connect.getByRole('button', { name: 'Continue to the provider' }).click();
+    await expect(page).toHaveURL(/\/integrations\?tab=forms/);
+    await page.getByRole('region', { name: 'Typeform forms' }).getByRole('button', { name: 'Add a Typeform form' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add a Typeform form' });
+    await dialog.getByRole('button', { name: /Form/ }).click();
+    await page.getByRole('option', { name: /Consultation request/ }).click();
+    await dialog.getByRole('button', { name: 'Add source' }).click();
+    const setup = page.getByRole('dialog', { name: 'Consultation request in Typeform' });
+    await expect(setup.getByText('continuityReference("typeform")', { exact: true })).toBeVisible();
+    await setup.getByRole('button', { name: 'Done' }).click();
+    await expect(rowWith(page, 'Consultation request').getByText(form)).toBeVisible();
+    const [hook] = standInTypeformWebhooks(form);
+    expect(hook).toBeDefined();
+    const [, address, secret, enabled] = hook as [string, string, string, boolean];
+    expect(enabled).toBe(true);
+    expect(address).toMatch(new RegExp(`^${stack.apiOrigin}/integrations/typeform/isk_`));
+    expect((await typeformPost(address, secret, typeformResponse(`t${Date.now()}`, form))).status).toBe(200);
+    expect((await typeformPost(address, `${secret}x`, typeformResponse('forged', form))).status).toBe(401);
+    expect(await page.content()).not.toContain(secret);
+    await page.getByRole('tab', { name: 'Bookings and CRM' }).click();
   });
 
   await test.step('a CRM stage makes a deal won, still without a matching payment', async () => {

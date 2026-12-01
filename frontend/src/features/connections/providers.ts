@@ -1,122 +1,192 @@
-import type { ProviderId } from '@/api/connections';
+import type { ConnectionProviderItem, ProviderFamily } from '@/api/connections';
 import { syntheticProvidersEnabled } from '@/app/config';
 import type { MessageId } from '@/i18n';
 
 type Glyph = 'instagram' | 'youtube' | 'meta';
+type AccountKind = NonNullable<ConnectionProviderItem['requirements']['account']>;
 
-export interface Provider {
-  id: ProviderId;
+/** The field a connect request names an account with: an ad account or dataset number, or a store's address. */
+export interface AccountField {
+  label: MessageId;
+  hint: MessageId;
+  pattern: RegExp;
+  error: MessageId;
+  text?: boolean;
+  maxLength?: number;
+  /** Turns what the person typed into the value the API takes; the pattern then checks it. */
+  normalize?: (value: string) => string;
+  /** How much the field takes while typing, when a pasted form is longer than the value it becomes. */
+  typedMaxLength?: number;
+}
+
+/**
+ * How Connect shows one provider: its name, what it reads in one sentence, its mark and the
+ * family of its data. Which providers are offered, whether they can be connected and what a
+ * connect needs come from the API's provider catalog (021-H1); this is only their presentation.
+ */
+export interface Presentation {
   name: MessageId;
-  /** What Connect reads from the account, in one sentence. */
   reads: MessageId;
   /** The provider's own mark. A provider without one is drawn with a plain icon. */
   glyph: Glyph | null;
-  /** The account number the connect request must name (specification 014), if any. */
-  account: { label: MessageId; hint: MessageId; pattern: RegExp; error: MessageId } | null;
-  /**
-   * The version of the approval the account holder gives: the agency and the client's members
-   * read the account as their agents (specification 011, D13). Null when none is needed.
-   */
-  approval: string | null;
+  family: ProviderFamily;
   /** A stand-in used for development and the browser journeys. It contacts nobody. */
   synthetic: boolean;
 }
 
-// The number of a Meta ad account, with or without its "act_" prefix (contracts/openapi.json, ConnectInput).
-const adAccount = /^(act_)?[1-9][0-9]{0,19}$/;
-const adAccountField = {
-  label: 'connections.connect.adAccount',
-  hint: 'connections.connect.adAccountHint',
-  pattern: adAccount,
-  error: 'connections.connect.adAccountError',
-} as const;
-
-// The approval text of the development slice. The owner's wording replaces it with a new version.
-const AGENT_APPROVAL = 'dev-agent-approval-1';
-
-const product: Provider[] = [
-  { id: 'instagram', name: 'provider.instagram', reads: 'provider.instagram.reads', glyph: 'instagram', account: null, approval: null, synthetic: false },
-  { id: 'youtube', name: 'provider.youtube', reads: 'provider.youtube.reads', glyph: 'youtube', account: null, approval: AGENT_APPROVAL, synthetic: false },
-  { id: 'meta_ads', name: 'provider.meta_ads', reads: 'provider.meta_ads.reads', glyph: 'meta', account: adAccountField, approval: null, synthetic: false },
-];
-
-const standIns: Provider[] = [
-  { id: 'synthetic', name: 'provider.synthetic', reads: 'provider.synthetic.reads', glyph: null, account: null, approval: null, synthetic: true },
-  {
-    id: 'synthetic_instagram',
-    name: 'provider.synthetic_instagram',
+const presentations: Record<string, Presentation> = {
+  instagram: { name: 'provider.instagram', reads: 'provider.instagram.reads', glyph: 'instagram', family: 'social', synthetic: false },
+  youtube: { name: 'provider.youtube', reads: 'provider.youtube.reads', glyph: 'youtube', family: 'social', synthetic: false },
+  meta_ads: { name: 'provider.meta_ads', reads: 'provider.meta_ads.reads', glyph: 'meta', family: 'advertising', synthetic: false },
+  meta_capi: { name: 'provider.meta_capi', reads: 'provider.meta_capi.reads', glyph: 'meta', family: 'conversions', synthetic: false },
+  shopify: { name: 'provider.shopify', reads: 'provider.shopify.reads', glyph: null, family: 'commerce', synthetic: false },
+  synthetic: { name: 'provider.synthetic', reads: 'provider.synthetic.reads', glyph: null, family: 'test', synthetic: true },
+  synthetic_instagram: { name: 'provider.synthetic_instagram', reads: 'provider.synthetic.reads', glyph: 'instagram', family: 'social', synthetic: true },
+  synthetic_youtube: { name: 'provider.synthetic_youtube', reads: 'provider.synthetic.reads', glyph: 'youtube', family: 'social', synthetic: true },
+  synthetic_meta_ads: { name: 'provider.synthetic_meta_ads', reads: 'provider.synthetic.reads', glyph: 'meta', family: 'advertising', synthetic: true },
+  synthetic_meta_capi: { name: 'provider.synthetic_meta_capi', reads: 'provider.synthetic.reads', glyph: 'meta', family: 'conversions', synthetic: true },
+  synthetic_shopify: { name: 'provider.synthetic_shopify', reads: 'provider.synthetic.reads', glyph: null, family: 'commerce', synthetic: true },
+  // 021-IG-P (D-122): the agency's reader of public Instagram profiles, which holds no data of its own.
+  instagram_public: { name: 'provider.instagram_public', reads: 'provider.instagram_public.reads', glyph: 'instagram', family: 'public', synthetic: false },
+  synthetic_instagram_public: {
+    name: 'provider.synthetic_instagram_public',
     reads: 'provider.synthetic.reads',
     glyph: 'instagram',
-    account: null,
-    approval: null,
+    family: 'public',
     synthetic: true,
   },
-  {
-    id: 'synthetic_youtube',
-    name: 'provider.synthetic_youtube',
-    reads: 'provider.synthetic.reads',
-    glyph: 'youtube',
-    account: null,
-    approval: AGENT_APPROVAL,
-    synthetic: true,
+  // 021-A3.2 (D-122 WA-2): a Typeform account, on whose chosen forms Connect registers a webhook.
+  typeform: { name: 'provider.typeform', reads: 'provider.typeform.reads', glyph: null, family: 'forms', synthetic: false },
+  synthetic_typeform: { name: 'provider.synthetic_typeform', reads: 'provider.synthetic.reads', glyph: null, family: 'forms', synthetic: true },
+};
+
+const STORE = /^[a-z0-9][a-z0-9-]{0,99}\.myshopify\.com$/;
+const ADMIN = /^admin\.shopify\.com\/store\/([a-z0-9][a-z0-9-]{0,99})(\/.*)?$/;
+
+/**
+ * A Shopify store's address as the API takes it, <name>.myshopify.com, from what a person may paste
+ * (D-124): the address itself, a full address with http:// or https:// and a trailing slash, or the
+ * admin address admin.shopify.com/store/<name>, whose name is the store's myshopify name. Anything
+ * else, a custom domain included, is null: Connect never looks a custom domain up.
+ */
+export function storeAddress(typed: string): string | null {
+  const text = typed
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/[?#].*$/, '');
+  const admin = ADMIN.exec(text);
+  if (admin) return `${admin[1]}.myshopify.com`;
+  const host = text.replace(/\/+$/, '');
+  return STORE.test(host) ? host : null;
+}
+
+// The fields of the named accounts (contracts/openapi.json, ConnectInput): a Meta ad account with or
+// without its "act_" prefix, a Meta dataset (a pixel or conversions dataset), digits only, and a
+// store's .myshopify.com address (021-B1.1), typed as text in any of the forms of storeAddress.
+const accountFields: Record<AccountKind, AccountField> = {
+  ad_account: {
+    label: 'connections.connect.adAccount',
+    hint: 'connections.connect.adAccountHint',
+    pattern: /^(act_)?[1-9][0-9]{0,19}$/,
+    error: 'connections.connect.adAccountError',
   },
-  {
-    id: 'synthetic_meta_ads',
-    name: 'provider.synthetic_meta_ads',
-    reads: 'provider.synthetic.reads',
-    glyph: 'meta',
-    account: adAccountField,
-    approval: null,
-    synthetic: true,
+  dataset: {
+    label: 'connections.connect.dataset',
+    hint: 'connections.connect.datasetHint',
+    pattern: /^[1-9][0-9]{0,19}$/,
+    error: 'connections.connect.datasetError',
   },
-];
-
-// The number of a Meta dataset (a pixel or conversions dataset), digits only (ConnectInput).
-const dataset = /^[1-9][0-9]{0,19}$/;
-const datasetField = {
-  label: 'connections.connect.dataset',
-  hint: 'connections.connect.datasetHint',
-  pattern: dataset,
-  error: 'connections.connect.datasetError',
-} as const;
-
-// Datasets receive verified sales for ad measurement (specification 014). They are connected from
-// the integrations page, beside the destination that sends to them.
-const datasets: Provider[] = [
-  { id: 'meta_capi', name: 'provider.meta_capi', reads: 'provider.meta_capi.reads', glyph: 'meta', account: datasetField, approval: null, synthetic: false },
-];
-const datasetStandIns: Provider[] = [
-  {
-    id: 'synthetic_meta_capi',
-    name: 'provider.synthetic_meta_capi',
-    reads: 'provider.synthetic.reads',
-    glyph: 'meta',
-    account: datasetField,
-    approval: null,
-    synthetic: true,
+  shop: {
+    label: 'connections.connect.store',
+    hint: 'connections.connect.storeHint',
+    pattern: /^[A-Za-z0-9][A-Za-z0-9-]{0,99}\.myshopify\.com$/,
+    error: 'connections.connect.storeError',
+    text: true,
+    maxLength: 128,
+    // Room for a pasted admin address such as https://admin.shopify.com/store/<name>/orders.
+    typedMaxLength: 256,
+    normalize: (typed) => storeAddress(typed) ?? typed.trim().toLowerCase(),
   },
-];
+};
 
-// Connections of a kind this page does not start are still named when the API lists them.
-const named: Record<string, { name: MessageId; glyph: Glyph | null }> = {};
+/** A provider as a connect dialog offers it: the catalog's entry with its presentation. */
+export interface Offer {
+  id: string;
+  item: ConnectionProviderItem;
+  /** Null for a provider this build has no words for: the API's own word is shown. */
+  name: MessageId | null;
+  reads: MessageId | null;
+  glyph: Glyph | null;
+  account: AccountField | null;
+  /** The version of the approval the account holder gives (specification 011, D13), or null. */
+  approval: string | null;
+  synthetic: boolean;
+  /** Whether the person can choose it now: available, or open to the provider's test accounts. */
+  connectable: boolean;
+}
 
-const all = [...product, ...standIns, ...datasets, ...datasetStandIns];
+export function offerOf(item: ConnectionProviderItem): Offer {
+  const shown = presentations[item.provider];
+  return {
+    id: item.provider,
+    item,
+    name: shown?.name ?? null,
+    reads: shown?.reads ?? null,
+    glyph: shown?.glyph ?? null,
+    account: item.requirements.account ? accountFields[item.requirements.account] : null,
+    approval: item.requirements.approval,
+    synthetic: item.synthetic,
+    connectable: item.availability === 'available' || item.availability === 'test_accounts_only',
+  };
+}
 
-/** The providers a person can choose when connecting an account. */
-export const connectable: readonly Provider[] = syntheticProvidersEnabled ? [...product, ...standIns] : product;
+// A stand-in is offered only by a build made for development and the browser journeys, even when
+// the API has registered it.
+const shown = (item: ConnectionProviderItem) => syntheticProvidersEnabled || !item.synthetic;
 
-/** The providers of a dataset that conversions are sent to. */
-export const datasetProviders: readonly Provider[] = syntheticProvidersEnabled ? [...datasets, ...datasetStandIns] : datasets;
+/** What the Connections page offers: the accounts whose data Connect reads, connectable ones first. */
+export const accountOffers = (catalog: readonly ConnectionProviderItem[]): Offer[] =>
+  ordered(catalog.filter((item) => shown(item) && item.family !== 'conversions' && item.family !== 'public' && item.family !== 'forms').map(offerOf));
 
-const datasetIds = new Set<string>([...datasets, ...datasetStandIns].map((item) => item.id));
+/** What the Forms tab offers: the form tools whose forms Connect registers a webhook on (021-A3.2). */
+export const formsOffers = (catalog: readonly ConnectionProviderItem[]): Offer[] =>
+  ordered(catalog.filter((item) => shown(item) && item.family === 'forms').map(offerOf));
+
+/** What the Public profiles section offers: the readers of public profiles (021-IG-P). */
+export const readerOffers = (catalog: readonly ConnectionProviderItem[]): Offer[] =>
+  ordered(catalog.filter((item) => shown(item) && item.family === 'public').map(offerOf));
+
+/** What the conversions page offers: the datasets that Connect sends verified sales to. */
+export const datasetOffers = (catalog: readonly ConnectionProviderItem[]): Offer[] =>
+  ordered(catalog.filter((item) => shown(item) && item.family === 'conversions').map(offerOf));
+
+const ordered = (offers: Offer[]) => [...offers.filter((offer) => offer.connectable), ...offers.filter((offer) => !offer.connectable)];
+
+/**
+ * The family of a provider's data: the catalog's word when the API lists it, otherwise this
+ * build's presentation, otherwise unknown.
+ */
+export function familyOf(provider: string, catalog?: readonly ConnectionProviderItem[]): ProviderFamily | null {
+  return catalog?.find((item) => item.provider === provider)?.family ?? presentations[provider]?.family ?? null;
+}
+
+/** True for a store connection, whose card shows the Payments panel and whose disconnect erases what Connect recorded (D-118 A4). */
+export const isStore = (provider: string): boolean => presentations[provider]?.family === 'commerce';
+
+/** True for the agency's reader of public profiles, shown in the Public profiles section rather than with the accounts (021-IG-P). */
+export const isReader = (provider: string): boolean => presentations[provider]?.family === 'public';
+
+/** True for a forms account (021-A3.2), whose forms the Forms tab binds to Typeform sources. */
+export const isForms = (provider: string): boolean => presentations[provider]?.family === 'forms';
 
 /** True for a connection that conversion destinations can send to. */
-export const isDataset = (provider: string): boolean => datasetIds.has(provider);
+export const isDataset = (provider: string): boolean => presentations[provider]?.family === 'conversions';
 
-export const providerOf = (id: string): Provider | undefined => all.find((provider) => provider.id === id);
+export const providerOf = (id: string): Presentation | undefined => presentations[id];
 
 /** How a connection's provider is shown: its name and mark, or the API's own word for an unknown one. */
 export function providerLabel(id: string): { name: MessageId | null; glyph: Glyph | null } {
-  const known = providerOf(id) ?? named[id];
+  const known = presentations[id];
   return known ? { name: known.name, glyph: known.glyph } : { name: null, glyph: null };
 }

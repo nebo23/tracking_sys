@@ -1,0 +1,477 @@
+"""Every adapter and its synthetic twin pass the provider conformance kit (021-H1, HE-04).
+
+The declaration checks run for every entry of the provider manifest; the behavior checks run
+for every adapter through its in-memory stand-in (tests/connector_kit.py). No case contacts a
+provider.
+"""
+
+import hashlib
+import hmac
+import json
+import time
+from datetime import UTC, datetime, timedelta
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from connector_kit import Subject, behavior_checks, declaration_checks, manifest_ids
+from discovery_graph import APP_ID as PUBLIC_APP_ID
+from discovery_graph import APP_SECRET as PUBLIC_SECRET
+from discovery_graph import CODE as PUBLIC_CODE
+from discovery_graph import CONFIG_ID as PUBLIC_CONFIG_ID
+from discovery_graph import DiscoveryGraph, public_profile
+from instagram_graph import APP_ID, APP_SECRET, USER_ID, FakeGraph
+from meta_graph import APP_ID as META_APP_ID
+from meta_graph import APP_SECRET as META_SECRET
+from meta_graph import CODE as META_CODE
+from meta_graph import CONFIG_ID, MetaGraph
+from pydantic import SecretStr
+from shopify_admin import SHOP, FakeShopify, order, orders_reply, shop_reply, token_reply
+from shopify_admin import transaction as store_transaction
+from typeform_api import ACCOUNT as TYPEFORM_ACCOUNT
+from typeform_api import CLIENT_ID as TYPEFORM_CLIENT
+from typeform_api import CLIENT_SECRET as TYPEFORM_SECRET
+from typeform_api import CODE as TYPEFORM_CODE
+from typeform_api import FORM as TYPEFORM_FORM
+from typeform_api import FakeTypeform
+from youtube_api import CLIENT_ID, CLIENT_SECRET, FakeYouTube
+
+from app.commerce import shopify_api as api
+from app.config import Settings
+from app.connectors import meta_ads
+from app.connectors.instagram import InstagramProvider, Reply
+from app.connectors.instagram_public import InstagramPublicProvider
+from app.connectors.manifest import MANIFESTS
+from app.connectors.meta_ads import MetaAdsProvider, MetaCapiProvider
+from app.connectors.shopify import Reply as StoreReply
+from app.connectors.shopify import ShopifyProvider
+from app.connectors.synthetic import WEBHOOK_HEADER, SyntheticProvider
+from app.connectors.synthetic_instagram import SyntheticInstagramProvider
+from app.connectors.synthetic_instagram_public import SyntheticInstagramPublicProvider
+from app.connectors.synthetic_meta_ads import SyntheticMetaAdsProvider
+from app.connectors.synthetic_meta_capi import SyntheticMetaCapiProvider
+from app.connectors.synthetic_shopify import SyntheticShopifyProvider
+from app.connectors.synthetic_typeform import SyntheticTypeformProvider
+from app.connectors.synthetic_youtube import SyntheticYouTubeProvider
+from app.connectors.typeform import TypeformProvider
+from app.connectors.youtube import Reply as GoogleReply
+from app.connectors.youtube import YouTubeProvider
+
+NOW = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
+AD_ACCOUNT, DATASET, ZONE = "act_5550001", "7770001", "America/New_York"
+
+
+@pytest.fixture
+def every_switch_on(settings: Settings, tmp_path) -> Settings:
+    base = settings.model_dump() | {"cookie_secure": False}
+    return Settings(
+        _env_file=None,
+        **(
+            base
+            | {
+                "connector_synthetic_state": tmp_path / "kit.sqlite3",
+                "connector_instagram_enabled": True,
+                "instagram_app_id": APP_ID,
+                "instagram_app_secret": SecretStr(APP_SECRET),
+                "connector_youtube_enabled": True,
+                "youtube_client_id": CLIENT_ID,
+                "youtube_client_secret": SecretStr(CLIENT_SECRET),
+                "connector_meta_ads_enabled": True,
+                "meta_ads_app_id": META_APP_ID,
+                "meta_ads_app_secret": SecretStr(META_SECRET),
+                "meta_ads_config_id": CONFIG_ID,
+                "connector_shopify_enabled": True,
+                "shopify_client_id": "syntheticclient1",
+                "shopify_client_secret": SecretStr(STORE_SECRET),
+                "connector_instagram_public_enabled": True,
+                "instagram_public_app_id": PUBLIC_APP_ID,
+                "instagram_public_app_secret": SecretStr(PUBLIC_SECRET),
+                "instagram_public_config_id": PUBLIC_CONFIG_ID,
+                "connector_typeform_enabled": True,
+                "typeform_client_id": TYPEFORM_CLIENT,
+                "typeform_client_secret": SecretStr(TYPEFORM_SECRET),
+            }
+        ),
+    )
+
+
+@pytest.mark.parametrize("provider", manifest_ids())
+def test_every_manifest_entry_passes_the_declaration_checks(provider, every_switch_on) -> None:
+    entry = next(item for item in MANIFESTS if item.provider == provider)
+    declaration_checks(entry, every_switch_on)
+
+
+# ------------------------------------------------------------------- the subjects --
+
+
+def _synthetic(tmp_path) -> Subject:
+    provider = SyntheticProvider(tmp_path / "synthetic.sqlite3")
+    provider.set_behavior("page_size", "1")
+    return Subject(
+        "synthetic",
+        provider,
+        consent=lambda url: provider.approve(url, "kit-account-1", "Kit account"),
+        refuse=lambda: "syn_code_never_issued",
+        throttle=lambda: provider.set_behavior("fetch_script", "rate_limited:30"),
+        streams=("objects",),
+        webhook=(
+            json.dumps({"event_id": "kit-event-1", "account_id": "kit-account-1"}).encode(),
+            lambda body: {WEBHOOK_HEADER: provider.sign_delivery(body, int(time.time()))},
+        ),
+    )
+
+
+def _synthetic_instagram(tmp_path) -> Subject:
+    provider = SyntheticInstagramProvider(tmp_path / "synthetic-instagram.sqlite3")
+    return Subject(
+        "synthetic_instagram",
+        provider,
+        consent=lambda url: provider.approve(url, "kit-account-1", "kit.studio"),
+        refuse=lambda: "syn_code_never_issued",
+        throttle=lambda: provider.set_behavior("fetch_script", "rate_limited:30"),
+        streams=("account", "media"),
+        signed_request=(
+            lambda: provider.sign_request("kit-account-1", datetime.now(UTC)),
+            lambda: provider.sign_request("kit-account-1", datetime.now(UTC), secret="f" * 32),
+        ),
+    )
+
+
+def _synthetic_youtube(tmp_path) -> Subject:
+    provider = SyntheticYouTubeProvider(tmp_path / "synthetic-youtube.sqlite3")
+    return Subject(
+        "synthetic_youtube",
+        provider,
+        consent=lambda url: provider.approve(url, "kit-channel-1", "Kit channel"),
+        refuse=lambda: "syn_code_never_issued",
+        throttle=lambda: provider.set_behavior("fetch_script", "rate_limited:30"),
+        streams=("channel_daily", "videos"),
+    )
+
+
+def _synthetic_meta_ads(tmp_path) -> Subject:
+    provider = SyntheticMetaAdsProvider(tmp_path / "synthetic-meta-ads.sqlite3")
+    provider.define_account(AD_ACCOUNT, zone=ZONE)
+    return Subject(
+        "synthetic_meta_ads",
+        provider,
+        consent=lambda url: provider.approve(url, (AD_ACCOUNT,)),
+        refuse=lambda: "syn_code_never_issued",
+        throttle=lambda: provider.set_behavior("fetch_script", "rate_limited:30"),
+        account=AD_ACCOUNT,
+        day_zone=ZONE,
+        streams=("account",),
+    )
+
+
+def _synthetic_meta_capi(tmp_path) -> Subject:
+    provider = SyntheticMetaCapiProvider(tmp_path / "synthetic-meta-capi.sqlite3")
+    provider.define_dataset(DATASET)
+    return Subject(
+        "synthetic_meta_capi",
+        provider,
+        consent=lambda url: provider.approve(url, (DATASET,)),
+        refuse=lambda: "syn_code_never_issued",
+        throttle=lambda: None,
+        account=DATASET,
+    )
+
+
+def _synthetic_shopify(tmp_path) -> Subject:
+    provider = SyntheticShopifyProvider(tmp_path / "synthetic-shopify.sqlite3")
+    shop = "kit-store.myshopify.com"
+    provider.define_shop(shop)
+    moment = datetime.now(UTC)
+    provider.add_sales(
+        shop, 1001, 3, start=moment - timedelta(days=2), end=moment - timedelta(hours=1)
+    )
+
+    def consent(url: str) -> str:
+        query = dict(provider.approve(url))
+        provider.verify_callback(tuple(provider.approve(url)), shop)
+        return query["code"]
+
+    return Subject(
+        "synthetic_shopify",
+        provider,
+        consent=consent,
+        refuse=lambda: "never-issued-code",
+        throttle=lambda: provider.set_behavior("fetch_script", "rate_limited:30"),
+        account=shop,
+        streams=("orders",),
+        webhook=(
+            b'{"id":1001}',
+            lambda body: provider.webhook_headers("orders/updated", shop, body),
+        ),
+        callback=lambda url: tuple(provider.approve(url)),
+    )
+
+
+def _instagram(tmp_path) -> Subject:
+    graph = FakeGraph(lambda: NOW)
+    for age in (1, 2, 3):
+        graph.post("FEED", timedelta(days=age))
+    provider = InstagramProvider(APP_ID, APP_SECRET, transport=graph, clock=lambda: NOW)
+    return Subject(
+        "instagram",
+        provider,
+        consent=lambda url: graph.issue_code(),
+        refuse=lambda: "never-issued-code#_",
+        throttle=lambda: graph.fail_next("", Reply(429, {})),
+        streams=("account", "media"),
+        # Instagram refreshes a long-lived token only once it is 24 hours old.
+        prepare={"refresh": lambda: [graph.age(token, 25) for token in list(graph.tokens)]},
+        signed_request=(
+            lambda: graph.sign(USER_ID, datetime.now(UTC)),
+            lambda: graph.sign(USER_ID, datetime.now(UTC), secret="f" * 32),
+        ),
+    )
+
+
+def _youtube(tmp_path) -> Subject:
+    api = FakeYouTube()
+    provider = YouTubeProvider(CLIENT_ID, CLIENT_SECRET, transport=api, clock=lambda: NOW)
+    return Subject(
+        "youtube",
+        provider,
+        consent=api.approve,
+        refuse=lambda: "never-issued-code",
+        throttle=lambda: api.fail_next(GoogleReply(429, {}, {"retry-after": "30"})),
+        streams=("videos",),
+    )
+
+
+def _meta_graph() -> MetaGraph:
+    graph = MetaGraph()
+    graph.accounts[AD_ACCOUNT] = {
+        "name": "Synthetic ad account",
+        "currency": "USD",
+        "timezone_name": ZONE,
+        "account_status": 1,
+    }
+    graph.datasets[DATASET] = "Synthetic dataset"
+    graph.objects = {
+        "campaigns": [{"id": "111", "name": "Campaign", "effective_status": "ACTIVE"}],
+        "adsets": [],
+        "ads": [],
+    }
+    return graph
+
+
+def _meta_ads(tmp_path) -> Subject:
+    graph = _meta_graph()
+    provider = MetaAdsProvider(META_APP_ID, META_SECRET, CONFIG_ID, transport=graph)
+
+    def refuse() -> str:
+        graph.fail_next(400, {"error": {"code": 100, "type": "OAuthException"}})
+        return "never-issued-code"
+
+    return Subject(
+        "meta_ads",
+        provider,
+        consent=lambda url: META_CODE,
+        refuse=refuse,
+        throttle=lambda: graph.fail_next(429, {}, {}),
+        account=AD_ACCOUNT,
+        day_zone=ZONE,
+        streams=("account",),
+    )
+
+
+def _meta_capi(tmp_path) -> Subject:
+    graph = _meta_graph()
+    provider = MetaCapiProvider(META_APP_ID, META_SECRET, CONFIG_ID, transport=graph)
+
+    def refuse() -> str:
+        graph.fail_next(400, {"error": {"code": 100, "type": "OAuthException"}})
+        return "never-issued-code"
+
+    return Subject(
+        "meta_capi",
+        provider,
+        consent=lambda url: META_CODE,
+        refuse=refuse,
+        throttle=lambda: None,
+        account=DATASET,
+    )
+
+
+# 021-IG-P (D-122): the public-profile reader and its stand-in.
+def _synthetic_instagram_public(tmp_path) -> Subject:
+    provider = SyntheticInstagramPublicProvider(tmp_path / "synthetic-public.sqlite3")
+    provider.define_profile("kit.public", follows=None)
+    provider.add_media("kit.public", "18000000000000011", likes=None)
+    provider.add_media("kit.public", "18000000000000012", product="REELS", views=500)
+    return Subject(
+        "synthetic_instagram_public",
+        provider,
+        consent=lambda url: provider.approve(url, "17841400000000777", "kit.reader"),
+        refuse=lambda: "syn_public_code_never_issued",
+        throttle=lambda: provider.set_behavior("discover_script", "rate_limited"),
+        public="kit.public",
+    )
+
+
+def _instagram_public(tmp_path) -> Subject:
+    graph = DiscoveryGraph()
+    graph.profiles["kit.public"] = public_profile()
+    provider = InstagramPublicProvider(
+        PUBLIC_APP_ID, PUBLIC_SECRET, PUBLIC_CONFIG_ID, transport=graph
+    )
+    return Subject(
+        "instagram_public",
+        provider,
+        consent=lambda url: PUBLIC_CODE,
+        refuse=lambda: "never-issued-code",
+        throttle=lambda: graph.fail_next(400, {"error": {"code": 4, "type": "OAuthException"}}),
+        public="kit.public",
+    )
+
+
+def _synthetic_typeform(tmp_path) -> Subject:
+    provider = SyntheticTypeformProvider(tmp_path / "synthetic-typeform.sqlite3")
+    provider.define_form("kit-account", "kitForm1")
+    return Subject(
+        "synthetic_typeform",
+        provider,
+        consent=lambda url: provider.approve(url, "kit-account", "Kit Account"),
+        refuse=lambda: "syn_tf_code_never_issued",
+        throttle=lambda: provider.set_behavior("api_script", "rate_limited"),
+        forms="kitForm1",
+    )
+
+
+def _typeform(tmp_path) -> Subject:
+    fake = FakeTypeform()
+    provider = TypeformProvider(TYPEFORM_CLIENT, TYPEFORM_SECRET, transport=fake, clock=lambda: NOW)
+    assert fake.me["user_id"] == TYPEFORM_ACCOUNT
+    return Subject(
+        "typeform",
+        provider,
+        consent=lambda url: TYPEFORM_CODE,
+        refuse=lambda: "never-issued-code",
+        throttle=lambda: fake.fail_next(429, {}, **{"Retry-After": "30"}),
+        forms=TYPEFORM_FORM,
+    )
+
+
+STORE_SECRET = "synthetic-shopify-secret"
+
+
+# The query Shopify sends to the redirect URI: the code, host, shop, state and timestamp, signed
+# with the client secret over the sorted pairs (fact sheet section 3).
+def _signed_callback(url: str) -> tuple[tuple[str, str], ...]:
+    state = parse_qs(urlsplit(url).query)["state"][0]
+    items = [
+        ("code", "abc"),
+        ("host", "aG9zdA"),
+        ("shop", SHOP),
+        ("state", state),
+        ("timestamp", "1"),
+    ]
+    message = "&".join(f"{key}={value}" for key, value in sorted(items))
+    digest = hmac.new(STORE_SECRET.encode(), message.encode(), hashlib.sha256).hexdigest()
+    return (*items, ("hmac", digest))
+
+
+def _shopify(tmp_path) -> Subject:
+    fake = FakeShopify()
+    provider = ShopifyProvider("syntheticclient1", STORE_SECRET, transport=fake, clock=lambda: NOW)
+    page = order(1001, [store_transaction(1)])
+
+    def consent(url: str) -> str:
+        fake.queue(token_reply())
+        return "synthetic-store-code"
+
+    def refuse() -> str:
+        fake.queue(StoreReply(400, {"error": "invalid_request"}))
+        return "never-issued-code"
+
+    return Subject(
+        "shopify",
+        provider,
+        consent=consent,
+        refuse=refuse,
+        throttle=lambda: fake.queue(StoreReply(429, {}, {"Retry-After": "2"})),
+        account=SHOP,
+        streams=("orders",),
+        webhook=(
+            b'{"id":820982911946154508}',
+            lambda body: {
+                "x-shopify-topic": "orders/updated",
+                "x-shopify-hmac-sha256": api.webhook_digest(body, STORE_SECRET),
+                "x-shopify-shop-domain": SHOP,
+                "x-shopify-webhook-id": "b54557e4-bdd9-4b37-8a5f-bf7d70bcd043",
+            },
+        ),
+        callback=_signed_callback,
+        prepare={
+            "describe": lambda: fake.queue(shop_reply()),
+            "refresh": lambda: fake.queue(token_reply("shpat_synthetic_access_2")),
+            "page": lambda: fake.queue(orders_reply([page])),
+            "revoke": lambda: fake.queue(
+                StoreReply(
+                    200,
+                    {
+                        "data": {
+                            "appUninstall": {"app": {"id": "gid://shopify/App/1"}, "userErrors": []}
+                        }
+                    },
+                )
+            ),
+        },
+    )
+
+
+SUBJECTS = {
+    "synthetic": _synthetic,
+    "synthetic_instagram": _synthetic_instagram,
+    "synthetic_youtube": _synthetic_youtube,
+    "synthetic_meta_ads": _synthetic_meta_ads,
+    "synthetic_meta_capi": _synthetic_meta_capi,
+    "synthetic_shopify": _synthetic_shopify,
+    "synthetic_instagram_public": _synthetic_instagram_public,
+    "synthetic_typeform": _synthetic_typeform,
+    "instagram": _instagram,
+    "youtube": _youtube,
+    "meta_ads": _meta_ads,
+    "meta_capi": _meta_capi,
+    "shopify": _shopify,
+    "instagram_public": _instagram_public,
+    "typeform": _typeform,
+}
+
+
+def test_every_manifest_provider_has_a_conformance_subject() -> None:
+    assert set(SUBJECTS) == set(manifest_ids())
+
+
+@pytest.mark.parametrize("provider", list(SUBJECTS))
+def test_every_adapter_passes_the_behavior_checks(provider, tmp_path) -> None:
+    subject = SUBJECTS[provider](tmp_path)
+    assert subject.provider.capability.provider == provider
+    behavior_checks(subject)
+
+
+def test_the_kit_catches_an_adapter_that_reports_an_undeclared_metric(tmp_path) -> None:
+    subject = _synthetic(tmp_path)
+    original = subject.provider.fetch_page
+
+    def leaky(*args, **kwargs):
+        page = original(*args, **kwargs)
+        record = page.records[0]
+        changed = type(record)(
+            record.provider_object_id,
+            record.observed_at,
+            {**record.metrics, "undeclared_metric": 1},
+        )
+        return type(page)(
+            (changed, *page.records[1:]), page.next_cursor, page.covered_from, page.complete_through
+        )
+
+    subject.provider.fetch_page = leaky
+    with pytest.raises(AssertionError, match="undeclared_metric"):
+        behavior_checks(subject)
+
+
+def test_meta_module_is_the_one_the_manifest_builds() -> None:
+    assert meta_ads.MetaAdsProvider is MetaAdsProvider

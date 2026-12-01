@@ -9,7 +9,7 @@ import { pendingConnection } from '@/features/connections/pendingConnection';
 import { goTo } from '@/lib/browser';
 
 import { enter, everythingStored } from '../support/actions';
-import { agency, asRole, client, connection, connectionsPath, coverage, empty, fakeApi, json, otherClient, refused, session, withClients } from '../support/api';
+import { agency, asRole, client, connection, connectionsPath, coverage, empty, fakeApi, json, otherClient, providerCatalog, refused, session, withClients } from '../support/api';
 import { forgetEverything, openApp } from '../support/app';
 
 // Leaving the application for a provider is recorded instead of done.
@@ -248,6 +248,24 @@ describe('an account that stopped', () => {
     expect(server.sent(`POST ${one}/reconnect`)[0]?.body).toEqual({ agent_approval: { approved: true, disclosure: 'dev-agent-approval-1' } });
   });
 
+  it('asks for the approval version the catalog names when reconnecting (H1)', async () => {
+    const server = fakeApi({
+      ...serving([stopped('credential_expired')], { status: 'reconnect_required' }, { [`POST ${one}/reconnect`]: json(200, { authorization_url: 'https://accounts.example/o/oauth2' }) }),
+      [`GET /agencies/${agency.id}/clients/${client.id}/connection-providers`]: json(
+        200,
+        providerCatalog({ youtube: { requirements: { account: null, approval: 'owner-text-2', account_types: [] } } }),
+      ),
+    });
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    await user.click((await card('YouTube')).getByRole('button', { name: 'Reconnect' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Reconnect YouTube' }));
+    await user.click(dialog.getByRole('checkbox', { name: /approve the agency/ }));
+    await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
+    await waitFor(() => expect(server.sent(`POST ${one}/reconnect`)).toHaveLength(1));
+    expect(server.sent(`POST ${one}/reconnect`)[0]?.body).toEqual({ agent_approval: { approved: true, disclosure: 'owner-text-2' } });
+  });
+
   it('shows an account that is being removed, with the date its data is gone, and no way to use it', async () => {
     const leaving = connection({
       status: 'disconnecting',
@@ -393,7 +411,7 @@ describe('connecting an account', () => {
     const user = userEvent.setup();
     openApp(connectionsPath);
     const dialog = await openDialog(user);
-    expect(dialog.getAllByRole('radio').map((radio) => (radio as HTMLInputElement).value)).toEqual(['instagram', 'youtube', 'meta_ads']);
+    expect(dialog.getAllByRole('radio').map((radio) => (radio as HTMLInputElement).value)).toEqual(['instagram', 'youtube', 'meta_ads', 'shopify']);
     expect(dialog.getByRole('radio', { name: /Instagram/ })).toBeChecked();
   });
 
@@ -453,6 +471,101 @@ describe('connecting an account', () => {
     await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
     await waitFor(() => expect(server.sent(connectRoute)).toHaveLength(1));
     expect(server.sent(connectRoute)[0]?.body).toEqual({ provider: 'youtube', agent_approval: { approved: true, disclosure: 'dev-agent-approval-1' } });
+  });
+
+  const catalogRoute = `GET /agencies/${agency.id}/clients/${client.id}/connection-providers`;
+
+  it('explains a provider that cannot be connected before the click, and never sends it (H1)', async () => {
+    const server = fakeApi({
+      ...answering(),
+      [catalogRoute]: json(
+        200,
+        providerCatalog({
+          youtube: { availability: 'not_enabled', reason: 'switched_off' },
+          meta_ads: { availability: 'not_enabled', reason: 'rules_not_current' },
+          shopify: { availability: 'plan_limit_reached' },
+        }),
+      ),
+    });
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const dialog = await openDialog(user);
+    // The one that can be connected comes first and is chosen; the others say why not.
+    expect(dialog.getAllByRole('radio').map((radio) => (radio as HTMLInputElement).value)).toEqual(['instagram', 'youtube', 'meta_ads', 'shopify']);
+    expect(dialog.getByRole('radio', { name: /Instagram/ })).toBeChecked();
+    const youtube = dialog.getByRole('radio', { name: /YouTube/ });
+    expect(youtube).toBeDisabled();
+    expect(youtube).toHaveAccessibleDescription('This server does not offer it yet.');
+    expect(dialog.getByRole('radio', { name: /Meta ads/ })).toHaveAccessibleDescription('It waits for a review of the provider\'s terms.');
+    expect(dialog.getByRole('radio', { name: /Shopify/ })).toHaveAccessibleDescription('The agency\'s plan allows no more connections.');
+    expect(dialog.getByText('Plan limit reached')).toBeInTheDocument();
+    expect(dialog.getAllByText('Not available yet')).toHaveLength(2);
+    await user.click(youtube);
+    await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
+    await waitFor(() => expect(server.sent(connectRoute)).toHaveLength(1));
+    expect(server.sent(connectRoute)[0]?.body).toEqual({ provider: 'instagram' });
+  });
+
+  it('states the account types and the test-account limit before the person leaves (H1)', async () => {
+    fakeApi({ ...answering(), [catalogRoute]: json(200, providerCatalog({ instagram: { availability: 'test_accounts_only' } })) });
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const dialog = await openDialog(user);
+    expect(dialog.getByText('Test accounts only')).toBeInTheDocument();
+    expect(dialog.getByText('Instagram connects only a Business or Creator account. A personal account cannot be connected.')).toBeInTheDocument();
+    expect(dialog.getByText('Until Instagram approves Connect for every account, only accounts added as testers to Connect\'s app can connect.')).toBeInTheDocument();
+    await user.click(dialog.getByRole('radio', { name: /Meta ads/ }));
+    expect(dialog.queryByText(/Business or Creator account/)).not.toBeInTheDocument();
+    expect(dialog.queryByText(/added as testers/)).not.toBeInTheDocument();
+  });
+
+  it('sends the approval version the catalog names (H1)', async () => {
+    const server = fakeApi({
+      ...answering(),
+      [catalogRoute]: json(200, providerCatalog({ youtube: { requirements: { account: null, approval: 'owner-text-2', account_types: [] } } })),
+    });
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const dialog = await openDialog(user);
+    await user.click(dialog.getByRole('radio', { name: /YouTube/ }));
+    await user.click(dialog.getByRole('checkbox', { name: /approve the agency/ }));
+    await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
+    await waitFor(() => expect(server.sent(connectRoute)).toHaveLength(1));
+    expect(server.sent(connectRoute)[0]?.body).toEqual({ provider: 'youtube', agent_approval: { approved: true, disclosure: 'owner-text-2' } });
+  });
+
+  it('says so when nothing can be connected, and sends nothing (H1)', async () => {
+    const off = { availability: 'not_enabled' as const, reason: 'switched_off' as const };
+    const server = fakeApi({ ...answering(), [catalogRoute]: json(200, providerCatalog({ instagram: off, youtube: off, meta_ads: off, shopify: off })) });
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const dialog = await openDialog(user);
+    expect(dialog.getByText('No account can be connected here right now.')).toBeInTheDocument();
+    expect(dialog.getAllByRole('radio').every((radio) => (radio as HTMLInputElement).disabled)).toBe(true);
+    await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
+    expect(server.sent(connectRoute)).toHaveLength(0);
+  });
+
+  it('says so when the catalog cannot be read, and offers nothing that would fail (H1)', async () => {
+    const server = fakeApi({ ...answering(), [catalogRoute]: refused(503, 'temporarily_unavailable') });
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const dialog = await openDialog(user);
+    expect(await dialog.findByText('The accounts that can be connected could not be read. Close this and try again.', undefined, { timeout: 15_000 })).toBeInTheDocument();
+    expect(dialog.queryAllByRole('radio')).toHaveLength(0);
+    await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
+    expect(server.sent(connectRoute)).toHaveLength(0);
+  });
+
+  it('speaks Arabic about what cannot be connected (H1)', async () => {
+    preferences.setLanguage('ar');
+    fakeApi({ ...answering(), [catalogRoute]: json(200, providerCatalog({ youtube: { availability: 'not_enabled', reason: 'switched_off' } })) });
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    await user.click(await screen.findByRole('button', { name: '\u0631\u0628\u0637 \u062d\u0633\u0627\u0628' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByText('\u063a\u064a\u0631 \u0645\u062a\u0627\u062d \u0628\u0639\u062f')).toBeInTheDocument();
+    expect(dialog.getByText('\u0647\u0630\u0627 \u0627\u0644\u062e\u0627\u062f\u0645 \u0644\u0627 \u064a\u0648\u0641\u0651\u0631\u0647 \u0628\u0639\u062f.')).toBeInTheDocument();
   });
 
   it.each(['http://provider.example/authorize', 'javascript:alert(1)', '/somewhere'])('goes nowhere when the address is %s', async (address) => {
@@ -995,6 +1108,6 @@ describe('the connections of a client in the cache', () => {
       .getQueryCache()
       .findAll({ queryKey: clientKey(agency.id, client.id) })
       .map((query) => query.queryKey.slice(4).join('/'));
-    expect(keys.sort()).toEqual(['connections', `connections/${connection().id}/coverage`, 'profile']);
+    expect(keys.sort()).toEqual(['connections', `connections/${connection().id}/coverage`, 'profile', 'public-profiles']);
   });
 });

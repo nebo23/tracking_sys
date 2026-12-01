@@ -61,7 +61,7 @@ import {
   urlsplit,
 } from "./minimize.js";
 
-export const VERSION = "0.6.0";
+export const VERSION = "0.8.0";
 export const PURPOSES = Object.freeze([
   "analytics.first_party",
   "attribution",
@@ -92,6 +92,17 @@ const SUBJECT_TOKEN = /^sbj_[A-Za-z0-9_-]{43}$/;
 // A backend challenge for identityHandoff(): at least 128 random bits as base64url (006 D3).
 const CHALLENGE = /^[A-Za-z0-9_-]{22,128}$/;
 const IDENTITY = "identity_link";
+// A one-time installation probe capability shown by Connect (021-A2, H-01).
+const PROBE_CAPABILITY = /^ipc_[A-Za-z0-9_-]{43}$/;
+// Calendly's widget posts its events from this exact origin; a booking's invitee URI has one of
+// the two documented forms (021-A2 fact sheet section 1).
+const CALENDLY_ORIGIN = "https://calendly.com";
+const CALENDLY_INVITEE =
+  /^https:\/\/api\.calendly\.com\/(?:api\/v2\/)?scheduled_events\/[A-Za-z0-9-]{1,64}\/invitees\/[A-Za-z0-9-]{1,64}$/;
+// Tools whose hidden field ts_ref takes a one-time form reference (021-A3.0, D-129), and the
+// reference's exact form.
+const FORM_DESTINATIONS = new Set(["tally", "typeform", "cal_com"]);
+const FORM_REFERENCE = /^tsr_[A-Za-z0-9_-]{43}$/;
 const LINK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const FORM_KEY = /^[a-z0-9_-]{1,100}$/;
 const FIELD_NAME = /^[A-Za-z0-9_.-]{1,100}$/;
@@ -184,6 +195,13 @@ export function createTracker(config, environment = {}) {
   if (!PUBLIC_KEY.test(config?.publicKey ?? "")) throw new TypeError("publicKey is invalid.");
   const forms = validateForms(config.forms);
   const bindings = config.bindings ?? {};
+  const continuityConfig = config.continuity ?? {};
+  if (
+    typeof continuityConfig !== "object" ||
+    Object.entries(continuityConfig).some(([key, value]) => key !== "calendly" || typeof value !== "boolean")
+  ) {
+    throw new TypeError("continuity accepts only { calendly: true }.");
+  }
   const win = environment.window ?? globalThis.window;
   const doc = environment.document ?? win?.document;
   const fetchImpl = environment.fetch ?? globalThis.fetch.bind(globalThis);
@@ -245,6 +263,8 @@ export function createTracker(config, environment = {}) {
     dropped_permission: 0,
     dropped_size: 0,
     unconfirmed_withdrawals: 0,
+    continuity_issued: 0,
+    continuity_unavailable: 0,
   };
 
   // The queue pump's pause: wake() ends it early (new state, destroy). Only the pump uses it.
@@ -1220,6 +1240,100 @@ export function createTracker(config, environment = {}) {
     return { status: "issued", code: data.code, expires_at: data.expires_at };
   }
 
+  // An installation probe (021-A2, H-01), sent only when the site operator calls it with the
+  // one-time capability Connect showed in its installation dialog. It carries no identifier,
+  // event or consent, so it needs no consent and reads no storage; the version it reports stays
+  // self-reported. A received probe shows that this page's origin reached the collector through
+  // this source, nothing more. Returns {status}: "received", "origin_mismatch", "used",
+  // "expired", "unknown", "rate_limited" or "unavailable".
+  async function installationProbe(capability) {
+    if (typeof capability !== "string" || !PROBE_CAPABILITY.test(capability)) {
+      throw new TypeError("capability must be the ipc_ value Connect showed.");
+    }
+    if (destroyed) return { status: "unavailable" };
+    let reply;
+    try {
+      reply = await control("installation-probe", { capability, tracker_version: VERSION });
+    } catch {
+      return { status: "unavailable" };
+    }
+    if (reply.ok) {
+      const status = reply.data?.status;
+      return { status: status === "received" || status === "origin_mismatch" ? status : "unavailable" };
+    }
+    const refused = { 404: "unknown", 409: "used", 410: "expired", 429: "rate_limited" };
+    return { status: refused[reply.status] ?? "unavailable" };
+  }
+
+  // A destination-bound continuity handoff (021-A2, GP-03): the destination's opaque reference
+  // travels with the subject token in the request body only, and only while attribution is
+  // effective before sending; it is never stored, logged or placed in an address. A handoff
+  // associates nothing by itself: the destination's authenticated outcome must redeem it.
+  async function continuityHandoff(destination, reference) {
+    expireIfNeeded();
+    if (destroyed || token === null || !effective(ATTRIBUTION)) {
+      stats.continuity_unavailable += 1;
+      return;
+    }
+    let reply;
+    try {
+      reply = await control("continuity-handoffs", { subject_token: token, destination, reference });
+    } catch {
+      stats.continuity_unavailable += 1;
+      return;
+    }
+    if (reply.ok && reply.data?.status === "issued") stats.continuity_issued += 1;
+    else stats.continuity_unavailable += 1;
+  }
+
+  // A one-time form reference (021-A3.0, D-129) for the hidden field ts_ref of a Tally form, a
+  // Typeform or a Cal.com booking page. The subject token travels only in this request's body,
+  // and only while attribution is effective before sending and again before the answer is
+  // returned to this session; the reference is never stored, logged or retried by the tracker.
+  // The site places the returned reference, never the token, in the tool's hidden field, where
+  // the tool's signed webhook redeems it once within its window (expires_at). Returns
+  // {status: "issued", reference, expires_at}, or "blocked" (no effective attribution),
+  // "unavailable" or "rate_limited".
+  async function continuityReference(destination) {
+    if (!FORM_DESTINATIONS.has(destination)) {
+      throw new TypeError('destination must be "tally", "typeform" or "cal_com".');
+    }
+    expireIfNeeded();
+    if (destroyed || token === null || !effective(ATTRIBUTION)) return { status: "blocked" };
+    const owner = session;
+    const subject = token;
+    let reply;
+    try {
+      reply = await control("continuity-references", { subject_token: subject, destination });
+    } catch {
+      return { status: "unavailable" };
+    }
+    if (destroyed || owner !== session || token !== subject || !effective(ATTRIBUTION)) {
+      return { status: "unavailable" };
+    }
+    if (!reply.ok) return { status: reply.status === 429 ? "rate_limited" : "unavailable" };
+    const data = reply.data;
+    if (data?.status !== "issued" || typeof data.reference !== "string" || !FORM_REFERENCE.test(data.reference)) {
+      return { status: "unavailable" };
+    }
+    return { status: "issued", reference: data.reference, expires_at: data.expires_at };
+  }
+
+  // The first continuity destination (021-A2, WA-4): with continuity.calendly enabled, a booking
+  // in Calendly's JavaScript widget on this page posts calendly.event_scheduled with the
+  // invitee URI. Only a message from the exact origin https://calendly.com with a well-formed
+  // invitee URI is used. A plain Calendly iframe posts no events (fact sheet section 1).
+  if (continuityConfig.calendly === true && win) {
+    listen(win, "message", (event) => {
+      if (event?.origin !== CALENDLY_ORIGIN) return;
+      const data = event.data;
+      if (data?.event !== "calendly.event_scheduled") return;
+      const reference = data.payload?.invitee?.uri;
+      if (typeof reference !== "string" || !CALENDLY_INVITEE.test(reference)) return;
+      continuityHandoff("calendly", reference).catch(() => {});
+    });
+  }
+
   // Sign-out or account switch (006 section 8, D5): the old local session ends at once. Its
   // token (including one kept only for erase()), permissions, queue, timers and stored record
   // are cleared, in-flight event requests are aborted where possible and never retried, queued
@@ -1280,6 +1394,8 @@ export function createTracker(config, environment = {}) {
     trackLinkClick,
     trackForm,
     identityHandoff,
+    installationProbe,
+    continuityReference,
     restart,
     destroy,
     state: () => ({

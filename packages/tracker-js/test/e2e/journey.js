@@ -135,6 +135,14 @@ try {
   await Promise.all([tab.waitForURL("**/thanks?from=link"), tab.click("#out")]);
   report.clickEnvelope = (await clickEvent).postData();
   report.steps.push("collected");
+  // 5b. 021-A2 (H-01): an installation probe from the registered site needs no consent and
+  // carries no identifier; its JSON request is preflighted like the other control routes.
+  if (options.probeCapability) {
+    await tab.goto(`${options.siteOrigin}/offer`);
+    await tab.waitForFunction(() => window.__ready === true);
+    report.probe = await tab.evaluate((value) => window.tracker.installationProbe(value), options.probeCapability);
+    report.probeReplay = await tab.evaluate((value) => window.tracker.installationProbe(value), options.probeCapability);
+  }
   // 6. Withdraw, then confirm the tracker stays blocked and a replay is only acknowledged.
   await tab.goto(`${options.siteOrigin}/offer`);
   await tab.waitForFunction(() => window.__ready === true);

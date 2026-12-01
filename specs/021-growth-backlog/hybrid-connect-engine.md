@@ -1,6 +1,6 @@
-# Hybrid connect engine: proposal
+# Hybrid connect engine
 
-Prepared: 2026-11-29, Africa/Cairo, at the owner's request to prepare a "hybrid engine" and to state whether it is feasible or would change much of the existing system. Status: **proposal only**. HE-01 to HE-08 below are recommendations pending the owner's answer. No decision number is allocated by this document; record the owner's answer under the next free number when it is given. Nothing here authorizes application code, an API or schema change, a dependency, a provider account or app, a live provider call, a pull request, a merge or deployment. Specs 012 and 013 stay deferred under D-063.
+Prepared: 2026-11-29, Africa/Cairo, at the owner's request to prepare a "hybrid engine" and to state whether it is feasible or would change much of the existing system (proposal commit `f698eec` on `claude/modest-hypatia-ewl0rf`). Status: **approved** by the owner on 2026-11-29 under D-120: HE-01 to HE-06 and HE-08 as recommended, and HE-07 amended to build the Instagram public-profile lane now (unit IG-P, section 8). H1 is implemented on `codex/spec-021h1-provider-catalog` (see its [evidence](evidence-021-h1.md)); the implemented catalog contract is section 6.3. The approval does not cover a provider account or app, a live provider call beyond D-120's owner-operated read-only checks, a merge or deployment. Specs 012 and 013 stay deferred under D-063.
 
 Evidence base: merged main `59b338c` and the reviewed 021-A1 head `81376cc`, inspected on 2026-11-29. TikTok facts come from TikTok's official developer documentation opened on the same date and must be reverified in the TikTok fact sheet before an adapter is written.
 
@@ -104,7 +104,19 @@ Each provider declares, in code reviewed like any other: its identifier and synt
 
 ### 6.3 Catalog read
 
-Proposed `GET /agencies/{agency_id}/clients/{client_id}/connection-providers`, readable by members who may read the client's connections. Each item: `provider`, `family`, `lane`, `availability` (`available`, `test_accounts_only`, `not_enabled`, `plan_limit_reached`), `requirements` (account field, approval version, account types) and `synthetic`. It returns no secret, setting value or provider message. `POST .../connections` accepts only a provider the catalog reports as connectable for the caller. The exact paths and fields belong to the H1 contract review; no migration is needed.
+Implemented in H1 as `GET /agencies/{agency_id}/clients/{client_id}/connection-providers`, readable by members who may read the client's connections (it answers a caller without that access exactly as the connections list does). The answer is a list in manifest order, the live providers first, of `ConnectionProviderItem`:
+
+| Field | Values |
+|---|---|
+| `provider` | The provider identifier |
+| `family` | `social`, `advertising`, `conversions`, `commerce`, or `test` for the 009 runtime stand-in |
+| `lane` | `authorized`, `guided` (the connect names an account), `public_profile`, `import` |
+| `availability` | `available`; `test_accounts_only` while the operator has not stated that the provider's review lets any customer account connect (`TRACKING_CONNECTOR_CUSTOMER_ACCESS`); `not_enabled`; `plan_limit_reached` while the agency's plan has no connection left |
+| `reason` | For `not_enabled`: `switched_off` or `rules_not_current`; otherwise null |
+| `requirements` | `account` (`ad_account`, `dataset`, `shop` or null), `approval` (the agent approval version of 011 D13, or null) and `account_types` (`business`, `creator` for Instagram) |
+| `synthetic` | True for a stand-in, which is listed only while its state file is configured |
+
+It returns no secret, setting value or provider message. `ConnectInput.provider` is a provider name (`^[a-z][a-z0-9_]{0,31}$`) checked against the registered adapters, so a provider the catalog does not offer answers `404 provider_unavailable`; no migration is needed.
 
 ### 6.4 Connect journey
 
@@ -146,7 +158,7 @@ H2 and H3 are the existing Wave B rows built with the kit, not additional scope.
 | HE-04 | Adopt the conformance suite and provider checklist of section 6.5 as a requirement for every new adapter. | Provider-specific tests only: faster for one provider, less consistent across many. |
 | HE-05 | Run H1 after B1.1 Shopify and before B1.2, so the later Wave B units add providers through the catalog; then TikTok, Facebook Pages and Google Ads as kit units. | H1 after all commerce units: the commerce units would extend the fixed lists first. |
 | HE-06 | TikTok starts with the Organic API of TikTok API for Business for account and post insights, subject to the H2 fact sheet; the Display API only as a fallback. | Display API first: simpler review, but only public video counts. |
-| HE-07 | Defer the public profile lane; evaluate it per provider after H2, under that provider's rules. | A YouTube public preview in H1: faster first value, with its own 30-day rule and quota cost. |
+| HE-07 | Defer the public profile lane; evaluate it per provider after H2, under that provider's rules. **Amended under D-120:** build the Instagram public-profile lane now, through Meta's Business Discovery API (unit IG-P). | A YouTube public preview in H1: faster first value, with its own 30-day rule and quota cost. |
 | HE-08 | Start the owner's access track now, in parallel with the code: the public domain with terms and privacy pages (020 and the legal texts), Meta Business Verification and App Review (010-D), Google verification and the YouTube audit (011-D), and a TikTok developer app in its sandbox. Connect submits nothing without the owner. | Wait for 020: no early effort, but customer connections wait for the slowest review. |
 
 HE-01 to HE-05 are needed for H1; HE-06 for H2; HE-07 and HE-08 can be answered separately.
@@ -162,4 +174,4 @@ HE-01 to HE-05 are needed for H1; HE-06 for H2; HE-07 and HE-08 can be answered 
 
 ## 10. Next step
 
-The owner answers HE-01 to HE-08, or the subset needed for H1. Record the answer under the next free decision number, then prepare the H1 handoff against the current main. Wave B continues independently under its own decisions, starting with B1.1 Shopify; it should keep new connection work compatible with this proposal and must not implement it before approval.
+Answered by D-120 on 2026-11-29. H1 implements HE-02 to HE-04 (the manifest, the catalog read and the conformance kit); IG-P follows on H1, then the Wave A and Wave B provider units through the kit and the [provider checklist](../../docs/engineering/connectors.md#adding-a-provider). HE-08 is the owner's [access track](owner-access-track.md).

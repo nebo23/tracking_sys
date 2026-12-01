@@ -6,12 +6,18 @@ import { expectStatus, send, signedIn, type Person, type Signed } from './api.ts
 import {
   approveAtProvider,
   defineAdAccount,
+  definePublicProfile,
+  defineStore,
   runAttributionWorker,
   runConnectorWorker,
   stack,
   type BackendEnvironment,
   type StandInAccount,
   type StandInAdObject,
+  type StandInPublicProfile,
+  type StandInStoreOrder,
+  defineTypeformForm,
+  typeformWebhooks,
 } from './stack.ts';
 
 // Clients, people and connections for the journeys, prepared through the API as the application
@@ -75,6 +81,52 @@ export const standInAccount = (label: string, provider: StandInAccount['provider
   label,
 });
 
+/** A made-up store at the stand-in Shopify: its myshopify.com address and its name (021-B1.1). */
+export const standInStore = (label: string): StandInAccount => ({
+  provider: 'synthetic_shopify',
+  account: `${label.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase()}-${Date.now().toString(36)}.myshopify.com`,
+  label,
+});
+
+/** Makes up the store at the stand-in Shopify with its orders, before it is connected. */
+export function defineStandInStore(account: StandInAccount, orders: StandInStoreOrder[]): void {
+  const { python, backend } = runningStack();
+  defineStore(python, backend, account.account, account.label, orders);
+}
+
+/** The agency's reader of public profiles at the stand-in (021-IG-P): an Instagram professional account ID and its username. */
+export const standInReader = (label: string): StandInAccount => ({
+  provider: 'synthetic_instagram_public',
+  account: `1784140${String(Date.now()).slice(-10)}`,
+  label,
+});
+
+/** Makes up a public account at the stand-in reader, before it is followed. */
+export function defineStandInPublicProfile(username: string, profile: StandInPublicProfile): void {
+  const { python, backend } = runningStack();
+  definePublicProfile(python, backend, username, profile);
+}
+
+/** Makes up a form of a stand-in Typeform account, before the account is connected (021-A3.2). */
+export function defineStandInTypeformForm(account: string, form: string, title: string): void {
+  const { python, backend } = runningStack();
+  defineTypeformForm(python, backend, account, form, title);
+}
+
+/** The webhooks Connect registered on a stand-in Typeform form. */
+export function standInTypeformWebhooks(form: string): Array<[string, string, string, boolean]> {
+  const { python, backend } = runningStack();
+  return typeformWebhooks(python, backend, form);
+}
+
+/** A Paymob source of the client, made through the API by its owner. Returns its id. */
+export function withPaymobSource(owner: Who, agencyId: string, clientId: string, name: string): Promise<string> {
+  return as(owner, async (signed) => {
+    const body = { provider: 'paymob', region: 'egypt', name, hmac_secret: `hmac-${randomBytes(8).toString('hex')}-synthetic-secret`, live_integration_ids: [4567890], confirm_no_overlap: false };
+    return (await made<{ id: string }>(signed, `POST /agencies/${agencyId}/clients/${clientId}/payment-sources`, body, 201, 'The Paymob source')).id;
+  });
+}
+
 /** A made-up Meta dataset at the stand-in provider: its number and its name. */
 export const standInDataset = (label: string): StandInAccount => ({
   provider: 'synthetic_meta_capi',
@@ -96,7 +148,7 @@ async function connected(signed: Signed, agencyId: string, clientId: string, acc
   const body =
     account.provider === 'synthetic_youtube'
       ? { provider: account.provider, agent_approval: { approved: true, disclosure: 'dev-agent-approval-1' } }
-      : account.provider === 'synthetic_meta_capi' || account.provider === 'synthetic_meta_ads'
+      : account.provider === 'synthetic_meta_capi' || account.provider === 'synthetic_meta_ads' || account.provider === 'synthetic_shopify'
         ? { provider: account.provider, account: account.account }
         : { provider: account.provider };
   const started = await send(`POST /agencies/${agencyId}/clients/${clientId}/connections`, body, signed);
@@ -224,7 +276,9 @@ export const analyzeDays = { from: '2026-10-20', to: '2026-11-09' } as const;
  */
 export async function withAnalyzeData(owner: Who, agencyId: string, clientId: string): Promise<{ instagram: string; ads: string }> {
   const instagram = await withConnection(owner, agencyId, clientId, standInAccount('@olive.thyme', 'synthetic_instagram'));
-  const account = { provider: 'synthetic_meta_ads' as const, account: `act_${Date.now().toString().slice(-9)}`, label: 'Olive ads' };
+  // The stand-in takes act_ followed by a number without a leading zero: the time of day alone
+  // starts with 0 about one run in ten.
+  const account = { provider: 'synthetic_meta_ads' as const, account: `act_1${Date.now().toString().slice(-9)}`, label: 'Olive ads' };
   const ads = await withAdAccount(owner, agencyId, clientId, account, [
     { id: '1201', level: 'campaign', name: 'Ramadan offers' },
     { id: '1202', level: 'adset', name: 'Cairo women 25-34', campaign: '1201' },

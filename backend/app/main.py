@@ -19,10 +19,12 @@ from app.api.branding import router as branding_router
 from app.api.collection import public_router as collection_public_router
 from app.api.collection import router as collection_router
 from app.api.collection import webhook_router as collection_webhook_router
+from app.api.commerce import router as commerce_router
 from app.api.connectors import callback_router as connector_callback_router
 from app.api.connectors import provider_router as connector_provider_router
 from app.api.connectors import router as connectors_router
 from app.api.connectors import webhook_router as connector_webhook_router
+from app.api.continuity import router as continuity_router
 from app.api.google import router as google_router
 from app.api.identity import router as identity_router
 from app.api.integrations import callback_router as integration_callback_router
@@ -35,6 +37,7 @@ from app.api.payments import callback_router as payment_callback_router
 from app.api.payments import router as payments_router
 from app.api.plans import router as plans_router
 from app.api.public_cors import PlatformCors, PublicCollectionCors
+from app.api.public_profiles import router as public_profile_router
 from app.api.report_delivery import router as report_delivery_router
 from app.api.reports import router as reports_router
 from app.api.revenue import router as revenue_router
@@ -54,6 +57,7 @@ from app.services.agreements import AgreementRequired
 from app.services.attribution_models import AttributionError
 from app.services.billing import BillingRefused
 from app.services.collection import CollectionError, browser_origins
+from app.services.commerce import CommerceError
 from app.services.connectors import ConnectorError, build_providers
 from app.services.declarations import DeclarationRefused
 from app.services.google import GoogleOIDC
@@ -63,6 +67,7 @@ from app.services.ledger_store import LedgerConflict, LedgerUnavailable
 from app.services.links import LinkConflict
 from app.services.payments import PaymentError
 from app.services.plans import PlanLimitReached, PlanUnavailable
+from app.services.public_profiles import PublicProfileError
 from app.services.revenue_identity import AssociationError
 from app.services.tenancy import AccessDenied, MembershipConflict
 from app.services.whatsapp import WhatsappError
@@ -200,6 +205,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # Payment failures (specification 015-B) carry a fixed public code; never a secret or
     # payload.
+    # Store commerce refusals (specification 021-B1.1) carry a fixed public code.
+    @application.exception_handler(CommerceError)
+    async def commerce_error(request: Request, error: CommerceError) -> JSONResponse:
+        return JSONResponse({"error": error.code}, status_code=error.status)
+
+    # Public-profile refusals (specification 021-IG-P) carry a fixed public code; a manual read
+    # asked within the hour states the wait in Retry-After.
+    @application.exception_handler(PublicProfileError)
+    async def public_profile_error(request: Request, error: PublicProfileError) -> JSONResponse:
+        headers = None if error.retry_after is None else {"Retry-After": str(error.retry_after)}
+        return JSONResponse({"error": error.code}, status_code=error.status, headers=headers)
+
     @application.exception_handler(PaymentError)
     async def payment_error(request: Request, error: PaymentError) -> JSONResponse:
         return JSONResponse({"error": error.code}, status_code=error.status)
@@ -356,11 +373,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(collection_public_router)
     application.include_router(collection_webhook_router)
     application.include_router(identity_router)
+    application.include_router(continuity_router)
     application.include_router(attribution_router)
     application.include_router(links_router)
     application.include_router(redirect_router)
     application.include_router(connectors_router)
     application.include_router(advertising_router)
+    application.include_router(commerce_router)
+    application.include_router(public_profile_router)
     application.include_router(revenue_router)
     application.include_router(reports_router)
     application.include_router(report_delivery_router)

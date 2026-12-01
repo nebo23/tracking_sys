@@ -21,6 +21,7 @@ import { Day } from '@/components/Time';
 import type { MessageId } from '@/i18n';
 import { focusFirstInvalid } from '@/lib/focusFirstInvalid';
 
+import { InstallChecks, PlatformGuides } from './InstallChecks';
 import { exactOrigins, installCode, noticeDigest, sourceNameError, SOURCE_NAME_MAX, splitOrigins, TRACKER_VERSION } from './rules';
 
 type Kind = 'browser' | 'webhook';
@@ -226,6 +227,8 @@ function InstallDialog({ source, onClose }: { source: IngestionSource; onClose: 
           <FormattedMessage id="tracking.install.step.forms" />
         </li>
       </ol>
+      <PlatformGuides />
+      <InstallChecks source={source} />
     </FormDialog>
   );
 }

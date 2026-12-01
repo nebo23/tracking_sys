@@ -186,7 +186,10 @@ def test_branded_link_to_erasure_journey(
             "utm": {"utm_source": "instagram", "utm_medium": "social"},
         },
     )
+    # 021-A2 (H-01): a probe of the site, sent by the page's tracker in the journey.
+    probe = post("installation-probes", {"source_id": source["id"], "origin": site})
     options = {
+        "probeCapability": probe["capability"],
         "browser": browser,
         "apiPort": api_port,
         "sitePort": site_port,
@@ -238,6 +241,13 @@ def test_branded_link_to_erasure_journey(
     for item in report["api"]:
         for marker in FORBIDDEN:
             assert marker not in (item["body"] or ""), marker
+
+    # The probe was received once through the real browser's preflighted request; the replay
+    # is refused, and the stored result names the tracker's self-reported version.
+    assert report["probe"] == {"status": "received"}
+    assert report["probeReplay"] == {"status": "used"}
+    read = admin.get(f"{path}/installation-probes/{probe['probe']['id']}").json()
+    assert read["status"] == "received" and read["reported_version"] == "0.8.0"
 
     # Stored events before erasure were checked through the replay outcomes below; verify the
     # erasure removed every row and left tombstones, then the counters for the replays.

@@ -9,6 +9,7 @@ Every intake path appends 007-A evidence records to `revenue_evidence`, one row 
 | Paymob processed callback | `paymob-egypt` | `confirmed_capture` (sales and captures), `confirmed_adjustment` (refunds and voids) | Yes |
 | CSV import | `declared` | `manual_declaration` | No |
 | Manual declaration | `declared` | `manual_declaration` | No |
+| Shopify store (021-B1.1, [commerce guide](commerce.md)) | `shopify:<shop ID>` | `confirmed_capture` and its adjustments for a processing gateway; `manual_declaration` for a manual gateway such as cash on delivery | Processing gateways only |
 
 An exact redelivery (same source account, delivery ID and content) is stored once. A reused delivery ID with other content is stored and reported as `delivery_id_reused`. The runtime role may insert and read evidence, never update or delete it. Evidence is kept for the life of the client workspace (D14, provisional; legal retention is pending Q-012 and Q-003).
 
@@ -29,6 +30,8 @@ A Paymob source belongs to one client. Owners and Admins manage sources, and eve
 | `GET /agencies/{a}/clients/{c}/payment-sources` | | |
 | `PUT /agencies/{a}/clients/{c}/payment-sources/{id}/secret` | `{"hmac_secret": ...}` | `payment_source.secret_replaced` |
 | `PATCH /agencies/{a}/clients/{c}/payment-sources/{id}` | Any of `{"name": ...}`, `{"status": "active" \| "disabled"}` and `{"live_integration_ids": [...]}`; `null` leaves a field unchanged | `payment_source.updated` |
+
+**Overlap with a store (021-B1.1, D-118 A1).** While a store of the client has a payment method whose payments the store records (see the [commerce guide](commerce.md#who-records-a-payment-method-gp-04)), creating a source or turning a disabled one on answers `409 overlap_confirmation_required` until the request carries `"confirm_no_overlap": true`, the Owner's or Admin's confirmation that the same payments do not also reach the store's records; the confirmation is audited `payment_source.overlap_confirmed`. The flag defaults to `false` and changes nothing else.
 
 **Live integration IDs (D-070).** Paymob's processed callback does not sign `is_live`, so a holder of one signed test-mode callback could otherwise change it to `true` without breaking the signature (review finding R001). Paymob issues separate integration IDs for test and live mode (the dashboard's integration table changes with the mode), and `integration_id` is signed. Each source therefore lists the merchant's live integration IDs: 1 to 20 positive integers, copied from the dashboard in live mode. Only a callback whose signed `integration_id` is in the list and whose `is_live` is true can post; any other verified callback counts as `test_mode` (with the reason `undeclared_integration` when the integration is not listed). Never list a test integration: its test payments would then count as verified revenue. The declaration is the source's owner's assertion, audited like every source change.
 

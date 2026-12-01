@@ -109,7 +109,7 @@ describe('the integrations of a client', () => {
     fakeApi(serving());
     openApp(page);
     const tabs = within(await screen.findByRole('tablist', { name: 'Integrations' }));
-    expect(tabs.getAllByRole('tab').map((item) => item.textContent)).toEqual(['Payments', 'Bookings and CRM', 'WhatsApp', 'Meta conversions']);
+    expect(tabs.getAllByRole('tab').map((item) => item.textContent)).toEqual(['Payments', 'Bookings and CRM', 'Forms', 'WhatsApp', 'Meta conversions']);
     expect(await card('Paymob payments')).toBeTruthy();
   });
 
@@ -158,6 +158,7 @@ describe('a Paymob source', () => {
       name: 'Online shop',
       hmac_secret: secret,
       live_integration_ids: [4567890, 4567891],
+      confirm_no_overlap: false,
     });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(cached(queryClient)).not.toContain(secret);
@@ -188,6 +189,56 @@ describe('a Paymob source', () => {
     openApp(page);
     expect(await screen.findByText('Paymob payments are not switched on on this server.')).toBeInTheDocument();
   });
+
+  // 021-B1.1 (D-118 A1): while a store of the client records payments itself, a source that
+  // starts receiving payments asks first whether the same payments reach the store.
+  it('asks to confirm that a store does not record the same payments when the API asks', async () => {
+    let answers = 0;
+    const route = `POST ${base}/payment-sources`;
+    const server = fakeApi(serving({ [route]: () => (answers++ === 0 ? refused(409, 'overlap_confirmation_required') : json(201, paymob)) }));
+    const user = userEvent.setup();
+    openApp(page);
+    await user.click(await (await card('Paymob payments')).findByRole('button', { name: 'Add Paymob source' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add Paymob source' }));
+    await enter(user, dialog.getByLabelText('Name'), 'Online shop');
+    await enter(user, dialog.getByLabelText('HMAC secret'), secret);
+    await enter(user, dialog.getByLabelText('Live integration IDs'), '4567890');
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    const box = await dialog.findByRole('checkbox', { name: 'The payments this source receives are not also recorded by the store' });
+    expect(dialog.getByText(/If this source receives the same payments, each sale would be counted twice/)).toBeInTheDocument();
+    expect(dialog.getByText('Tick the box to confirm.')).toBeInTheDocument();
+    expect(server.sent(route)[0]?.body).toMatchObject({ confirm_no_overlap: false });
+
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    expect(server.sent(route)).toHaveLength(1);
+    await user.click(box);
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    await waitFor(() => expect(server.sent(route)).toHaveLength(2));
+    expect(server.sent(route)[1]?.body).toMatchObject({ name: 'Online shop', live_integration_ids: [4567890], confirm_no_overlap: true });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('asks before turning a source on again while a store records payments', async () => {
+    let answers = 0;
+    const route = `PATCH ${base}/payment-sources/${paymob.id}`;
+    const server = fakeApi(
+      serving({
+        [`GET ${base}/payment-sources`]: json(200, [{ ...paymob, status: 'disabled' }]),
+        [route]: () => (answers++ === 0 ? refused(409, 'overlap_confirmation_required') : json(200, paymob)),
+      }),
+    );
+    const user = userEvent.setup();
+    openApp(page);
+    const source = within((await screen.findByRole('heading', { name: 'Online shop', level: 3 })).closest('article') as HTMLElement);
+    await user.click((await menuOf(user, source, 'Online shop')).getByRole('menuitem', { name: 'Turn on' }));
+    const dialog = within(await screen.findByRole('alertdialog', { name: 'Turn Online shop on?' }));
+    expect(server.sent(route)[0]?.body).toEqual({ status: 'active', confirm_no_overlap: false });
+    expect(dialog.getByText(/Turn this source on only if the payments it receives are not also recorded by the store/)).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Confirm and turn on' }));
+    await waitFor(() => expect(server.sent(route)).toHaveLength(2));
+    expect(server.sent(route)[1]?.body).toEqual({ status: 'active', confirm_no_overlap: true });
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+  });
 });
 
 describe('booking and CRM sources', () => {
@@ -207,6 +258,12 @@ describe('booking and CRM sources', () => {
     const setup = within(await screen.findByRole('dialog', { name: 'Set up Clinic bookings in Cal.com' }));
     expect(setup.getByRole('textbox', { name: 'Callback address' })).toHaveValue(`http://127.0.0.1:8000${calcom.callback_path}`);
     expect(setup.getByText(/Booking Created, Requested, Rescheduled, Cancelled, Rejected and Meeting Ended/)).toBeInTheDocument();
+    // D-129: the booking link carries only the tracker's one-time reference, never a token.
+    const [question, link] = setup.getAllByText('ts_ref').map((item) => item.closest('li') as HTMLElement);
+    expect(question).toHaveTextContent(/^In the event type, add a hidden booking question with the identifier ts_ref\.$/);
+    expect(link).toHaveTextContent('continuityReference("cal_com")');
+    expect(link).toHaveTextContent(/Never put a visitor's tracking token in the booking link\./);
+    expect(setup.queryByText('ts_subject')).toBeNull();
   });
 
   it('add a signed webhook whose issued secret is shown once and kept nowhere', async () => {
@@ -394,5 +451,152 @@ describe('Meta conversions', () => {
     fakeApi(asRole('analyst', serving({ [`GET ${base}/conversion-deliveries`]: refused(403, 'access_denied') })));
     openApp(`${page}?tab=conversions`);
     expect(await screen.findByText('Deliveries carry the value of each sale. People with financial access to this client see them.')).toBeInTheDocument();
+  });
+});
+
+describe('a Tally form (021-A3.1)', () => {
+  const tally = { id: 'a7777777-7777-4777-8777-777777777777', kind: 'tally', name: 'Lead form', status: 'active', form_id: 'wA8bQ2', callback_path: `/integrations/tally/isk_${'T'.repeat(43)}`, ...stamp };
+  const secret = 'tally-signing-secret-0123456789';
+
+  it('is added with its form and the secret set in Tally, then says what to set in Tally', async () => {
+    const server = fakeApi(serving({ [`POST ${base}/integration-sources`]: json(201, { source: tally, signing_secret: null }) }));
+    const user = userEvent.setup();
+    const { queryClient } = openApp(`${page}?tab=forms`);
+
+    await user.click(await (await card('Tally forms')).findByRole('button', { name: 'Add a Tally form' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add a Tally form' }));
+    await enter(user, dialog.getByLabelText('Name'), 'Lead form');
+    await enter(user, dialog.getByLabelText('Form ID'), 'https://tally.so/r/wA8bQ2');
+    await enter(user, dialog.getByLabelText('Signing secret'), secret);
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    expect(await dialog.findByText(/Enter 3 to 32 letters and digits/)).toBeInTheDocument();
+    expect(server.sent(`POST ${base}/integration-sources`)).toHaveLength(0);
+    await user.clear(dialog.getByLabelText('Form ID'));
+    await enter(user, dialog.getByLabelText('Form ID'), 'wA8bQ2');
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    await waitFor(() => expect(server.sent(`POST ${base}/integration-sources`)[0]?.body).toEqual({ kind: 'tally', name: 'Lead form', form_id: 'wA8bQ2', secret }));
+    const setup = within(await screen.findByRole('dialog', { name: 'Set up Lead form in Tally' }));
+    expect(setup.getByRole('textbox', { name: 'Callback address' })).toHaveValue(`http://127.0.0.1:8000${tally.callback_path}`);
+    expect(setup.getByText('wA8bQ2')).toBeInTheDocument();
+    // R031-01 and D-129: Tally fills hidden fields from the form's address, so the hidden field
+    // ts_ref carries only the tracker's one-time reference and never a visitor's tracking token.
+    expect(setup.getByText('ts_ref').closest('li')).toHaveTextContent(/^In the form, add a hidden field named ts_ref\.$/);
+    const referenceStep = setup.getByText('continuityReference("tally")').closest('li') as HTMLElement;
+    expect(referenceStep).toHaveTextContent(/Pass only that reference to the form/);
+    expect(referenceStep).toHaveTextContent(/Never put a visitor's tracking token in the form or its address\./);
+    expect(setup.queryByText('ts_subject')).toBeNull();
+    expect(cached(queryClient)).not.toContain(secret);
+  });
+
+  it('is listed under Forms only, never among the booking and CRM sources', async () => {
+    fakeApi(serving({ [`GET ${base}/integration-sources`]: json(200, [calcom, tally]) }));
+    const user = userEvent.setup();
+    openApp(`${page}?tab=forms`);
+    const forms = await card('Tally forms');
+    expect(await forms.findByText('Lead form')).toBeInTheDocument();
+    expect(forms.getByText('wA8bQ2')).toBeInTheDocument();
+    expect(forms.queryByText('Bookings')).not.toBeInTheDocument();
+    await tab(user, 'Bookings and CRM');
+    const sources = await card('Booking and CRM sources');
+    expect(await sources.findByText('Bookings')).toBeInTheDocument();
+    expect(sources.queryByText('Lead form')).not.toBeInTheDocument();
+  });
+});
+
+describe('a Typeform form (021-A3.2)', () => {
+  const account = connection({ id: 'd3333333-3333-4333-8333-333333333333', provider: 'typeform', account: { external_account_id: 'tfacct01', label: 'Olive forms' }, last_successful_sync_at: null });
+  const typeform = {
+    id: 'a8888888-8888-4888-8888-888888888888',
+    kind: 'typeform',
+    name: 'Consultation request',
+    status: 'active',
+    form_id: 'kQx2Lm',
+    connection_id: account.id,
+    callback_path: `/integrations/typeform/isk_${'Y'.repeat(43)}`,
+    ...stamp,
+  };
+  const formsOf = `GET ${base}/connections/${account.id}/forms`;
+
+  it('connects a Typeform account from the Forms tab and returns there', async () => {
+    const server = fakeApi(serving({ [`POST ${base}/connections`]: json(201, { authorization_url: 'https://api.typeform.com/oauth/authorize?state=synthetic' }) }));
+    const user = userEvent.setup();
+    openApp(`${page}?tab=forms`);
+
+    const typeformCard = await card('Typeform forms');
+    expect(await typeformCard.findByText('Connect your Typeform account first; then choose the forms whose responses Connect receives.')).toBeInTheDocument();
+    await user.click(typeformCard.getByRole('button', { name: 'Connect Typeform' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Connect an account' }));
+    // Only form tools are offered here, never the accounts or datasets of other pages.
+    expect(dialog.getAllByRole('radio').map((item) => (item.closest('label') as HTMLElement).textContent)).toEqual([expect.stringContaining('Typeform')]);
+    await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
+    await waitFor(() => expect(goTo).toHaveBeenCalledWith('https://api.typeform.com/oauth/authorize?state=synthetic'));
+    expect(server.sent(`POST ${base}/connections`)[0]?.body).toEqual({ provider: 'typeform' });
+    expect(pendingConnection.get()).toEqual({ agencyId: agency.id, clientId: client.id, place: 'integrations', forms: true });
+  });
+
+  it('comes back from Typeform to the Forms tab', async () => {
+    fakeApi(serving({ [`GET ${base}/connections`]: json(200, [dataset, account]) }));
+    pendingConnection.set({ agencyId: agency.id, clientId: client.id, place: 'integrations', forms: true });
+    const { router } = openApp(`/connections/complete?result=connected&connection_id=${account.id}`);
+    await waitFor(() => expect(router.state.location.pathname).toBe(page));
+    expect(screen.getByRole('tab', { name: 'Forms', selected: true })).toBeInTheDocument();
+  });
+
+  it('adds a form chosen from the account, then says what to set in Typeform', async () => {
+    const server = fakeApi(
+      serving({
+        [`GET ${base}/connections`]: json(200, [dataset, account]),
+        [formsOf]: json(200, { forms: [{ id: 'kQx2Lm', title: 'Consultation request' }, { id: 'Pz81aB', title: 'Newsletter' }] }),
+        [`POST ${base}/integration-sources`]: json(201, { source: typeform, signing_secret: null, warnings: ['hidden_field_missing'] }),
+      }),
+    );
+    const user = userEvent.setup();
+    openApp(`${page}?tab=forms`);
+
+    await user.click(await (await card('Typeform forms')).findByRole('button', { name: 'Add a Typeform form' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add a Typeform form' }));
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    expect(await dialog.findByText('Choose a form.')).toBeInTheDocument();
+    expect(server.sent(`POST ${base}/integration-sources`)).toHaveLength(0);
+    await user.click(await dialog.findByRole('button', { name: /Form/ }));
+    await user.click(await screen.findByRole('option', { name: /Consultation request/ }));
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    await waitFor(() =>
+      expect(server.sent(`POST ${base}/integration-sources`)[0]?.body).toEqual({ kind: 'typeform', name: 'Consultation request', form_id: 'kQx2Lm', connection_id: account.id }),
+    );
+    const setup = within(await screen.findByRole('dialog', { name: 'Consultation request in Typeform' }));
+    // D-129: the form needs ts_ref, which carries only the tracker's one-time reference.
+    expect(setup.getByText(/has no hidden field named/)).toBeInTheDocument();
+    expect(setup.getAllByText('ts_ref').length).toBeGreaterThan(0);
+    expect(setup.getByText('continuityReference("typeform")')).toBeInTheDocument();
+    expect(setup.getByText(/Never put a visitor's tracking token in the form or its address\./)).toBeInTheDocument();
+    expect(setup.getByText('Typeform sends webhooks and fills hidden fields only on a paid plan.')).toBeInTheDocument();
+    expect(setup.queryByRole('textbox')).toBeNull();
+  });
+
+  it('lists Typeform sources in their own card, never among bookings, and turns one off', async () => {
+    const server = fakeApi(
+      serving({
+        [`GET ${base}/connections`]: json(200, [dataset, account]),
+        [`GET ${base}/integration-sources`]: json(200, [calcom, typeform]),
+        [`PATCH ${base}/integration-sources/${typeform.id}`]: json(200, { ...typeform, status: 'disabled' }),
+      }),
+    );
+    const user = userEvent.setup();
+    openApp(`${page}?tab=forms`);
+    const typeformCard = await card('Typeform forms');
+    expect(await typeformCard.findByText('Consultation request')).toBeInTheDocument();
+    expect(typeformCard.getByText('kQx2Lm')).toBeInTheDocument();
+    const menu = await menuOf(user, await rowOf('Consultation request'), 'Consultation request');
+    expect(menu.queryByRole('menuitem', { name: 'Replace secret' })).toBeNull();
+    await user.click(menu.getByRole('menuitem', { name: 'Turn off' }));
+    const confirm = within(await screen.findByRole('alertdialog'));
+    expect(confirm.getByText(/Connect removes the form's webhook/)).toBeInTheDocument();
+    await user.click(confirm.getByRole('button', { name: 'Turn off' }));
+    await waitFor(() => expect(server.sent(`PATCH ${base}/integration-sources/${typeform.id}`)[0]?.body).toEqual({ status: 'disabled' }));
+    await tab(user, 'Bookings and CRM');
+    const sources = await card('Booking and CRM sources');
+    expect(await sources.findByText('Bookings')).toBeInTheDocument();
+    expect(sources.queryByText('Consultation request')).not.toBeInTheDocument();
   });
 });

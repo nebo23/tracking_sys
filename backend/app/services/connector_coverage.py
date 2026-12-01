@@ -160,7 +160,10 @@ def coverage(
                 "state": stream_state,
                 "covered_from": None if point is None else point.covered_from,
                 "complete_through": None if point is None else point.complete_through,
-                "history_limit_days": spec.history_days,
+                "history_limit_days": capability.history_limit(
+                    spec.name, connection.granted_scopes
+                ),
+                "history_limited": capability.history_limited(connection.granted_scopes),
                 "sync": _sync_state(_latest_run(session, connection.id, spec.name), now),
             }
         )

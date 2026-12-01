@@ -29,6 +29,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -43,8 +44,10 @@ SOURCE_FK = (
         "integration_sources.id",
     ],
 )
-KINDS = ("cal_com", "signed_webhook")
+KINDS = ("cal_com", "signed_webhook", "tally", "typeform")
 PUBLIC_KEY = "^isk_[A-Za-z0-9_-]{43}$"
+TALLY_FORM = "^[A-Za-z0-9]{3,32}$"
+TYPEFORM_FORM = "^[A-Za-z0-9]{1,32}$"
 DELIVERY_OUTCOMES = ("applied", "duplicate", "ignored", "invalid")
 DELIVERY_REASONS = (
     "unsupported_event",
@@ -54,6 +57,13 @@ DELIVERY_REASONS = (
     "subject_unknown",
     "consent_missing",
     "linked",
+    "form_mismatch",
+    "invalid_submission",
+    # 021-A3.0 (D-129): the one-time form reference of a hidden ts_ref field.
+    "reference_missing",
+    "reference_unknown",
+    "reference_used",
+    "reference_expired",
 )
 # "merged" marks a chain whose events moved into an earlier chain; reads never show it.
 BOOKING_STATUSES = ("requested", "scheduled", "cancelled", "rejected", "completed", "merged")
@@ -82,6 +92,33 @@ class IntegrationSource(Base):
         CheckConstraint("status IN ('active', 'disabled')", name="valid_status"),
         CheckConstraint("length(btrim(name)) BETWEEN 1 AND 200", name="valid_name"),
         CheckConstraint(f"public_key ~ '{PUBLIC_KEY}'", name="valid_public_key"),
+        # 021-A3.1 (0038) and 021-A3.2 (0040): a Tally or Typeform source is bound to one form
+        # ID; other kinds have none.
+        CheckConstraint(
+            "(kind IN ('tally', 'typeform')) = (provider_ref IS NOT NULL) "
+            f"AND (kind <> 'tally' OR provider_ref ~ '{TALLY_FORM}') "
+            f"AND (kind <> 'typeform' OR provider_ref ~ '{TYPEFORM_FORM}')",
+            name="valid_provider_ref",
+        ),
+        # 021-A3.2 (0040): a Typeform source belongs to the forms connection on whose form Connect
+        # registered its webhook; no other kind has a connection.
+        ForeignKeyConstraint(
+            ["agency_id", "client_id", "connection_id"],
+            [
+                "connector_connections.agency_id",
+                "connector_connections.client_id",
+                "connector_connections.id",
+            ],
+            name="fk_integration_sources_connection",
+        ),
+        Index(
+            "ix_integration_sources_connection",
+            "connection_id",
+            postgresql_where=text("connection_id IS NOT NULL"),
+        ),
+        CheckConstraint(
+            "(kind = 'typeform') = (connection_id IS NOT NULL)", name="valid_connection"
+        ),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     agency_id: Mapped[UUID] = mapped_column(Uuid)
@@ -90,6 +127,8 @@ class IntegrationSource(Base):
     name: Mapped[str] = mapped_column(String(200))
     status: Mapped[str] = mapped_column(String(16), server_default="active")
     public_key: Mapped[str] = mapped_column(String(64))
+    provider_ref: Mapped[str | None] = mapped_column(String(64))
+    connection_id: Mapped[UUID | None] = mapped_column(Uuid)
     created_by_membership_id: Mapped[UUID] = mapped_column(Uuid)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -134,6 +173,10 @@ class IntegrationDelivery(Base):
             f"reason IS NULL OR reason IN ({_values(DELIVERY_REASONS)})", name="valid_reason"
         ),
         CheckConstraint("delivery_digest ~ '^[0-9a-f]{64}$'", name="valid_digest"),
+        CheckConstraint(
+            "signature_basis IS NULL OR signature_basis IN ('raw', 'canonical')",
+            name="valid_signature_basis",
+        ),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     agency_id: Mapped[UUID] = mapped_column(Uuid)
@@ -143,6 +186,8 @@ class IntegrationDelivery(Base):
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     outcome: Mapped[str] = mapped_column(String(16))
     reason: Mapped[str | None] = mapped_column(String(32))
+    # 021-A3.1 (WA-1): which form of a Tally body matched its signature.
+    signature_basis: Mapped[str | None] = mapped_column(String(16))
 
 
 # One booking chain of one source of one client, with the state derived from its events. The

@@ -40,12 +40,14 @@ export function updatePaymentSource(
   agencyId: string,
   clientId: string,
   sourceId: string,
-  change: { name?: string; status?: 'active' | 'disabled'; live_integration_ids?: number[] },
+  // confirm_no_overlap answers the question a reactivation asks while a store of the client
+  // records payments itself (021-B1.1, D-118 A1).
+  change: { name?: string; status?: 'active' | 'disabled'; live_integration_ids?: number[]; confirm_no_overlap?: boolean },
 ) {
   return call(
     api.PATCH('/agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}', {
       params: { path: { ...scope(agencyId, clientId), source_id: sourceId } },
-      body: change,
+      body: { confirm_no_overlap: false, ...change },
     }),
   );
 }
@@ -68,9 +70,28 @@ export const integrationSourcesQuery = (agencyId: string, clientId: string) =>
   });
 
 /** A Cal.com source takes the client's own secret; a signed webhook source is issued one, returned once. */
-export function createIntegrationSource(agencyId: string, clientId: string, input: { kind: IntegrationKind; name: string; secret?: string }) {
+export function createIntegrationSource(
+  agencyId: string,
+  clientId: string,
+  input: { kind: IntegrationKind; name: string; secret?: string; form_id?: string; connection_id?: string },
+) {
   return call(api.POST('/agencies/{agency_id}/clients/{client_id}/integration-sources', { params: { path: scope(agencyId, clientId) }, body: input }));
 }
+
+/** The forms of a client's Typeform connection, to choose the one a source accepts (021-A3.2). Read on demand, not kept. */
+export const connectionFormsQuery = (agencyId: string, clientId: string, connectionId: string) =>
+  queryOptions({
+    queryKey: integrationsKey(agencyId, clientId, `connection-forms-${connectionId}`),
+    queryFn: () =>
+      call(
+        api.GET('/agencies/{agency_id}/clients/{client_id}/connections/{connection_id}/forms', {
+          params: { path: { ...scope(agencyId, clientId), connection_id: connectionId } },
+        }),
+      ),
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+  });
 
 export function updateIntegrationSource(agencyId: string, clientId: string, sourceId: string, change: { name?: string; status?: 'active' | 'disabled' }) {
   return call(
