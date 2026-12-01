@@ -15,7 +15,7 @@ from app.config import BACKEND_ROOT
 
 pytestmark = pytest.mark.integration
 CONFIG = Config(str(BACKEND_ROOT / "alembic.ini"))
-HEAD = "0039_form_references"
+HEAD = "0040_typeform_forms"
 PREVIOUS = "0031_saas_plans"
 NEW_TABLES = (
     "report_exports",

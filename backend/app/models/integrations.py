@@ -29,6 +29,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -43,9 +44,10 @@ SOURCE_FK = (
         "integration_sources.id",
     ],
 )
-KINDS = ("cal_com", "signed_webhook", "tally")
+KINDS = ("cal_com", "signed_webhook", "tally", "typeform")
 PUBLIC_KEY = "^isk_[A-Za-z0-9_-]{43}$"
 TALLY_FORM = "^[A-Za-z0-9]{3,32}$"
+TYPEFORM_FORM = "^[A-Za-z0-9]{1,32}$"
 DELIVERY_OUTCOMES = ("applied", "duplicate", "ignored", "invalid")
 DELIVERY_REASONS = (
     "unsupported_event",
@@ -90,11 +92,32 @@ class IntegrationSource(Base):
         CheckConstraint("status IN ('active', 'disabled')", name="valid_status"),
         CheckConstraint("length(btrim(name)) BETWEEN 1 AND 200", name="valid_name"),
         CheckConstraint(f"public_key ~ '{PUBLIC_KEY}'", name="valid_public_key"),
-        # 021-A3.1 (0038): a Tally source is bound to one form ID; other kinds have none.
+        # 021-A3.1 (0038) and 021-A3.2 (0040): a Tally or Typeform source is bound to one form
+        # ID; other kinds have none.
         CheckConstraint(
-            "(kind = 'tally') = (provider_ref IS NOT NULL) "
-            f"AND (provider_ref IS NULL OR provider_ref ~ '{TALLY_FORM}')",
+            "(kind IN ('tally', 'typeform')) = (provider_ref IS NOT NULL) "
+            f"AND (kind <> 'tally' OR provider_ref ~ '{TALLY_FORM}') "
+            f"AND (kind <> 'typeform' OR provider_ref ~ '{TYPEFORM_FORM}')",
             name="valid_provider_ref",
+        ),
+        # 021-A3.2 (0040): a Typeform source belongs to the forms connection on whose form Connect
+        # registered its webhook; no other kind has a connection.
+        ForeignKeyConstraint(
+            ["agency_id", "client_id", "connection_id"],
+            [
+                "connector_connections.agency_id",
+                "connector_connections.client_id",
+                "connector_connections.id",
+            ],
+            name="fk_integration_sources_connection",
+        ),
+        Index(
+            "ix_integration_sources_connection",
+            "connection_id",
+            postgresql_where=text("connection_id IS NOT NULL"),
+        ),
+        CheckConstraint(
+            "(kind = 'typeform') = (connection_id IS NOT NULL)", name="valid_connection"
         ),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
@@ -105,6 +128,7 @@ class IntegrationSource(Base):
     status: Mapped[str] = mapped_column(String(16), server_default="active")
     public_key: Mapped[str] = mapped_column(String(64))
     provider_ref: Mapped[str | None] = mapped_column(String(64))
+    connection_id: Mapped[UUID | None] = mapped_column(Uuid)
     created_by_membership_id: Mapped[UUID] = mapped_column(Uuid)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

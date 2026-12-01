@@ -93,6 +93,8 @@ class Subject:
     callback: Callable[[str], tuple[tuple[str, str], ...]] | None = None
     # For a reader (021-IG-P): a username the stand-in holds as a public account.
     public: str | None = None
+    # For a forms connection (021-A3.2): a form of the granted account with ts_ref.
+    forms: str | None = None
 
     def _ready(self, step: str) -> None:
         hook = self.prepare.get(step)
@@ -146,6 +148,10 @@ def check_manifest_entry(entry: ProviderManifest, settings: Settings) -> None:
     if entry.family == "advertising":
         assert {spec.storage for spec in capability.stream_specs()} == {"advertising"}
     assert capability.reader == (entry.family == "public")
+    assert capability.intake == (entry.family == "forms")
+    if capability.intake:
+        assert not streams and not capability.delivery and not capability.reader
+        assert capability.named_account is None and capability.refresh
     if capability.reader:
         assert not streams and not capability.delivery and capability.named_account is None
 
@@ -350,6 +356,30 @@ def check_reader(subject: Subject, granted: TokenGrant) -> None:
     assert raised.value.kind in {ErrorKind.RATE_LIMITED, ErrorKind.RETRYABLE}
 
 
+# 021-A3.2: a forms connection lists its account's forms, reads one form's hidden fields and
+# region, and registers then removes a webhook on it; a throttle surfaces as an error.
+def check_forms(subject: Subject, granted: TokenGrant) -> None:
+    if not subject.provider.capability.intake:
+        assert subject.forms is None
+        return
+    assert subject.forms is not None, "a forms connection needs a form to read"
+    provider, token = subject.provider, granted.access_token
+    listed = provider.list_forms(token)
+    assert subject.forms in {item.form_id for item in listed}
+    detail = provider.form(token, subject.forms)
+    assert detail is not None and "ts_ref" in detail.hidden and detail.region == "default"
+    assert provider.form(token, "kitNoSuchForm") is None
+    tag = "connect-" + "a" * 32
+    url = "https://hooks.example.test/integrations/typeform/isk_" + "k" * 43
+    provider.put_webhook(token, subject.forms, tag, url, "whsec_" + "s" * 43)
+    assert provider.delete_webhook(token, subject.forms, tag) is True
+    assert provider.delete_webhook(token, subject.forms, tag) is True
+    subject.throttle()
+    with pytest.raises(ProviderError) as raised:
+        provider.list_forms(token)
+    assert raised.value.kind in {ErrorKind.RATE_LIMITED, ErrorKind.RETRYABLE}
+
+
 def check_revocation(subject: Subject, granted: TokenGrant) -> None:
     capability = subject.provider.capability
     subject._ready("revoke")
@@ -407,6 +437,7 @@ def behavior_checks(subject: Subject) -> None:
     check_paging(subject, granted)
     check_rate_limit(subject, granted)
     check_reader(subject, granted)
+    check_forms(subject, granted)
     check_refresh(subject, granted)
     check_revocation(subject, check_grant(subject))
 

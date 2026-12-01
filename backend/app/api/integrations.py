@@ -36,10 +36,18 @@ from app.services.integrations import (
     receive_booking,
     receive_deal,
     receive_tally,
+    receive_typeform,
     require_kind,
     verify_calcom,
     verify_signed,
     verify_tally,
+    verify_typeform,
+)
+from app.services.typeform_forms import (
+    list_forms,
+    register_webhook,
+    remove_webhook,
+    retired_source,
 )
 
 router = APIRouter(tags=["Integrations"])
@@ -53,11 +61,13 @@ CALLBACK_RESPONSES = {
 
 
 class SourceInput(Input):
-    kind: Literal["cal_com", "signed_webhook", "tally"]
+    kind: Literal["cal_com", "signed_webhook", "tally", "typeform"]
     name: Annotated[str, Field(min_length=1, max_length=200)]
     secret: ClientSecret | None = None
-    # 021-A3.1: the Tally form this source accepts (the ID in the form's address).
-    form_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9]{3,32}$")] | None = None
+    # 021-A3.1 and A3.2: the Tally or Typeform form this source accepts (the ID in the form's
+    # address); a Typeform form also names the forms connection whose account holds it.
+    form_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9]{1,32}$")] | None = None
+    connection_id: UUID | None = None
 
 
 class SourceUpdate(Input):
@@ -76,6 +86,7 @@ class SourceView(Output):
     status: str
     callback_path: str
     form_id: str | None = None
+    connection_id: UUID | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -83,6 +94,18 @@ class SourceView(Output):
 class IssuedSource(Output):
     source: SourceView
     signing_secret: str | None
+    # 021-A3.2: hidden_field_missing when the Typeform form declares no hidden field ts_ref, so
+    # its responses link no visitor.
+    warnings: list[Literal["hidden_field_missing"]] = Field(default_factory=list)
+
+
+class FormChoiceView(Output):
+    id: str
+    title: str | None
+
+
+class FormChoices(Output):
+    forms: list[FormChoiceView]
 
 
 class Received(Output):
@@ -127,6 +150,7 @@ def _view(source) -> SourceView:
         status=source.status,
         callback_path=callback_path(source),
         form_id=source.provider_ref,
+        connection_id=source.connection_id,
         created_at=source.created_at,
         updated_at=source.updated_at,
     )
@@ -143,16 +167,64 @@ def create_integration_source(
     session: SessionDep,
     browser: BrowserDep,
 ) -> IssuedSource:
-    source, issued = _admin(request, session, browser).create(
+    admin = _admin(request, session, browser)
+    source, issued = admin.create(
         agency_id,
         client_id,
         kind=data.kind,
         name=data.name,
         secret=data.secret,
         form_id=data.form_id,
+        connection_id=data.connection_id,
     )
+    warnings: list[Literal["hidden_field_missing"]] = []
+    if admin.registered_secret is not None:
+        # 021-A3.2: register the webhook last, so nothing else can fail after Typeform has it.
+        registered = register_webhook(
+            request.app.state.engine,
+            request.app.state.settings,
+            request.app.state.connector_providers,
+            source,
+            admin.registered_secret,
+            now_utc(),
+        )
+        if not registered.hidden_field:
+            warnings.append("hidden_field_missing")
     session.refresh(source)
-    return IssuedSource(source=_view(source), signing_secret=issued)
+    return IssuedSource(source=_view(source), signing_secret=issued, warnings=warnings)
+
+
+# 021-A3.2: the forms of a client's Typeform connection, to choose the one a source accepts.
+@router.get(
+    "/agencies/{agency_id}/clients/{client_id}/connections/{connection_id}/forms",
+    response_model=FormChoices,
+    responses={
+        404: {"model": ErrorResponse, "description": "Not a forms connection of the client."},
+        409: {"model": ErrorResponse, "description": "The connection needs a reconnect."},
+        503: {"model": ErrorResponse, "description": "Typeform is unavailable or not enabled."},
+    },
+)
+def read_connection_forms(
+    agency_id: UUID,
+    client_id: UUID,
+    connection_id: UUID,
+    request: Request,
+    session: SessionDep,
+    browser: BrowserDep,
+) -> FormChoices:
+    admin = _admin(request, session, browser)
+    admin._manager(agency_id, write=True)
+    admin.get_client(agency_id, client_id)
+    forms = list_forms(
+        request.app.state.engine,
+        request.app.state.settings,
+        request.app.state.connector_providers,
+        agency_id,
+        client_id,
+        connection_id,
+        now_utc(),
+    )
+    return FormChoices(forms=[FormChoiceView(id=item.form_id, title=item.title) for item in forms])
 
 
 @router.get(SOURCES, response_model=list[SourceView])
@@ -191,11 +263,19 @@ def update_integration_source(
 ) -> SourceView:
     if not data.model_fields_set:
         raise ValueError("An update field is required.")
-    return _view(
-        _admin(request, session, browser).update(
-            agency_id, client_id, source_id, name=data.name, status=data.status
-        )
-    )
+    admin = _admin(request, session, browser)
+    before = None
+    if data.status == "disabled":
+        before = admin._source(agency_id, client_id, source_id).status
+    source = admin.update(agency_id, client_id, source_id, name=data.name, status=data.status)
+    if source.kind == "typeform":
+        engine, settings = request.app.state.engine, request.app.state.settings
+        registry = request.app.state.connector_providers
+        if admin.registered_secret is not None:
+            register_webhook(engine, settings, registry, source, admin.registered_secret, now_utc())
+        elif data.status == "disabled" and before == "active":
+            remove_webhook(engine, settings, registry, source, now_utc())
+    return _view(source)
 
 
 def _limit(request: Request, scope: str, subject: str) -> None:
@@ -309,6 +389,47 @@ def tally_callback(
     except Unverifiable as error:
         raise IntegrationError("invalid_signature", 401) from error
     receive_tally(session, request.app.state.settings, source, payload, basis, body_digest(body))
+    return Received(status="received")
+
+
+# Typeform form responses (021-A3.2, WA-2): Typeform-Signature (sha256= and the base64
+# HMAC-SHA256 of the raw body) under the secret Connect registered with the webhook. A delivery
+# to a source that was turned off, or whose connection was disconnected, answers 410, so Typeform
+# turns that webhook off; an unknown key answers 401 as for every other kind.
+@callback_router.post(
+    "/typeform/{public_key}",
+    response_model=Received,
+    responses={
+        **CALLBACK_RESPONSES,
+        410: {"model": ErrorResponse, "description": "The source no longer takes deliveries."},
+    },
+    openapi_extra={
+        "requestBody": {"required": True, "content": {"application/json": {"schema": {}}}},
+        "parameters": [
+            {
+                "name": "Typeform-Signature",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string"},
+                "description": "sha256=<base64 HMAC-SHA256 of the raw body>",
+            }
+        ],
+    },
+)
+def typeform_callback(
+    public_key: str, request: Request, session: SessionDep, body: RawBody
+) -> Received:
+    try:
+        source, secrets, _ = _source(request, session, "typeform", public_key)
+    except IntegrationError as error:
+        if error.status == 401 and retired_source(session, public_key):
+            raise IntegrationError("source_gone", 410) from None
+        raise
+    try:
+        payload = verify_typeform(body, request.headers.get("typeform-signature"), secrets)
+    except Unverifiable as error:
+        raise IntegrationError("invalid_signature", 401) from error
+    receive_typeform(session, request.app.state.settings, source, payload, body_digest(body))
     return Received(status="received")
 
 

@@ -27,6 +27,12 @@ from meta_graph import CONFIG_ID, MetaGraph
 from pydantic import SecretStr
 from shopify_admin import SHOP, FakeShopify, order, orders_reply, shop_reply, token_reply
 from shopify_admin import transaction as store_transaction
+from typeform_api import ACCOUNT as TYPEFORM_ACCOUNT
+from typeform_api import CLIENT_ID as TYPEFORM_CLIENT
+from typeform_api import CLIENT_SECRET as TYPEFORM_SECRET
+from typeform_api import CODE as TYPEFORM_CODE
+from typeform_api import FORM as TYPEFORM_FORM
+from typeform_api import FakeTypeform
 from youtube_api import CLIENT_ID, CLIENT_SECRET, FakeYouTube
 
 from app.commerce import shopify_api as api
@@ -44,7 +50,9 @@ from app.connectors.synthetic_instagram_public import SyntheticInstagramPublicPr
 from app.connectors.synthetic_meta_ads import SyntheticMetaAdsProvider
 from app.connectors.synthetic_meta_capi import SyntheticMetaCapiProvider
 from app.connectors.synthetic_shopify import SyntheticShopifyProvider
+from app.connectors.synthetic_typeform import SyntheticTypeformProvider
 from app.connectors.synthetic_youtube import SyntheticYouTubeProvider
+from app.connectors.typeform import TypeformProvider
 from app.connectors.youtube import Reply as GoogleReply
 from app.connectors.youtube import YouTubeProvider
 
@@ -78,6 +86,9 @@ def every_switch_on(settings: Settings, tmp_path) -> Settings:
                 "instagram_public_app_id": PUBLIC_APP_ID,
                 "instagram_public_app_secret": SecretStr(PUBLIC_SECRET),
                 "instagram_public_config_id": PUBLIC_CONFIG_ID,
+                "connector_typeform_enabled": True,
+                "typeform_client_id": TYPEFORM_CLIENT,
+                "typeform_client_secret": SecretStr(TYPEFORM_SECRET),
             }
         ),
     )
@@ -316,6 +327,33 @@ def _instagram_public(tmp_path) -> Subject:
     )
 
 
+def _synthetic_typeform(tmp_path) -> Subject:
+    provider = SyntheticTypeformProvider(tmp_path / "synthetic-typeform.sqlite3")
+    provider.define_form("kit-account", "kitForm1")
+    return Subject(
+        "synthetic_typeform",
+        provider,
+        consent=lambda url: provider.approve(url, "kit-account", "Kit Account"),
+        refuse=lambda: "syn_tf_code_never_issued",
+        throttle=lambda: provider.set_behavior("api_script", "rate_limited"),
+        forms="kitForm1",
+    )
+
+
+def _typeform(tmp_path) -> Subject:
+    fake = FakeTypeform()
+    provider = TypeformProvider(TYPEFORM_CLIENT, TYPEFORM_SECRET, transport=fake, clock=lambda: NOW)
+    assert fake.me["user_id"] == TYPEFORM_ACCOUNT
+    return Subject(
+        "typeform",
+        provider,
+        consent=lambda url: TYPEFORM_CODE,
+        refuse=lambda: "never-issued-code",
+        throttle=lambda: fake.fail_next(429, {}, **{"Retry-After": "30"}),
+        forms=TYPEFORM_FORM,
+    )
+
+
 STORE_SECRET = "synthetic-shopify-secret"
 
 
@@ -392,12 +430,14 @@ SUBJECTS = {
     "synthetic_meta_capi": _synthetic_meta_capi,
     "synthetic_shopify": _synthetic_shopify,
     "synthetic_instagram_public": _synthetic_instagram_public,
+    "synthetic_typeform": _synthetic_typeform,
     "instagram": _instagram,
     "youtube": _youtube,
     "meta_ads": _meta_ads,
     "meta_capi": _meta_capi,
     "shopify": _shopify,
     "instagram_public": _instagram_public,
+    "typeform": _typeform,
 }
 
 

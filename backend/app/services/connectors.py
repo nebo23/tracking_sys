@@ -558,6 +558,11 @@ def start_disconnect(
     connection.destruction_status = connection.purge_status = "pending"
     connection.updated_at = now
     _cancel_open_runs(session, connection.id, now, "connection_inactive")
+    # 021-A3.2: the Typeform sources of a forms connection stop with it; a later delivery to
+    # them answers 410, so Typeform turns their webhooks off.
+    from app.services.typeform_forms import disable_connection_sources
+
+    disable_connection_sources(session, connection.id, now)
     from app.services.report_exports import revoke_exports
 
     # 016-C (D-095 D7): the connection's exports are revoked at once, whatever the cause; the

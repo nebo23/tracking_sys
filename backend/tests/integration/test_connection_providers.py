@@ -12,7 +12,7 @@ from test_saas_plans import _limits
 
 pytestmark = pytest.mark.integration
 
-LIVE = ["instagram", "youtube", "meta_ads", "meta_capi", "shopify", "instagram_public"]
+LIVE = ["instagram", "youtube", "meta_ads", "meta_capi", "shopify", "instagram_public", "typeform"]
 STAND_INS = [
     "synthetic",
     "synthetic_instagram",
@@ -21,6 +21,7 @@ STAND_INS = [
     "synthetic_meta_capi",
     "synthetic_shopify",
     "synthetic_instagram_public",
+    "synthetic_typeform",
 ]
 
 
@@ -68,6 +69,8 @@ def test_members_with_client_read_see_the_catalog_before_the_click(lab) -> None:
         "public",
         "authorized",
     )
+    # 021-A3.2 (D-122 WA-2): a forms account, on whose forms Connect registers a webhook.
+    assert (found["typeform"]["family"], found["typeform"]["lane"]) == ("forms", "authorized")
     assert (found["youtube"]["family"], found["youtube"]["lane"]) == ("social", "authorized")
     assert found["meta_capi"]["family"] == "conversions"
     assert found["synthetic"]["family"] == "test"

@@ -132,6 +132,7 @@ def test_settings_fail_closed(settings, tmp_path):
         "synthetic_meta_capi",
         "synthetic_shopify",
         "synthetic_instagram_public",
+        "synthetic_typeform",
     }
     base = {"database_password": "synthetic", "_env_file": None}
     with pytest.raises(ValidationError):

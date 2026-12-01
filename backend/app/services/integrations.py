@@ -86,8 +86,9 @@ CALLBACKS = {
     "cal_com": "/integrations/cal-com/{key}",
     "signed_webhook": "/integrations/webhook/{key}",
     "tally": "/integrations/tally/{key}",
+    "typeform": "/integrations/typeform/{key}",
 }
-Kind = Literal["cal_com", "signed_webhook", "tally"]
+Kind = Literal["cal_com", "signed_webhook", "tally", "typeform"]
 
 
 class IntegrationError(Exception):
@@ -117,6 +118,13 @@ def kind_allowed(settings: Settings, kind: str, today: date) -> bool:
         return (
             settings.integrations_tally_enabled
             and feature_allowed(rule("tally.webhooks"), today).allowed
+        )
+    # 021-A3.2: Typeform sources come from a forms connection, live (its switch and rule) or the
+    # synthetic stand-in of development and tests.
+    if kind == "typeform":
+        return settings.connector_synthetic_state is not None or (
+            settings.connector_typeform_enabled
+            and feature_allowed(rule("typeform.webhooks"), today).allowed
         )
     return False
 
@@ -163,7 +171,7 @@ def _client_secret(kind: str, value: str | None) -> str | None:
             raise ValueError("A signing secret must be 16-256 printable characters, no spaces.")
         return value
     if value is not None:
-        raise ValueError("A signed webhook source receives a secret issued by the platform.")
+        raise ValueError("This source receives a secret issued by the platform.")
     return None
 
 
@@ -172,6 +180,7 @@ class IntegrationAdmin(TenancyService):
     def __init__(self, session: Session, actor_user_id: UUID, settings: Settings) -> None:
         super().__init__(session, actor_user_id)
         self.settings = settings
+        self.registered_secret: str | None = None
 
     def _now(self) -> datetime:
         return self.session.scalar(select(func.clock_timestamp()))
@@ -201,17 +210,22 @@ class IntegrationAdmin(TenancyService):
         name: str,
         secret: str | None,
         form_id: str | None = None,
+        connection_id: UUID | None = None,
     ) -> tuple[IntegrationSource, str | None]:
         actor = self._manager(agency_id, write=True)
         self.get_client(agency_id, client_id)
         if kind not in CALLBACKS:
             raise ValueError("Unsupported integration kind.")
         raw = _client_secret(kind, secret)
-        # 021-A3.1: a Tally source is bound to one form; no other kind takes a form ID.
-        if (kind == "tally") != (form_id is not None) or (
-            form_id is not None and not TALLY_FORM.fullmatch(form_id)
+        # 021-A3.1 and A3.2: a Tally or Typeform source is bound to one form; a Typeform source
+        # also to the forms connection whose account holds the form; other kinds take neither.
+        pattern = {"tally": TALLY_FORM, "typeform": TYPEFORM_FORM}.get(kind)
+        if (pattern is not None) != (form_id is not None) or (
+            pattern is not None and form_id is not None and not pattern.fullmatch(form_id)
         ):
-            raise ValueError("A Tally source needs its form ID; other sources take none.")
+            raise ValueError("A form source needs its form ID; other sources take none.")
+        if (kind == "typeform") != (connection_id is not None):
+            raise ValueError("A Typeform source needs its forms connection; others take none.")
         require_kind(self.settings, kind, self._now().date())
         keyring = require_token_keys(self.settings)
         source = IntegrationSource(
@@ -223,6 +237,7 @@ class IntegrationAdmin(TenancyService):
             status="active",
             public_key="isk_" + new_token(),
             provider_ref=form_id,
+            connection_id=connection_id,
             created_by_membership_id=actor.id,
         )
         self.session.add(source)
@@ -232,6 +247,10 @@ class IntegrationAdmin(TenancyService):
             raw = issued = "whsec_" + new_token()
         _store_secret(self.session, keyring, source, raw, 1)
         self._audit(agency_id, "integration.created", "integration_source", source.id, client_id)
+        # 021-A3.2: Connect registers the webhook itself with its own secret, which it never
+        # shows; the caller registers it last (app.services.typeform_forms.register_webhook).
+        if kind == "typeform":
+            self.registered_secret, issued = raw, None
         return source, issued
 
     def list(self, agency_id: UUID, client_id: UUID) -> list[IntegrationSource]:
@@ -257,6 +276,9 @@ class IntegrationAdmin(TenancyService):
         self._manager(agency_id, write=True)
         self.get_client(agency_id, client_id)
         source = self._source(agency_id, client_id, source_id)
+        if source.kind == "typeform":
+            # The secret was registered with the webhook by Connect; it is not replaced by hand.
+            raise IntegrationError("secret_managed", 409)
         raw = _client_secret(source.kind, secret)
         keyring = require_token_keys(self.settings)
         now = self._now()
@@ -299,6 +321,23 @@ class IntegrationAdmin(TenancyService):
         now = self._now()
         if status == "active" and source.status != "active":
             require_kind(self.settings, source.kind, now.date())
+            # 021-A3.2: a Typeform source turned on again registers its webhook again, with a new
+            # secret version (the caller registers it last).
+            if source.kind == "typeform":
+                keyring = require_token_keys(self.settings)
+                versions = list(
+                    self.session.scalars(
+                        select(IntegrationSourceSecret).where(
+                            IntegrationSourceSecret.source_id == source.id
+                        )
+                    )
+                )
+                for item in versions:
+                    if item.retires_at is None:
+                        item.retires_at = now + SECRET_OVERLAP
+                self.registered_secret = "whsec_" + new_token()
+                version = max((item.version for item in versions), default=0) + 1
+                _store_secret(self.session, keyring, source, self.registered_secret, version)
         if name is not None:
             source.name = self._name(name)
         if status is not None:
@@ -953,6 +992,7 @@ def deals_view(
 
 TALLY_SIGNATURE = re.compile(r"[A-Za-z0-9+/]{43}=")
 TALLY_FORM = re.compile(r"[A-Za-z0-9]{3,32}")
+TYPEFORM_FORM = re.compile(r"[A-Za-z0-9]{1,32}")
 TALLY_SUBMISSION = re.compile(r"[A-Za-z0-9_-]{1,64}")
 # Event IDs of Tally leads: one per source and submission, so a retry is the same event.
 TALLY_EVENT_NAMESPACE = UUID("6f1d4a52-2c43-5b6e-9a51-3c1e0b8d7f21")
@@ -1086,10 +1126,6 @@ def receive_tally(
     basis: str,
     delivery: str,
 ) -> str:
-    from app.collection.contract import ResolvedEnvelope
-    from app.services.collection import Channel, admit
-    from app.services.continuity import redeem
-
     received = lock_client(session, source.client_id)
     try:
         form_id, submission_id, occurred, reference = _tally_submission(payload)
@@ -1102,15 +1138,40 @@ def receive_tally(
         return "duplicate"
     if form_id != source.provider_ref:
         return _record(session, source, digest, received, "invalid", "form_mismatch", basis)
+    event_id = uuid5(TALLY_EVENT_NAMESPACE, f"{source.id}:{submission_id}")
+    return _form_lead(
+        session, settings, source, reference, occurred, event_id, digest, received, basis
+    )
+
+
+# The lead of one verified form submission of the bound form (021-A3.0 to A3.2): its hidden
+# ts_ref redeems the one-time form reference of the source's tool in this transaction, and a
+# redeemed subject gets one trusted lead_signal event from the integration source (004
+# admission: consent, tombstones and replays are checked there). The reference is never stored.
+def _form_lead(
+    session: Session,
+    settings: Settings,
+    source: IntegrationSource,
+    reference: str | None,
+    occurred: datetime,
+    event_id: UUID,
+    digest: str,
+    received: datetime,
+    basis: str | None,
+) -> str:
+    from app.collection.contract import ResolvedEnvelope
+    from app.services.collection import Channel, admit
+    from app.services.continuity import redeem
+
     if reference is None:
         return _record(session, source, digest, received, "applied", "reference_missing", basis)
     _require_live(session, source)
-    redemption = redeem(session, source.client_id, "tally", reference, received)
+    redemption = redeem(session, source.client_id, source.kind, reference, received)
     if redemption.subject is None:
         return _record(session, source, digest, received, "applied", redemption.reason, basis)
     envelope = ResolvedEnvelope(
         schema_version=1,
-        event_id=uuid5(TALLY_EVENT_NAMESPACE, f"{source.id}:{submission_id}"),
+        event_id=event_id,
         event_type="lead_signal",
         occurred_at=occurred,
         payload={"action": "form_submitted"},
@@ -1134,6 +1195,95 @@ def receive_tally(
     else:
         outcome, reason = "invalid", "invalid_submission"
     return _record(session, source, digest, received, outcome, reason, basis)
+
+
+TYPEFORM_SIGNATURE = re.compile(r"sha256=([A-Za-z0-9+/]{43}=)")
+TYPEFORM_TOKEN = re.compile(r"[A-Za-z0-9_-]{1,64}")
+# Event IDs of Typeform leads: one per source and response token, so a retry is the same event.
+TYPEFORM_EVENT_NAMESPACE = UUID("3b9e2c71-8d40-5a1f-b6e2-7c45d0a9e813")
+
+
+# Typeform signs the raw body: Typeform-Signature is sha256= and the base64 HMAC-SHA256 under the
+# secret Connect registered with the webhook (fact sheet 021-A3.2 section 1). Every live secret
+# is tried in constant time.
+def verify_typeform(body: bytes, header: str | None, secrets: list[str]) -> Mapping[str, Any]:
+    match = TYPEFORM_SIGNATURE.fullmatch(header) if header is not None else None
+    if match is None:
+        raise Unverifiable("missing_signature")
+    expected = match.group(1).encode()
+    matched = False
+    for secret in secrets:
+        computed = base64.b64encode(hmac.new(secret.encode(), body, hashlib.sha256).digest())
+        matched = hmac.compare_digest(computed, expected) | matched
+    if not matched:
+        raise Unverifiable("invalid_signature")
+    return parse_object(body)
+
+
+def _typeform_submission(payload: Mapping[str, Any]) -> tuple[str, str, datetime, str | None]:
+    """The form ID, response token, submission time and hidden ts_ref of a form_response.
+
+    Only these are read; answers, the definition, variables and every other field are ignored
+    and never stored. Raises Unsupported for another event type and Invalid for an unreadable
+    response.
+    """
+    if payload.get("event_type") != "form_response":
+        raise Unsupported("unsupported_event")
+    data = payload.get("form_response")
+    if not isinstance(data, dict):
+        raise Invalid("invalid_submission")
+    form_id, token, submitted = data.get("form_id"), data.get("token"), data.get("submitted_at")
+    if not (isinstance(form_id, str) and TYPEFORM_FORM.fullmatch(form_id)):
+        raise Invalid("invalid_submission")
+    if not (isinstance(token, str) and TYPEFORM_TOKEN.fullmatch(token)):
+        raise Invalid("invalid_submission")
+    try:
+        occurred = (
+            datetime.fromisoformat(submitted.replace("Z", "+00:00"))
+            if isinstance(submitted, str)
+            else None
+        )
+    except ValueError:
+        occurred = None
+    if occurred is None or occurred.tzinfo is None:
+        raise Invalid("invalid_submission")
+    hidden = data.get("hidden")
+    value = hidden.get(REFERENCE_FIELD) if isinstance(hidden, dict) else None
+    reference = value if isinstance(value, str) and FORM_REFERENCE.fullmatch(value) else None
+    return form_id, token, occurred, reference
+
+
+def typeform_digest(token: str) -> str:
+    return hashlib.sha256(f"typeform:v1:{token}".encode()).hexdigest()
+
+
+# Record one verified Typeform delivery, as for Tally: a repeated response is a no-op (its
+# digest is keyed by the response token), a response of another form is refused and recorded,
+# and a response whose hidden ts_ref redeems an open reference becomes one trusted lead. Nothing
+# calls Typeform here.
+def receive_typeform(
+    session: Session,
+    settings: Settings,
+    source: IntegrationSource,
+    payload: Mapping[str, Any],
+    delivery: str,
+) -> str:
+    received = lock_client(session, source.client_id)
+    try:
+        form_id, token, occurred, reference = _typeform_submission(payload)
+    except Unsupported:
+        return _record(session, source, delivery, received, "ignored", "unsupported_event", "raw")
+    except Invalid:
+        return _record(session, source, delivery, received, "invalid", "invalid_submission", "raw")
+    digest = typeform_digest(token)
+    if _delivered(session, source, digest):
+        return "duplicate"
+    if form_id != source.provider_ref:
+        return _record(session, source, digest, received, "invalid", "form_mismatch", "raw")
+    event_id = uuid5(TYPEFORM_EVENT_NAMESPACE, f"{source.id}:{token}")
+    return _form_lead(
+        session, settings, source, reference, occurred, event_id, digest, received, "raw"
+    )
 
 
 def _require_live(session: Session, source: IntegrationSource) -> None:

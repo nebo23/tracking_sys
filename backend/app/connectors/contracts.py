@@ -198,6 +198,10 @@ class Capability:
     # 021-IG-P (D-122): a reader connection holds a token for another lane (Instagram public
     # profiles) and reads no stream of its own, so the runtime schedules no synchronization.
     reader: bool = False
+    # 021-A3.2 (D-122 WA-2): an intake connection authorizes Connect to register a webhook on a
+    # form of the person's own account (Typeform); the submissions arrive on an integration
+    # source, so the runtime schedules no synchronization for it.
+    intake: bool = False
 
     def __post_init__(self) -> None:
         if self.authorization_check_days is not None and not self.buckets:
@@ -225,10 +229,10 @@ class Capability:
             return spec.data_delay_hours
         return self.data_delay_hours
 
-    # The declared streams, or the single stream of a 009 adapter; none for a delivery provider
-    # or a reader (021-IG-P).
+    # The declared streams, or the single stream of a 009 adapter; none for a delivery provider,
+    # a reader (021-IG-P) or an intake connection (021-A3.2).
     def stream_specs(self) -> tuple[StreamSpec, ...]:
-        if self.delivery or self.reader:
+        if self.delivery or self.reader or self.intake:
             return ()
         return self.streams or (
             StreamSpec(self.stream, None, self.history_days, self.overlap_days),

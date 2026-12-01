@@ -492,6 +492,7 @@ CATALOG: tuple[tuple[str, tuple[str, ...]], ...] = (
             "name",
             "status",
             "provider_ref",
+            "connection_id",
             "created_by_membership_id",
             "created_at",
             "updated_at",
