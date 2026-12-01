@@ -74,7 +74,7 @@ Every adapter goes through the H1 catalog, manifest and conformance kit (HE-04),
    - "Very recent responses (say within the last 30 minutes) may not be returned."
    - The rate limit is not stated on the pages read.
    - Deleting responses takes up to 1000 tokens per call and is asynchronous ([responses](https://www.typeform.com/developers/responses/reference/retrieve-responses/)).
-7. **Proposal.** The kind `typeform`, connected by OAuth through the 009 runtime: Connect registers the form's webhook with a fresh per-source secret (WA-2). Otherwise as Tally: raw-body verification, deduplication on `token`, a trusted `lead_signal` event and binding by `form_id`. Migration: `0039` (kind and provider constraints).
+7. **Proposal.** The kind `typeform`, connected by OAuth through the 009 runtime: Connect registers the form's webhook with a fresh per-source secret (WA-2). Otherwise as Tally: raw-body verification, deduplication on `token`, a trusted `lead_signal` event and binding by `form_id`. Migration: `0039` (kind and provider constraints). As built (unit A3.2, 2026-12-01): migration `0040_typeform_forms`, because `0039` became the A3.0 form references (D-129), and the hidden field carries the one-time reference `ts_ref`, not a token ([fact sheet](fact-sheet-021-a3-2-typeform.md)).
 8. **Status.** Public documentation read. Fixtures, the owner check (a free Typeform account and an OAuth app), customer access and production are not started.
 
 ## 4. A3.3 ClickFunnels (feasibility first)

@@ -2452,6 +2452,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agencies/{agency_id}/clients/{client_id}/connections/{connection_id}/forms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Connection Forms */
+        get: operations["read_connection_forms_agencies__agency_id__clients__client_id__connections__connection_id__forms_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agencies/{agency_id}/clients/{client_id}/integration-sources/{source_id}/secret": {
         parameters: {
             query?: never;
@@ -2600,6 +2617,23 @@ export interface paths {
         put?: never;
         /** Tally Callback */
         post: operations["tally_callback_integrations_tally__public_key__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/typeform/{public_key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Typeform Callback */
+        post: operations["typeform_callback_integrations_typeform__public_key__post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3763,7 +3797,7 @@ export interface components {
              * Family
              * @enum {string}
              */
-            family: "social" | "advertising" | "conversions" | "commerce" | "public" | "test";
+            family: "social" | "advertising" | "conversions" | "commerce" | "public" | "forms" | "test";
             /**
              * Lane
              * @enum {string}
@@ -4887,6 +4921,18 @@ export interface components {
             can_view_financials: boolean;
             /** Can View Identities */
             can_view_identities?: boolean | null;
+        };
+        /** FormChoiceView */
+        FormChoiceView: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string | null;
+        };
+        /** FormChoices */
+        FormChoices: {
+            /** Forms */
+            forms: components["schemas"]["FormChoiceView"][];
         };
         /** FormDefinition */
         FormDefinition: {
@@ -7624,6 +7670,8 @@ export interface components {
             callback_path: string;
             /** Form Id */
             form_id?: string | null;
+            /** Connection Id */
+            connection_id?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -8472,6 +8520,8 @@ export interface components {
             source: components["schemas"]["SourceView"];
             /** Signing Secret */
             signing_secret: string | null;
+            /** Warnings */
+            warnings?: "hidden_field_missing"[];
         };
         /** Received */
         app__api__integrations__Received: {
@@ -8492,13 +8542,15 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "cal_com" | "signed_webhook" | "tally";
+            kind: "cal_com" | "signed_webhook" | "tally" | "typeform";
             /** Name */
             name: string;
             /** Secret */
             secret?: string | null;
             /** Form Id */
             form_id?: string | null;
+            /** Connection Id */
+            connection_id?: string | null;
         };
         /** SourceUpdate */
         app__api__integrations__SourceUpdate: {
@@ -26579,6 +26631,116 @@ export interface operations {
             };
         };
     };
+    read_connection_forms_agencies__agency_id__clients__client_id__connections__connection_id__forms_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for mutations. */
+                Origin?: string | null;
+                /** @description Session-bound token from login or /auth/me; required for mutations. */
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                agency_id: string;
+                client_id: string;
+                connection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormChoices"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not a forms connection of the client. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The connection needs a reconnect. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Typeform is unavailable or not enabled. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     replace_integration_secret_agencies__agency_id__clients__client_id__integration_sources__source_id__secret_put: {
         parameters: {
             query?: never;
@@ -27547,6 +27709,116 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The integration kind is not enabled. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    typeform_callback_integrations_typeform__public_key__post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description sha256=<base64 HMAC-SHA256 of the raw body> */
+                "Typeform-Signature": string;
+            };
+            path: {
+                public_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": unknown;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__api__integrations__Received"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid signature or unknown source. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The source no longer takes deliveries. */
+            410: {
                 headers: {
                     [name: string]: unknown;
                 };

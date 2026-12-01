@@ -64,6 +64,22 @@ export async function tallyPost(address: string, secret: string, body: unknown):
   return fetch(address, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Tally-Signature': signature }, body: raw });
 }
 
+/** Posts a body signed as Typeform signs it: Typeform-Signature, sha256= and the base64 HMAC-SHA256 of the raw body (021-A3.2). */
+export async function typeformPost(address: string, secret: string, body: unknown): Promise<Response> {
+  const raw = JSON.stringify(body);
+  const signature = `sha256=${createHmac('sha256', secret).update(raw).digest('base64')}`;
+  return fetch(address, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Typeform-Signature': signature }, body: raw });
+}
+
+/** A Typeform response without a reference: it is recorded without a lead. */
+export function typeformResponse(token: string, formId: string): unknown {
+  return {
+    event_id: randomUUID(),
+    event_type: 'form_response',
+    form_response: { form_id: formId, token, submitted_at: new Date().toISOString(), hidden: {}, answers: [] },
+  };
+}
+
 /** Posts a body signed as the project's webhooks are: X-Tracking-Signature t=<seconds>,v1=<HMAC-SHA256 of "t.body">. */
 export async function signedPost(address: string, secret: string, body: unknown): Promise<Response> {
   const text = JSON.stringify(body);

@@ -17,7 +17,7 @@ import { connectionErrors } from './errors';
 import { leaveForProvider } from './leaveForProvider';
 import { ProviderMark } from './ProviderMark';
 import type { ConnectionPlace } from './pendingConnection';
-import { accountOffers, datasetOffers, isReader, isStore, readerOffers, type Offer } from './providers';
+import { accountOffers, datasetOffers, formsOffers, isForms, isReader, isStore, readerOffers, type Offer } from './providers';
 
 interface ConnectDialogProps {
   agencyId: string;
@@ -26,8 +26,12 @@ interface ConnectDialogProps {
   onClose: () => void;
   /** The page the return from the provider leads back to, and what it offers: the accounts of a client, or the datasets of its conversions. */
   place?: ConnectionPlace;
-  /** What is offered on the Connections page: the accounts Connect reads, or the readers of public profiles (021-IG-P). */
-  offering?: 'accounts' | 'readers';
+  /**
+   * What is offered: on the Connections page the accounts Connect reads or the readers of public
+   * profiles (021-IG-P); on the Integrations page the datasets of its conversions or, with
+   * "forms", the form tools of its Forms tab (021-A3.2).
+   */
+  offering?: 'accounts' | 'readers' | 'forms';
 }
 
 /** Why an offer cannot be chosen now, in one sentence (021-H1). */
@@ -79,7 +83,8 @@ export function ConnectDialog({ agencyId, clientId, clientName, onClose, place =
   const intl = useIntl();
   const catalog = useQuery(connectionProvidersQuery(agencyId, clientId));
   const readers = offering === 'readers' && place === 'connections';
-  const offerable = place === 'integrations' ? datasetOffers : readers ? readerOffers : accountOffers;
+  const forms = offering === 'forms' && place === 'integrations';
+  const offerable = forms ? formsOffers : place === 'integrations' ? datasetOffers : readers ? readerOffers : accountOffers;
   const offers = catalog.data ? offerable(catalog.data) : [];
   const [chosen, setChosen] = useState<string | null>(null);
   const [account, setAccount] = useState('');
@@ -101,6 +106,7 @@ export function ConnectDialog({ agencyId, clientId, clientName, onClose, place =
           ...(place === 'integrations' ? { place } : {}),
           ...(isStore(input.provider) ? { store: true as const } : {}),
           ...(isReader(input.provider) ? { reader: true as const } : {}),
+          ...(isForms(input.provider) ? { forms: true as const } : {}),
         }),
       ),
     onError: (failure) => setProblem(describeError(failure, connectionErrors)),

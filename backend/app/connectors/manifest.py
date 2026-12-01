@@ -30,7 +30,9 @@ from app.connectors import (
     synthetic_instagram_public,
     synthetic_meta_ads,
     synthetic_meta_capi,
+    synthetic_typeform,
     synthetic_youtube,
+    typeform,
     youtube,
 )
 from app.connectors.contracts import Capability, ConnectorProvider
@@ -40,9 +42,10 @@ from app.connectors.synthetic_shopify import capability as store_capability
 
 # What a provider's connections hold: social content and insights, advertising spend, a
 # conversions dataset that Connect sends to, a store's orders and payments, or a reader of
-# public profiles (021-IG-P) that holds no data of its own. "test" is the
-# provider-neutral runtime stand-in of specification 009.
-Family = Literal["social", "advertising", "conversions", "commerce", "public", "test"]
+# public profiles (021-IG-P) that holds no data of its own, or a forms account on whose forms
+# Connect registers a webhook (021-A3.2). "test" is the provider-neutral runtime stand-in of
+# specification 009.
+Family = Literal["social", "advertising", "conversions", "commerce", "public", "forms", "test"]
 # How a person connects (hybrid connect engine, section 6.1): an authorization at the provider,
 # an authorization that also names an account, a public profile read without the account
 # holder's login, or an import.
@@ -161,6 +164,18 @@ MANIFESTS: tuple[ProviderManifest, ...] = (
         synthetic=True,
         account_types=PROFESSIONAL,
     ),
+    # 021-A3.2 (D-122 WA-2): the stand-in of the Typeform forms connection.
+    ProviderManifest(
+        "synthetic_typeform",
+        "forms",
+        "authorized",
+        _synthetic_switch,
+        lambda settings: synthetic_typeform.SyntheticTypeformProvider(
+            _state(settings, "-typeform")
+        ),
+        lambda settings: synthetic_typeform.CAPABILITY,
+        synthetic=True,
+    ),
     # The live adapters, each off by default and registered only while its rules are current:
     # Instagram (010-C, D-055), YouTube (011-C, D-060), the Meta advertising and conversions
     # adapters (014-D, D-064) and Shopify (021-B1.1, D-118).
@@ -250,6 +265,19 @@ MANIFESTS: tuple[ProviderManifest, ...] = (
         rules=("meta.platform_data", "instagram.business_discovery"),
         twin="synthetic_instagram_public",
         account_types=PROFESSIONAL,
+    ),
+    # 021-A3.2 (D-122 WA-2): Typeform forms; Connect registers a webhook on a chosen form.
+    ProviderManifest(
+        "typeform",
+        "forms",
+        "authorized",
+        lambda settings: settings.connector_typeform_enabled,
+        lambda settings: typeform.TypeformProvider(
+            settings.typeform_client_id, settings.typeform_client_secret.get_secret_value()
+        ),
+        lambda settings: typeform.CAPABILITY,
+        rules=("typeform.oauth_api", "typeform.webhooks"),
+        twin="synthetic_typeform",
     ),
 )
 

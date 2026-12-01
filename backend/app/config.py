@@ -39,6 +39,7 @@ CUSTOMER_ACCESS_PROVIDERS = (
     "meta_capi",
     "shopify",
     "instagram_public",
+    "typeform",
 )
 
 
@@ -234,6 +235,12 @@ class Settings(DatabaseSettings):
     shopify_client_id: str = ""
     shopify_client_secret: SecretStr = SecretStr("")
     shopify_all_orders_approved: bool = False
+    # Typeform forms (specification 021-A3.2, D-122 WA-2): the OAuth app's client ID and
+    # secret stay in ignored .env; the adapter is registered only while switched on and the
+    # typeform.oauth_api and typeform.webhooks rules are current.
+    connector_typeform_enabled: bool = False
+    typeform_client_id: str = ""
+    typeform_client_secret: SecretStr = SecretStr("")
     # Paymob payments (specification 015-B, D-067 decision D12). The Paymob source type stays
     # off unless explicitly enabled, and it is usable only while the payments.processor_records
     # and paymob.accept provider rules are current. Merchant HMAC secrets are entered through
@@ -250,6 +257,10 @@ class Settings(DatabaseSettings):
     # while the tally.webhooks rule is current. The form owner's signing secret is entered through
     # the API and sealed under the token keyring. Nothing calls Tally.
     integrations_tally_enabled: bool = False
+    # The public HTTPS origin providers deliver to when Connect registers a webhook itself
+    # (021-A3.2, Typeform): the owner's tunnel for a live check, the production API host
+    # under 020. Empty means no webhook is registered. HTTP only on loopback.
+    integrations_public_origin: str = ""
     # WhatsApp Cloud API referrals (specification 015-E, D-068 E7 and E11). The intake stays off
     # unless enabled with the Meta app secret (signatures) and a verify token (the handshake)
     # from ignored .env, and it is usable only while the whatsapp.cloud_api rule is current.
@@ -387,6 +398,21 @@ class Settings(DatabaseSettings):
             or callback.password
         ):
             raise ValueError("The connector callback must be this API's fixed callback route.")
+        if self.integrations_public_origin:
+            public = urlsplit(self.integrations_public_origin)
+            local = public.hostname in {"127.0.0.1", "localhost", "::1"}
+            if (
+                public.scheme not in {"http", "https"}
+                or (public.scheme == "http" and not local)
+                or not public.hostname
+                or public.path
+                or public.query
+                or public.fragment
+                or public.username
+                or public.password
+                or "*" in self.integrations_public_origin
+            ):
+                raise ValueError("The public integrations origin must be an exact HTTPS origin.")
         if self.connector_complete_url:
             target = urlsplit(self.connector_complete_url)
             origin = f"{target.scheme}://{target.netloc}"
@@ -471,6 +497,20 @@ class Settings(DatabaseSettings):
                 and 8 <= len(secret) <= 128
             ):
                 raise ValueError("The Shopify connector requires the app's client ID and secret.")
+        if self.connector_typeform_enabled:
+            client = self.typeform_client_id
+            secret = self.typeform_client_secret.get_secret_value()
+            if not (
+                client.isascii()
+                and client.isprintable()
+                and client.strip() == client
+                and 1 <= len(client) <= 128
+                and secret.isascii()
+                and secret.isprintable()
+                and secret.strip() == secret
+                and 8 <= len(secret) <= 256
+            ):
+                raise ValueError("The Typeform connector requires the app's client ID and secret.")
         if self.whatsapp_enabled:
             secrets = (
                 self.whatsapp_app_secret.get_secret_value(),

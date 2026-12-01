@@ -81,6 +81,9 @@ REVIEW_021P = date(2027, 11, 30)
 # Specification 021-A3.1 verification (D-122) and the annual review it sets.
 VERIFIED_021A31 = date(2026, 11, 30)
 REVIEW_021A31 = date(2027, 11, 30)
+# Specification 021-A3.2 verification (D-122 WA-2) and the annual review it sets.
+VERIFIED_021A32 = date(2026, 12, 1)
+REVIEW_021A32 = date(2027, 12, 1)
 
 RULES: tuple[ProviderRule, ...] = (
     ProviderRule(
@@ -330,6 +333,46 @@ RULES: tuple[ProviderRule, ...] = (
         VERIFIED_021A31,
         RuleStatus.CURRENT,
         REVIEW_021A31,
+    ),
+    ProviderRule(
+        "typeform",
+        "typeform.oauth_api",
+        "credential.token",
+        "Sealed access and rotating refresh tokens of the person's own Typeform account while the "
+        "forms connection is active; the account ID and alias only; the form IDs and titles "
+        "listed for a choice are not stored (021-A3.2)",
+        "Disconnect, reconnect, agency closure or the operator purge destroy the tokens and "
+        "disable the connection's Typeform sources",
+        "Authorization code grant with the client secret (no PKCE stated); one-week access "
+        "tokens and rotating refresh tokens (offline scope); no revocation endpoint is stated",
+        "forms:read to list the person's forms; webhooks:write only to register and remove the "
+        "webhook of a form the person chose, with Connect's callback and secret; no answer is "
+        "read through the API; the EU Responses Data Center is not supported; a live check "
+        "needs a paid Typeform plan (webhooks and hidden fields)",
+        ("fact-sheet-021-a3-2-typeform section 1",),
+        "021-A3.2, 020",
+        VERIFIED_021A32,
+        RuleStatus.CURRENT,
+        REVIEW_021A32,
+    ),
+    ProviderRule(
+        "typeform",
+        "typeform.webhooks",
+        "event.content",
+        "One trusted lead_signal event per response whose hidden ts_ref redeems a one-time form "
+        "reference of a subject with attribution consent (021-A3.0), kept as other events "
+        "(004); delivery rows 30 days (D-068 E9); no answer, file, variable or respondent detail",
+        "Workspace deletion (017); a disabled source answers 410 so Typeform turns the webhook "
+        "off; subject erasure deletes the event",
+        "Typeform-Signature (sha256= and the base64 HMAC-SHA256 of the raw body) under the "
+        "secret Connect registered, over HTTPS (020); one form per source",
+        "The person's own Typeform form and the webhook Connect registered on it; a response "
+        "is a lead, never revenue",
+        ("fact-sheet-021-a3-2-typeform sections 1 and 2", "fact-sheet-021-a3-0-form-references"),
+        "021-A3.2, 020",
+        VERIFIED_021A32,
+        RuleStatus.CURRENT,
+        REVIEW_021A32,
     ),
     ProviderRule(
         "whatsapp",

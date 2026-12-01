@@ -502,3 +502,101 @@ describe('a Tally form (021-A3.1)', () => {
     expect(sources.queryByText('Lead form')).not.toBeInTheDocument();
   });
 });
+
+describe('a Typeform form (021-A3.2)', () => {
+  const account = connection({ id: 'd3333333-3333-4333-8333-333333333333', provider: 'typeform', account: { external_account_id: 'tfacct01', label: 'Olive forms' }, last_successful_sync_at: null });
+  const typeform = {
+    id: 'a8888888-8888-4888-8888-888888888888',
+    kind: 'typeform',
+    name: 'Consultation request',
+    status: 'active',
+    form_id: 'kQx2Lm',
+    connection_id: account.id,
+    callback_path: `/integrations/typeform/isk_${'Y'.repeat(43)}`,
+    ...stamp,
+  };
+  const formsOf = `GET ${base}/connections/${account.id}/forms`;
+
+  it('connects a Typeform account from the Forms tab and returns there', async () => {
+    const server = fakeApi(serving({ [`POST ${base}/connections`]: json(201, { authorization_url: 'https://api.typeform.com/oauth/authorize?state=synthetic' }) }));
+    const user = userEvent.setup();
+    openApp(`${page}?tab=forms`);
+
+    const typeformCard = await card('Typeform forms');
+    expect(await typeformCard.findByText('Connect your Typeform account first; then choose the forms whose responses Connect receives.')).toBeInTheDocument();
+    await user.click(typeformCard.getByRole('button', { name: 'Connect Typeform' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Connect an account' }));
+    // Only form tools are offered here, never the accounts or datasets of other pages.
+    expect(dialog.getAllByRole('radio').map((item) => (item.closest('label') as HTMLElement).textContent)).toEqual([expect.stringContaining('Typeform')]);
+    await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
+    await waitFor(() => expect(goTo).toHaveBeenCalledWith('https://api.typeform.com/oauth/authorize?state=synthetic'));
+    expect(server.sent(`POST ${base}/connections`)[0]?.body).toEqual({ provider: 'typeform' });
+    expect(pendingConnection.get()).toEqual({ agencyId: agency.id, clientId: client.id, place: 'integrations', forms: true });
+  });
+
+  it('comes back from Typeform to the Forms tab', async () => {
+    fakeApi(serving({ [`GET ${base}/connections`]: json(200, [dataset, account]) }));
+    pendingConnection.set({ agencyId: agency.id, clientId: client.id, place: 'integrations', forms: true });
+    const { router } = openApp(`/connections/complete?result=connected&connection_id=${account.id}`);
+    await waitFor(() => expect(router.state.location.pathname).toBe(page));
+    expect(screen.getByRole('tab', { name: 'Forms', selected: true })).toBeInTheDocument();
+  });
+
+  it('adds a form chosen from the account, then says what to set in Typeform', async () => {
+    const server = fakeApi(
+      serving({
+        [`GET ${base}/connections`]: json(200, [dataset, account]),
+        [formsOf]: json(200, { forms: [{ id: 'kQx2Lm', title: 'Consultation request' }, { id: 'Pz81aB', title: 'Newsletter' }] }),
+        [`POST ${base}/integration-sources`]: json(201, { source: typeform, signing_secret: null, warnings: ['hidden_field_missing'] }),
+      }),
+    );
+    const user = userEvent.setup();
+    openApp(`${page}?tab=forms`);
+
+    await user.click(await (await card('Typeform forms')).findByRole('button', { name: 'Add a Typeform form' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add a Typeform form' }));
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    expect(await dialog.findByText('Choose a form.')).toBeInTheDocument();
+    expect(server.sent(`POST ${base}/integration-sources`)).toHaveLength(0);
+    await user.click(await dialog.findByRole('button', { name: /Form/ }));
+    await user.click(await screen.findByRole('option', { name: /Consultation request/ }));
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    await waitFor(() =>
+      expect(server.sent(`POST ${base}/integration-sources`)[0]?.body).toEqual({ kind: 'typeform', name: 'Consultation request', form_id: 'kQx2Lm', connection_id: account.id }),
+    );
+    const setup = within(await screen.findByRole('dialog', { name: 'Consultation request in Typeform' }));
+    // D-129: the form needs ts_ref, which carries only the tracker's one-time reference.
+    expect(setup.getByText(/has no hidden field named/)).toBeInTheDocument();
+    expect(setup.getAllByText('ts_ref').length).toBeGreaterThan(0);
+    expect(setup.getByText('continuityReference("typeform")')).toBeInTheDocument();
+    expect(setup.getByText(/Never put a visitor's tracking token in the form or its address\./)).toBeInTheDocument();
+    expect(setup.getByText('Typeform sends webhooks and fills hidden fields only on a paid plan.')).toBeInTheDocument();
+    expect(setup.queryByRole('textbox')).toBeNull();
+  });
+
+  it('lists Typeform sources in their own card, never among bookings, and turns one off', async () => {
+    const server = fakeApi(
+      serving({
+        [`GET ${base}/connections`]: json(200, [dataset, account]),
+        [`GET ${base}/integration-sources`]: json(200, [calcom, typeform]),
+        [`PATCH ${base}/integration-sources/${typeform.id}`]: json(200, { ...typeform, status: 'disabled' }),
+      }),
+    );
+    const user = userEvent.setup();
+    openApp(`${page}?tab=forms`);
+    const typeformCard = await card('Typeform forms');
+    expect(await typeformCard.findByText('Consultation request')).toBeInTheDocument();
+    expect(typeformCard.getByText('kQx2Lm')).toBeInTheDocument();
+    const menu = await menuOf(user, await rowOf('Consultation request'), 'Consultation request');
+    expect(menu.queryByRole('menuitem', { name: 'Replace secret' })).toBeNull();
+    await user.click(menu.getByRole('menuitem', { name: 'Turn off' }));
+    const confirm = within(await screen.findByRole('alertdialog'));
+    expect(confirm.getByText(/Connect removes the form's webhook/)).toBeInTheDocument();
+    await user.click(confirm.getByRole('button', { name: 'Turn off' }));
+    await waitFor(() => expect(server.sent(`PATCH ${base}/integration-sources/${typeform.id}`)[0]?.body).toEqual({ status: 'disabled' }));
+    await tab(user, 'Bookings and CRM');
+    const sources = await card('Booking and CRM sources');
+    expect(await sources.findByText('Bookings')).toBeInTheDocument();
+    expect(sources.queryByText('Consultation request')).not.toBeInTheDocument();
+  });
+});

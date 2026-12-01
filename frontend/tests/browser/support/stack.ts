@@ -142,6 +142,8 @@ function newBackendEnvironment(options: StackOptions): BackendEnvironment {
     TRACKING_INTEGRATIONS_CALCOM_ENABLED: 'true',
     TRACKING_INTEGRATIONS_WEBHOOK_ENABLED: 'true',
     TRACKING_INTEGRATIONS_TALLY_ENABLED: 'true',
+    // 021-A3.2: the stand-in Typeform registers its webhooks at this API's own address.
+    TRACKING_INTEGRATIONS_PUBLIC_ORIGIN: stack.apiOrigin,
     TRACKING_WHATSAPP_ENABLED: 'true',
     TRACKING_WHATSAPP_APP_SECRET: hex(24),
     TRACKING_WHATSAPP_VERIFY_TOKEN: hex(24),
@@ -388,7 +390,8 @@ export interface StandInAccount {
     | 'synthetic_meta_capi'
     | 'synthetic_meta_ads'
     | 'synthetic_shopify'
-    | 'synthetic_instagram_public';
+    | 'synthetic_instagram_public'
+    | 'synthetic_typeform';
   /** The account's identifier at the stand-in provider. */
   account: string;
   /** The name the provider gives the account, as a person knows it. */
@@ -487,6 +490,35 @@ export interface StandInPublicProfile {
 
 export function definePublicProfile(python: string, backendEnvironment: BackendEnvironment, username: string, profile: StandInPublicProfile): void {
   run(python, ['-c', publicProfile, username, JSON.stringify(profile)], { cwd: backendRoot, env: { ...neutralEnvironment(), ...backendEnvironment } }, 'The public profile');
+}
+
+// Makes up a form of an account at the stand-in Typeform (021-A3.2), with its hidden fields, and
+// prints nothing; webhooks() reads back the webhook Connect registered on it.
+const typeformForm = `
+import json, sys
+from app.config import Settings
+from app.services.connectors import build_providers
+account, form, title = sys.argv[1:4]
+stand_in = build_providers(Settings())["synthetic_typeform"]
+stand_in.define_form(account, form, title)
+print("defined")
+`;
+const typeformHooks = `
+import json, sys
+from app.config import Settings
+from app.services.connectors import build_providers
+stand_in = build_providers(Settings())["synthetic_typeform"]
+print(json.dumps(stand_in.webhooks(sys.argv[1])))
+`;
+
+export function defineTypeformForm(python: string, backendEnvironment: BackendEnvironment, account: string, form: string, title: string): void {
+  run(python, ['-c', typeformForm, account, form, title], { cwd: backendRoot, env: { ...neutralEnvironment(), ...backendEnvironment } }, 'The form');
+}
+
+/** The webhooks Connect registered on a stand-in Typeform form: [tag, url, secret, enabled]. */
+export function typeformWebhooks(python: string, backendEnvironment: BackendEnvironment, form: string): Array<[string, string, string, boolean]> {
+  const printed = run(python, ['-c', typeformHooks, form], { cwd: backendRoot, env: { ...neutralEnvironment(), ...backendEnvironment } }, 'The webhooks');
+  return JSON.parse(printed.trim().split(/\r?\n/).at(-1) ?? '[]') as Array<[string, string, string, boolean]>;
 }
 
 export interface StandInStoreOrder {
