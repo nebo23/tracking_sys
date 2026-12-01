@@ -165,7 +165,7 @@ function SocialStat({ query, metric, connected, source }: { query: UseQueryResul
       value={value}
       rows={
         <>
-          {total && total.status !== 'complete' ? <p className="c-stat__row"><TotalState status={total.status} reason={total.reason} /></p> : null}
+          {total && total.status !== 'complete' ? <p className="c-stat__row"><TotalState status={total.status} reason={total.reason} since={total.definition_since} /></p> : null}
           {comparison ? <Change comparable={comparison.comparable} percent={percent(intl, comparison.percent_change)} difference={comparison.difference} reason={comparison.reason} /> : null}
         </>
       }

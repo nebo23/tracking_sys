@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
-import { FormattedMessage, useIntl } from 'react-intl';
+import { FormattedDate, FormattedMessage, useIntl } from 'react-intl';
 
+import { coverageQuery } from '@/api/connections';
 import { socialReportQuery, type SocialReport, type SocialRow } from '@/api/reports';
 import { useClient } from '@/app/tenant';
 import { SeriesChart } from '@/components/charts/SeriesChart';
@@ -11,12 +12,13 @@ import { EmptyState } from '@/components/EmptyState';
 import { QueryStates } from '@/components/ListStates';
 import { Notice } from '@/components/Notice';
 import { usePageTitle } from '@/components/PageHeading';
+import { providerLabel } from '@/features/connections/providers';
 
 import { PublicProfilesPanel } from '../publicProfiles/PublicProfilesPanel';
 import { Card, Change, FreshnessBadge, NoValue, ProvisionalBadge, SourceMeta, TotalState, useCount, useMetricName } from './parts';
 import { AnalyzeHead, accountName, chosenConnection, percent, reportScope, useSocialConnections, type AnalyzeSearch } from './shared';
-import { previousRange } from './range';
-import { cohortMetrics, comparisonOf, contentItems, dailyMetrics, dailySeries, totalOf } from './social';
+import { lastCompleteDay, lastReportDay, previousRange } from './range';
+import { cohortMetrics, comparisonOf, contentItems, dailyMetrics, dailySeries, publishedThrough, totalOf } from './social';
 import { valueState } from './states';
 
 const route = getRouteApi('/workspace/agencies/$agencyId/clients/$clientId/content');
@@ -64,16 +66,23 @@ export function ContentPage() {
   const { agencyId, clientId } = useClient();
   const search = route.useSearch();
   const navigate = route.useNavigate();
-  const { range, scope } = reportScope(agencyId, clientId, search);
   const connections = useSocialConnections(agencyId, clientId);
   const connection = chosenConnection(connections.data, search.connection);
-  const daily = useQuery({ ...socialReportQuery(scope, connection?.id ?? '', 'daily'), enabled: connection !== undefined });
+  // YouTube publishes each day a few days after it ends: its ranges end on the last day it has
+  // published (D-132), so the reports wait for the account's coverage before asking for days. A
+  // coverage that cannot be read leaves the ranges that end on the last complete day.
+  const coverage = useQuery({ ...coverageQuery(agencyId, clientId, connection?.id ?? ''), enabled: connection !== undefined });
+  const published = publishedThrough(coverage.data, connection?.provider);
+  const endsOnPublished = published !== null && lastReportDay(new Date(), published) !== lastCompleteDay() ? published : null;
+  const { range, scope } = reportScope(agencyId, clientId, search, undefined, published);
+  const ready = connection !== undefined && !coverage.isPending;
+  const daily = useQuery({ ...socialReportQuery(scope, connection?.id ?? '', 'daily'), enabled: ready });
   // A report holds its own days only: the previous period's line comes from its own report.
   const previousDaily = useQuery({
     ...socialReportQuery({ ...scope, range: previousRange(scope.range), compare: false }, connection?.id ?? '', 'daily'),
-    enabled: connection !== undefined && scope.compare,
+    enabled: ready && scope.compare,
   });
-  const cohort = useQuery({ ...socialReportQuery(scope, connection?.id ?? '', 'content_cohort'), enabled: connection !== undefined });
+  const cohort = useQuery({ ...socialReportQuery(scope, connection?.id ?? '', 'content_cohort'), enabled: ready });
   const metricName = useMetricName();
   const count = useCount();
   const gapWords = useGapWords();
@@ -94,6 +103,7 @@ export function ContentPage() {
         onRange={(next) => change({ from: next.from, to: next.to })}
         onCompare={(compare) => change({ compare: compare || undefined })}
         csv={connection ? { scope, family: 'social', parameters: { connection_id: connection.id, view: 'daily' }, name: `content-${range.from}-${range.to}.csv` } : null}
+        published={published}
       >
         {connections.data && connections.data.length > 1 && connection ? (
           <InlineSelect
@@ -105,6 +115,21 @@ export function ContentPage() {
         ) : null}
       </AnalyzeHead>
 
+      {connection && endsOnPublished !== null && range.to === endsOnPublished ? (
+        <Notice tone="info">
+          <FormattedMessage
+            id="analyze.range.publishedNotice"
+            values={{
+              provider: providerName(connection.provider, intl),
+              day: (
+                <time dateTime={endsOnPublished} className="a-nowrap">
+                  <FormattedDate value={new Date(`${endsOnPublished}T00:00:00Z`)} day="numeric" month="short" year="numeric" timeZone="UTC" />
+                </time>
+              ),
+            }}
+          />
+        </Notice>
+      ) : null}
       {connections.isPending ? <QueryStates query={connections} /> : null}
       {connections.data && !connection ? (
         <EmptyState
@@ -183,6 +208,12 @@ export function ContentPage() {
   );
 }
 
+/** A provider as a person knows it, or the API's own word for one this build does not know. */
+function providerName(provider: string, intl: ReturnType<typeof useIntl>): string {
+  const { name } = providerLabel(provider);
+  return name ? intl.formatMessage({ id: name }) : provider;
+}
+
 function totalText(report: SocialReport, metric: string, count: (value: number) => string, intl: ReturnType<typeof useIntl>): string {
   const total = totalOf(report, metric);
   if (!total || total.value === null) return intl.formatMessage({ id: 'analyze.status.unavailable' });
@@ -239,7 +270,7 @@ function TotalsTable({ report, metrics }: { report: SocialReport; metrics: strin
                     </td>
                   ) : null}
                   <td>
-                    {total ? <TotalState status={total.status} reason={total.reason} /> : null}
+                    {total ? <TotalState status={total.status} reason={total.reason} since={total.definition_since} /> : null}
                     {total?.provisional ? <ProvisionalBadge /> : null}
                     {total && total.status === 'complete' && !total.provisional ? <FormattedMessage id="analyze.status.complete" /> : null}
                   </td>

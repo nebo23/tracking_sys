@@ -1,10 +1,49 @@
+import type { Coverage } from '@/api/connections';
 import type { SocialComparison, SocialReport, SocialRow, SocialTotal } from '@/api/reports';
 import type { SeriesPoint } from '@/components/charts/SeriesChart';
 
-import { addDays } from './range';
+import { addDays, isDate } from './range';
 
 /** The daily stream of a social report: Instagram's account days or YouTube's channel days. */
 export const dailyStreams = new Set(['account', 'channel_daily']);
+
+/**
+ * The social providers that publish each day's figures days later, with the day zone of their
+ * reports as the 016-A catalog fixes it (a unit test compares them): YouTube publishes a Pacific
+ * day about three days after it ends (011 D9). Their ranges end on the last day they have
+ * published (D-132); other providers keep ranges that end on the last complete day.
+ */
+export const lateDayZones: Readonly<Record<string, string>> = {
+  youtube: 'America/Los_Angeles',
+  synthetic_youtube: 'America/Los_Angeles',
+};
+
+/** The calendar date of an instant in a day zone, or null when either cannot be read. */
+export function dateIn(instant: string, zone: string): string | null {
+  const moment = new Date(instant);
+  if (Number.isNaN(moment.getTime())) return null;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', numberingSystem: 'latn' }).formatToParts(moment);
+    const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value ?? '';
+    const date = `${part('year')}-${part('month')}-${part('day')}`;
+    return isDate(date) ? date : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The last day a late-publishing provider has published for a connection's daily stream: the day
+ * before the stream's first incomplete instant, in the provider's day zone, as the report counts a
+ * covered day (016-A). Null for other providers and before the stream's first complete read.
+ */
+export function publishedThrough(coverage: Coverage | undefined, provider: string | undefined): string | null {
+  const zone = provider === undefined ? undefined : lateDayZones[provider];
+  const stream = coverage?.streams.find((item) => dailyStreams.has(item.stream));
+  if (zone === undefined || !stream?.complete_through) return null;
+  const day = dateIn(stream.complete_through, zone);
+  return day === null ? null : addDays(day, -1);
+}
 
 /** The metrics of the daily stream that the report can total, in the API's order. */
 export function dailyMetrics(report: SocialReport): string[] {

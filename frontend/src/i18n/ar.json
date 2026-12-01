@@ -1595,6 +1595,7 @@
   "analyze.reason.refused_facts": "تعذّر تقييم بعض سجلات الإنفاق.",
   "analyze.reason.time_zone_changed": "غيّر الحساب منطقته الزمنية خلال هذه المدة.",
   "analyze.reason.definition_changed": "غيّر المزوِّد طريقة حساب هذا المقياس خلال هذه المدة.",
+  "analyze.reason.definition_since": "محسوب من {day}: غيّر المزوّد طريقة عدّ هذا المقياس في ذلك اليوم، فلم تُحسب الأيام السابقة.",
   "analyze.reason.non_additive": "لا يمكن جمع هذا المقياس عبر الأيام.",
   "analyze.reason.missing": "لا توجد قيم لهذه المدة.",
   "analyze.reason.not_synced": "لم تتم مزامنة هذه الأيام بعد.",
@@ -2021,6 +2022,7 @@
   "analyze.error.unsupported_declaration": "أحد القيود المصرّح بها من نوع لا يستطيع هذا التقرير قراءته بعد.",
   "analyze.range.today": "آخر 30 يومًا حتى اليوم",
   "analyze.range.todayNotice": "اليوم لم ينتهِ: أرقامه مبدئية وقد تتغير، ولا يُقارن اليوم أبدًا.",
+  "analyze.range.publishedNotice": "ينشر {provider} أرقام كل يوم بعد انتهائه ببضعة أيام، لذلك تنتهي الفترات في {day}، آخر يوم نشره.",
 
   "shell.nav.settings": "إعدادات الوكالة",
   "shell.nav.settings.short": "الإعدادات",

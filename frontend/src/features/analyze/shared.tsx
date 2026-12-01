@@ -27,9 +27,12 @@ export interface AnalyzeState {
   scope: ReportScope;
 }
 
-/** The days and the comparison of a page, from its address and the person's client. */
-export function reportScope(agencyId: string, clientId: string, search: AnalyzeSearch, now: Date = new Date()): AnalyzeState {
-  const range = rangeFromSearch(search, now);
+/**
+ * The days and the comparison of a page, from its address and the person's client. `published` is
+ * the last day the page's source has published, when it trails the last complete day (D-132).
+ */
+export function reportScope(agencyId: string, clientId: string, search: AnalyzeSearch, now: Date = new Date(), published?: string | null): AnalyzeState {
+  const range = rangeFromSearch(search, now, published);
   return { range, scope: { agencyId, clientId, range: toReportRange(range), compare: search.compare === true } };
 }
 
@@ -189,11 +192,13 @@ interface AnalyzeHeadProps {
   onRange: (range: DayRange) => void;
   onCompare: (compare: boolean) => void;
   csv?: { scope: ReportScope; family: ReportFamily; parameters: Record<string, string>; name: string } | null;
+  /** The last day the page's source has published, when it ends the ranges (D-132). */
+  published?: string | null;
   children?: ReactNode;
 }
 
 /** The head of an Analyze page: its title, the days it covers, the comparison and the CSV. */
-export function AnalyzeHead({ title, lead, range, compare, comparable = true, ranged = true, onRange, onCompare, csv, children }: AnalyzeHeadProps) {
+export function AnalyzeHead({ title, lead, range, compare, comparable = true, ranged = true, onRange, onCompare, csv, published, children }: AnalyzeHeadProps) {
   const [problem, setProblem] = useState<ErrorMessage | null>(null);
   const [saved, setSaved] = useState<ReportExport | null>(null);
   const download = useMutation({
@@ -214,7 +219,8 @@ export function AnalyzeHead({ title, lead, range, compare, comparable = true, ra
         </div>
         <div className="l-cluster">
           {children}
-          {ranged ? <RangeChoice range={range} onChange={onRange} /> : null}
+          {/* A choice made before the source's last published day was known is drawn again with it. */}
+          {ranged ? <RangeChoice key={published ?? ''} range={range} onChange={onRange} published={published} /> : null}
           {ranged && comparable ? (
             <label className="c-choice">
               <input className="c-switch" type="checkbox" checked={compare} onChange={(event) => onCompare(event.target.checked)} />
@@ -273,10 +279,13 @@ export function saveFile(file: Blob, name: string): void {
 
 type RangeOption = Preset | 'custom';
 
-/** The days of a page: a range that ends on the last complete day, or one of the person's own. */
-export function RangeChoice({ range, onChange }: { range: DayRange; onChange: (range: DayRange) => void }) {
+/**
+ * The days of a page: a range that ends on the last complete day, or on the source's last
+ * published day when it trails by its usual delay (D-132), or one of the person's own.
+ */
+export function RangeChoice({ range, onChange, published }: { range: DayRange; onChange: (range: DayRange) => void; published?: string | null }) {
   const intl = useIntl();
-  const preset = presetOf(range);
+  const preset = presetOf(range, undefined, published);
   const [custom, setCustom] = useState(preset === null);
   const [draft, setDraft] = useState<DayRange>(range);
   const problem = rangeProblem(draft);
@@ -291,7 +300,7 @@ export function RangeChoice({ range, onChange }: { range: DayRange; onChange: (r
       return;
     }
     setCustom(false);
-    onChange(presetRange(value));
+    onChange(presetRange(value, undefined, published));
   };
   const days = intl.formatDateTimeRange(new Date(`${range.from}T00:00:00Z`), new Date(`${range.to}T00:00:00Z`), {
     day: 'numeric',
