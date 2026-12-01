@@ -113,7 +113,7 @@ function AddFormDialog({ onCreated, onClose }: { onCreated: (source: Integration
   );
 }
 
-/** What to set in Tally: the webhook address, the same signing secret and the hidden field. */
+/** What to set in Tally: the webhook address, the same signing secret and the hidden ts_ref field, which carries only the tracker's one-time reference (021-A3.0, D-129). */
 function TallySetup({ source, onClose }: { source: IntegrationSource; onClose: () => void }) {
   return (
     <FormDialog
@@ -133,7 +133,10 @@ function TallySetup({ source, onClose }: { source: IntegrationSource; onClose: (
           <FormattedMessage id="integrations.tally.setup.secret" />
         </li>
         <li>
-          <FormattedMessage id="integrations.tally.setup.subject" values={{ field: <span className="u-mono u-ltr">ts_subject</span> }} />
+          <FormattedMessage id="integrations.tally.setup.field" values={{ field: <span className="u-mono u-ltr">ts_ref</span> }} />
+        </li>
+        <li>
+          <FormattedMessage id="integrations.tally.setup.reference" values={{ method: <span className="u-mono u-ltr">continuityReference("tally")</span> }} />
         </li>
       </ol>
     </FormDialog>

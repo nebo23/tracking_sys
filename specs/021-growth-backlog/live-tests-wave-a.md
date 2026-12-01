@@ -18,7 +18,14 @@ Each unit adds its entry when its pull request opens. An entry lists what to cre
 
 ## A3.1: Tally forms
 
-- **Needs:** a free Tally account with a test form that has a hidden field `ts_subject`; a public HTTPS address (the owner's own tunnel) that forwards to the local API, because Tally calls Connect from the internet. `.env`: `TRACKING_INTEGRATIONS_TALLY_ENABLED=true`.
-- **Steps:** follow [the Tally live-check guide](../../docs/engineering/live-checks/tally.md): add the form under Integrations, Forms; add the webhook in Tally with the same signing secret; submit once without a token and once with a synthetic test subject's token.
-- **Expected:** Tally's webhook log shows 200 twice; only the second submission becomes a lead; a wrong secret answers 401; no answer is stored.
+- **Needs:** a free Tally account with a test form that has a hidden field `ts_ref` (D-129); a public HTTPS address (the owner's own tunnel) that forwards to the local API, because Tally calls Connect from the internet. `.env`: `TRACKING_INTEGRATIONS_TALLY_ENABLED=true`.
+- **Steps:** follow [the Tally live-check guide](../../docs/engineering/live-checks/tally.md): add the form under Integrations, Forms; add the webhook in Tally with the same signing secret; submit once without a reference and once with a one-time reference from `tracker.continuityReference("tally")` on the tracked test page, then once more with the same reference.
+- **Expected:** Tally's webhook log shows 200 three times; only the second submission becomes a lead (the third records `reference_used`); a wrong secret answers 401; no answer is stored.
 - **Remove:** delete the webhook in Tally and turn the source off.
+
+## A3.0: one-time form references (Tally and Cal.com)
+
+- **Needs:** the tracked test page with tracker 0.8.0 (a registered site of a browser source); for Cal.com, the owner's Cal.com account with a test event type whose booking question has the identifier `ts_ref`, the same tunnel as Tally, and `.env`: `TRACKING_INTEGRATIONS_CALCOM_ENABLED=true`.
+- **Steps:** follow [the Cal.com live-check guide](../../docs/engineering/live-checks/cal-com.md): book once through the plain link, once through the link with `?ts_ref=` and a reference from `tracker.continuityReference("cal_com")`, then reschedule that booking. The Tally steps are in the A3.1 entry.
+- **Expected:** only the booking with the reference is linked, and the reschedule keeps the link without using the reference again; no attendee detail, token or reference is stored. Record whether Cal.com hides a prefilled question and the shape of `responses.ts_ref`.
+- **Remove:** delete the webhook in Cal.com and turn the source off.

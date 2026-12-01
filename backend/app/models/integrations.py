@@ -57,6 +57,11 @@ DELIVERY_REASONS = (
     "linked",
     "form_mismatch",
     "invalid_submission",
+    # 021-A3.0 (D-129): the one-time form reference of a hidden ts_ref field.
+    "reference_missing",
+    "reference_unknown",
+    "reference_used",
+    "reference_expired",
 )
 # "merged" marks a chain whose events moved into an earlier chain; reads never show it.
 BOOKING_STATUSES = ("requested", "scheduled", "cancelled", "rejected", "completed", "merged")

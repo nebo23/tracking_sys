@@ -154,7 +154,10 @@ function CalcomSetup({ source, onClose }: { source: IntegrationSource; onClose: 
           <FormattedMessage id="integrations.calcom.setup.secret" />
         </li>
         <li>
-          <FormattedMessage id="integrations.calcom.setup.subject" values={{ field: <span className="u-mono u-ltr">ts_subject</span> }} />
+          <FormattedMessage id="integrations.calcom.setup.field" values={{ field: <span className="u-mono u-ltr">ts_ref</span> }} />
+        </li>
+        <li>
+          <FormattedMessage id="integrations.calcom.setup.reference" values={{ field: <span className="u-mono u-ltr">ts_ref</span>, method: <span className="u-mono u-ltr">continuityReference("cal_com")</span> }} />
         </li>
       </ol>
     </FormDialog>

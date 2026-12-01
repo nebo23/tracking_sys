@@ -5,7 +5,8 @@ routes derive their client from the source's public key, require an Origin on it
 list (app.api.collection._browser_source, which also lets that origin read the answer and applies
 the per-source rate limit) and read a JSON or text/plain body. Neither public route echoes a
 capability, token or reference, and the continuity route answers every refusal with the same
-`unavailable` body (GP-03).
+`unavailable` body (GP-03). The form reference route (021-A3.0, D-129) returns the reference it
+issued, once, to the page that asked, and also answers every refusal with `unavailable`.
 """
 
 from datetime import datetime
@@ -26,6 +27,7 @@ from app.services.continuity import (
     ProbeAdmin,
     ProbeView,
     issue_continuity,
+    issue_reference,
     receive_probe,
 )
 
@@ -77,6 +79,19 @@ class ContinuityInput(BaseModel):
 
 class ContinuityResponse(BaseModel):
     status: Literal["issued", "unavailable"]
+    expires_at: datetime | None = None
+
+
+class ReferenceInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    subject_token: Annotated[str, Field(min_length=8, max_length=128)]
+    destination: Literal["tally", "typeform", "cal_com"]
+
+
+class ReferenceResponse(BaseModel):
+    status: Literal["issued", "unavailable"]
+    # Shown once to the page that asked; it goes only into the tool's hidden ts_ref field.
+    reference: str | None = None
     expires_at: datetime | None = None
 
 
@@ -198,4 +213,42 @@ def issue_continuity_handoff(
         return JSONResponse({"status": "unavailable"}, 200, headers=NO_STORE)
     return JSONResponse(
         {"status": "issued", "expires_at": expires_at.isoformat()}, 201, headers=NO_STORE
+    )
+
+
+# Issue a one-time form reference for the holder of a browser subject token whose attribution
+# consent is effective (021-A3.0, D-129). Only the reference goes into the hidden ts_ref field of
+# Tally, Typeform or Cal.com; the tool's signed webhook redeems it once within sixty minutes. The
+# subject token stays in this request body.
+@router.post(
+    "/collect/v1/{public_key}/continuity-references",
+    tags=["Public collection"],
+    response_model=ReferenceResponse,
+    status_code=201,
+    responses={200: {"model": ReferenceResponse, "description": "Unavailable, for every refusal."}},
+    openapi_extra=_body(ReferenceInput, "application/json", "text/plain"),
+)
+def issue_continuity_reference(
+    public_key: PublicKey, request: Request, session: SessionDep, body: RawBody
+) -> JSONResponse:
+    source = _browser_source(request, session, public_key, bucket="consent-state")
+    try:
+        data = _public_body(request, body, ReferenceInput)
+    except ValidationError:
+        return JSONResponse({"status": "unavailable"}, 200, headers=NO_STORE)
+    settings = request.app.state.settings
+    # Per-subject limit; the bucket key is a keyed digest of the token (app.services.auth).
+    _limit(request, "continuity-reference", data.subject_token, settings.consent_state_per_minute)
+    now = lock_client(session, source.client_id)
+    require_live_source(session, "browser", source.id)
+    issued = issue_reference(
+        session, source, subject_token=data.subject_token, destination=data.destination, now=now
+    )
+    if issued is None:
+        return JSONResponse({"status": "unavailable"}, 200, headers=NO_STORE)
+    reference, expires_at = issued
+    return JSONResponse(
+        {"status": "issued", "reference": reference, "expires_at": expires_at.isoformat()},
+        201,
+        headers=NO_STORE,
     )

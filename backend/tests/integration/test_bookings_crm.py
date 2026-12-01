@@ -226,8 +226,11 @@ def test_every_order_gives_the_same_booking_and_duplicates_count_once(lab):
 
 
 def test_lead_links_need_identifier_evidence_and_consent(lab):
-    # T-53 (M): a valid subject token with granted attribution consent links the booking; without
-    # a token, with an unknown token or without consent it stays unlinked; no token is stored.
+    # T-53 (M): a valid subject token in the signed webhook contract's body with granted
+    # attribution consent links the booking; without a token, with an unknown token or without
+    # consent it stays unlinked; no token is stored. Cal.com links only through a one-time form
+    # reference (021-A3.0, D-129, test_form_references.py): a token in a Cal.com booking field is
+    # never read, even with consent.
     granted = _subject(lab.w, {Purpose.ATTRIBUTION: ConsentState.GRANTED})
     analytics = _subject(lab.w, {Purpose.ANALYTICS: ConsentState.GRANTED})
     cases = [
@@ -237,7 +240,9 @@ def test_lead_links_need_identifier_evidence_and_consent(lab):
         (None, None),
     ]
     for token, _ in cases:
-        assert lab.cal(calcom("BOOKING_CREATED", uid(), subject_token=token)).status_code == 200
+        assert lab.hook(booking_event("created", uid(), subject_token=token)).status_code == 200
+    assert lab.cal(calcom("BOOKING_CREATED", uid(), subject_token=granted)).status_code == 200
+    cases.append((granted, None))
     assert [reason for _, reason in _outcomes(lab.w)] == [reason for _, reason in cases]
     linked = [booking for booking in _bookings(lab.w) if booking.subject_id is not None]
     assert len(linked) == 1 and linked[0].linked_at is not None
@@ -564,14 +569,15 @@ def test_erasure_detaches_linked_bookings_and_blocks_replay(lab):
     token = _client_subject(w, w.a1, granted)
     kept = _client_subject(w, w.a1, granted)
     foreign = _client_subject(w, w.a2, granted)
-    other_source = lab.create("cal_com", client_id=w.a2, secret=CALCOM_SECRET).json()["source"]
+    other_hook = lab.create("signed_webhook", client_id=w.a2).json()
     first, second = uid(), uid()
-    assert lab.cal(calcom("BOOKING_CREATED", first, subject_token=token)).status_code == 200
-    assert lab.cal(calcom("BOOKING_CREATED", second, subject_token=token)).status_code == 200
-    assert lab.cal(calcom("BOOKING_CREATED", uid(), subject_token=kept)).status_code == 200
-    response = lab.cal(
-        calcom("BOOKING_CREATED", uid(), subject_token=foreign),
-        path=other_source["callback_path"],
+    assert lab.hook(booking_event("created", first, subject_token=token)).status_code == 200
+    assert lab.hook(booking_event("created", second, subject_token=token)).status_code == 200
+    assert lab.hook(booking_event("created", uid(), subject_token=kept)).status_code == 200
+    response = lab.hook(
+        booking_event("created", uid(), subject_token=foreign),
+        secret=other_hook["signing_secret"],
+        path=other_hook["source"]["callback_path"],
     )
     assert response.status_code == 200
     before = _links(w)
@@ -597,14 +603,14 @@ def test_erasure_detaches_linked_bookings_and_blocks_replay(lab):
     assert tombstones == ["subject_token"]
     # A later delivery that still carries the erased token cannot link, and the token cannot
     # record consent again.
-    later = calcom(
-        "BOOKING_RESCHEDULED",
+    later = booking_event(
+        "rescheduled",
         uid(),
         previous=first,
         subject_token=token,
-        created_at="2026-11-10T10:00:00.000Z",
+        occurred_at="2026-11-10T10:00:00Z",
     )
-    assert lab.cal(later).status_code == 200
+    assert lab.hook(later).status_code == 200
     assert _outcomes(w)[-1] == ("applied", "subject_unknown")
     assert sum(1 for item in _links(w).values() if item == (w.a1, True, True)) == 1
     with Session(w.db.runtime) as session, session.begin():
@@ -639,7 +645,7 @@ def test_failed_erasure_keeps_the_link(lab):
     # subject and its consent in place and writes no tombstone.
     w = lab.w
     token = _subject(w, {Purpose.ATTRIBUTION: ConsentState.GRANTED})
-    assert lab.cal(calcom("BOOKING_CREATED", uid(), subject_token=token)).status_code == 200
+    assert lab.hook(booking_event("created", uid(), subject_token=token)).status_code == 200
     with pytest.raises(RuntimeError, match="abort"):
         with Session(w.db.runtime) as session, session.begin():
             erase_subject(
@@ -668,9 +674,9 @@ def test_lifecycle_expiry_detaches_a_newer_booking_from_an_old_subject(
     granted = {Purpose.ATTRIBUTION: ConsentState.GRANTED}
     old = _subject(w, granted)
     active = _subject(w, granted)
-    assert lab.cal(calcom("BOOKING_CREATED", uid(), subject_token=old)).status_code == 200
-    assert lab.cal(calcom("BOOKING_CREATED", uid(), subject_token=old)).status_code == 200
-    assert lab.cal(calcom("BOOKING_CREATED", uid(), subject_token=active)).status_code == 200
+    assert lab.hook(booking_event("created", uid(), subject_token=old)).status_code == 200
+    assert lab.hook(booking_event("created", uid(), subject_token=old)).status_code == 200
+    assert lab.hook(booking_event("created", uid(), subject_token=active)).status_code == 200
     with Session(w.db.runtime) as session:
         old_id = find_subject(session, w.a1, old).id
     long_ago = datetime.now(UTC) - timedelta(days=400)
@@ -754,38 +760,45 @@ def test_withdrawal_detaches_and_a_new_grant_restores_nothing(lab):
     w = lab.w
     token = _subject(w, {Purpose.ATTRIBUTION: ConsentState.GRANTED})
     first = uid()
-    created = calcom("BOOKING_CREATED", first, subject_token=token)
-    assert lab.cal(created).status_code == 200
+    created = booking_event("created", first, subject_token=token)
+    replay = signed_contract(created, lab.webhook_secret)
+    first_delivery = lab.public.post(
+        lab.webhook["callback_path"], content=replay[0], headers=replay[1]
+    )
+    assert first_delivery.status_code == 200
     assert (_linked(lab), _stored_links(w)) == (1, 1)
     _consent(w, token, ConsentState.WITHDRAWN)
     assert (_linked(lab), _stored_links(w)) == (0, 0)
     moved = uid()
-    later = calcom(
-        "BOOKING_RESCHEDULED",
+    later = booking_event(
+        "rescheduled",
         moved,
         previous=first,
         subject_token=token,
-        created_at="2026-11-10T10:00:00.000Z",
+        occurred_at="2026-11-10T10:00:00Z",
     )
-    assert lab.cal(later).status_code == 200
+    assert lab.hook(later).status_code == 200
     assert _outcomes(w)[-1] == ("applied", "consent_missing")
     recorded = len(_outcomes(w))
-    assert lab.cal(created).status_code == 200  # an exact replay is a no-op duplicate
+    # An exact replay of the signed delivery is a no-op duplicate.
+    exact = lab.public.post(lab.webhook["callback_path"], content=replay[0], headers=replay[1])
+    assert exact.status_code == 200
     assert len(_outcomes(w)) == recorded
     assert (_linked(lab), _stored_links(w)) == (0, 0)
     _consent(w, token, ConsentState.GRANTED)
     assert (_linked(lab), _stored_links(w)) == (0, 0)
-    assert lab.cal(created).status_code == 200  # a replay after the grant is still a no-op
+    exact = lab.public.post(lab.webhook["callback_path"], content=replay[0], headers=replay[1])
+    assert exact.status_code == 200  # a replay after the grant is still a no-op
     assert len(_outcomes(w)) == recorded
     assert (_linked(lab), _stored_links(w)) == (0, 0)
-    again = calcom(
-        "BOOKING_RESCHEDULED",
+    again = booking_event(
+        "rescheduled",
         uid(),
         previous=moved,
         subject_token=token,
-        created_at="2026-11-10T11:00:00.000Z",
+        occurred_at="2026-11-10T11:00:00Z",
     )
-    assert lab.cal(again).status_code == 200
+    assert lab.hook(again).status_code == 200
     assert _outcomes(w)[-1] == ("applied", "linked")
     assert (_linked(lab), _stored_links(w)) == (1, 1)
     # A denial also detaches.
@@ -799,15 +812,15 @@ def test_expiry_stops_the_link_and_a_renewal_after_the_lapse_restores_nothing(la
     w = lab.w
     lapsed = _subject(w, {Purpose.ATTRIBUTION: ConsentState.GRANTED})
     renewed = _subject(w, {Purpose.ATTRIBUTION: ConsentState.GRANTED})
-    assert lab.cal(calcom("BOOKING_CREATED", uid(), subject_token=lapsed)).status_code == 200
-    assert lab.cal(calcom("BOOKING_CREATED", uid(), subject_token=renewed)).status_code == 200
+    assert lab.hook(booking_event("created", uid(), subject_token=lapsed)).status_code == 200
+    assert lab.hook(booking_event("created", uid(), subject_token=renewed)).status_code == 200
     assert (_linked(lab), _stored_links(w)) == (2, 2)
     _consent(w, renewed, ConsentState.GRANTED)  # renewal before expiry: continuous
     _expire(w, lapsed)
     assert (_linked(lab), _stored_links(w)) == (1, 2)
     _consent(w, lapsed, ConsentState.GRANTED)  # renewal after the lapse
     assert (_linked(lab), _stored_links(w)) == (1, 1)
-    assert lab.cal(calcom("BOOKING_CREATED", uid(), subject_token=lapsed)).status_code == 200
+    assert lab.hook(booking_event("created", uid(), subject_token=lapsed)).status_code == 200
     assert (_linked(lab), _stored_links(w)) == (2, 2)
 
 
@@ -818,23 +831,23 @@ def test_a_merge_never_carries_an_ineffective_link(lab):
     for expire in (False, True):
         token = _subject(w, {Purpose.ATTRIBUTION: ConsentState.GRANTED})
         original, replacement = uid(), uid()
-        assert lab.cal(calcom("BOOKING_CREATED", original)).status_code == 200
-        cancelled = calcom(
-            "BOOKING_CANCELLED",
+        assert lab.hook(booking_event("created", original)).status_code == 200
+        cancelled = booking_event(
+            "cancelled",
             replacement,
             subject_token=token,
-            created_at="2026-11-10T12:00:00.000Z",
+            occurred_at="2026-11-10T12:00:00Z",
         )
-        assert lab.cal(cancelled).status_code == 200
+        assert lab.hook(cancelled).status_code == 200
         if expire:
             _expire(w, token)
-        joined = calcom(
-            "BOOKING_RESCHEDULED",
+        joined = booking_event(
+            "rescheduled",
             replacement,
             previous=original,
-            created_at="2026-11-10T11:00:00.000Z",
+            occurred_at="2026-11-10T11:00:00Z",
         )
-        assert lab.cal(joined).status_code == 200
+        assert lab.hook(joined).status_code == 200
         assert _outcomes(w)[-1] == ("applied", "merged")
         with Session(w.db.runtime) as session:
             subject_id = find_subject(session, w.a1, token).id
@@ -874,7 +887,7 @@ def test_withdrawal_and_a_delivery_serialize_on_the_privacy_lock(lab):
         )
         with ThreadPoolExecutor(max_workers=1) as executor:
             pending = executor.submit(
-                lab.cal, calcom("BOOKING_CREATED", uid(), subject_token=token)
+                lab.hook, booking_event("created", uid(), subject_token=token)
             )
             wait_for_blocked_lock(w.db)
             assert not pending.done()
@@ -884,12 +897,12 @@ def test_withdrawal_and_a_delivery_serialize_on_the_privacy_lock(lab):
     assert (_linked(lab), _stored_links(w)) == (0, 0)
     # The delivery holds the lock and links; the withdrawal waits, then detaches the link.
     other = _subject(w, granted)
-    body = calcom("BOOKING_CREATED", uid(), subject_token=other)
-    raw, _ = signed_calcom(body)
+    body = booking_event("created", uid(), subject_token=other)
+    raw, _ = signed_contract(body, lab.webhook_secret)
     with Session(w.db.runtime) as session:
         session.begin()
-        key = lab.calcom["callback_path"].rsplit("/", 1)[-1]
-        source = live_source(session, "cal_com", key)
+        key = lab.webhook["callback_path"].rsplit("/", 1)[-1]
+        source = live_source(session, "signed_webhook", key)
         assert receive_booking(session, source, body, body_digest(raw)) == "applied"
         with ThreadPoolExecutor(max_workers=1) as executor:
             pending = executor.submit(_consent, w, other, ConsentState.WITHDRAWN)

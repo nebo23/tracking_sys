@@ -42,6 +42,7 @@ def calcom(
     start: str = "2026-11-12T10:00:00Z",
     end: str = "2026-11-12T10:30:00Z",
     subject_token: str | None = None,
+    reference: str | None = None,
     event_type: int = 501,
 ) -> dict[str, Any]:
     responses: dict[str, Any] = {
@@ -49,8 +50,11 @@ def calcom(
         "email": {"label": "email_address", "value": ATTENDEE_EMAIL},
         "notes": {"label": "additional_notes", "value": ANSWER},
     }
+    # A token in a booking field is never read (D-129); only the one-time reference ts_ref is.
     if subject_token is not None:
         responses["ts_subject"] = {"label": "ts_subject", "value": subject_token, "isHidden": True}
+    if reference is not None:
+        responses["ts_ref"] = {"label": "ts_ref", "value": reference, "isHidden": True}
     booking = {
         "title": "Synthetic Session",
         "startTime": start,

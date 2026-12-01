@@ -16,7 +16,7 @@ export const OPTIONS_MAX = 100;
 export const DIAGNOSTIC_DAYS_MAX = 31;
 
 /** The version of the tracker package whose files a website serves (packages/tracker-js). */
-export const TRACKER_VERSION = '0.7.0';
+export const TRACKER_VERSION = '0.8.0';
 
 const FORM_KEY = /^[a-z0-9_-]{1,100}$/;
 const FIELD_NAME = /^[A-Za-z0-9_.-]{1,100}$/;

@@ -24,7 +24,7 @@ from app.models import AttributionModelVersion, AuditEvent, RevenueEvidence
 
 pytestmark = pytest.mark.integration
 CONFIG = Config(str(BACKEND_ROOT / "alembic.ini"))
-HEAD = "0038_tally_forms"
+HEAD = "0039_form_references"
 TABLES = (
     "attribution_model_versions",
     "attribution_conversions",

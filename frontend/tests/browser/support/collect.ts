@@ -40,7 +40,7 @@ export async function sendProbe(publicKey: string, site: string, capability: str
   const response = await fetch(`${stack.apiOrigin}/collect/v1/${publicKey}/installation-probe`, {
     method: 'POST',
     headers: { Origin: site, 'Content-Type': 'text/plain' },
-    body: JSON.stringify({ capability, tracker_version: '0.7.0' }),
+    body: JSON.stringify({ capability, tracker_version: '0.8.0' }),
   });
   if (response.status !== 200) throw new Error(`The probe was not received: ${response.status} ${await response.text()}`);
   return ((await response.json()) as { status: string }).status;

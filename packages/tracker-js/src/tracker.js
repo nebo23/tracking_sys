@@ -61,7 +61,7 @@ import {
   urlsplit,
 } from "./minimize.js";
 
-export const VERSION = "0.7.0";
+export const VERSION = "0.8.0";
 export const PURPOSES = Object.freeze([
   "analytics.first_party",
   "attribution",
@@ -99,6 +99,10 @@ const PROBE_CAPABILITY = /^ipc_[A-Za-z0-9_-]{43}$/;
 const CALENDLY_ORIGIN = "https://calendly.com";
 const CALENDLY_INVITEE =
   /^https:\/\/api\.calendly\.com\/(?:api\/v2\/)?scheduled_events\/[A-Za-z0-9-]{1,64}\/invitees\/[A-Za-z0-9-]{1,64}$/;
+// Tools whose hidden field ts_ref takes a one-time form reference (021-A3.0, D-129), and the
+// reference's exact form.
+const FORM_DESTINATIONS = new Set(["tally", "typeform", "cal_com"]);
+const FORM_REFERENCE = /^tsr_[A-Za-z0-9_-]{43}$/;
 const LINK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const FORM_KEY = /^[a-z0-9_-]{1,100}$/;
 const FIELD_NAME = /^[A-Za-z0-9_.-]{1,100}$/;
@@ -1282,6 +1286,39 @@ export function createTracker(config, environment = {}) {
     else stats.continuity_unavailable += 1;
   }
 
+  // A one-time form reference (021-A3.0, D-129) for the hidden field ts_ref of a Tally form, a
+  // Typeform or a Cal.com booking page. The subject token travels only in this request's body,
+  // and only while attribution is effective before sending and again before the answer is
+  // returned to this session; the reference is never stored, logged or retried by the tracker.
+  // The site places the returned reference, never the token, in the tool's hidden field, where
+  // the tool's signed webhook redeems it once within its window (expires_at). Returns
+  // {status: "issued", reference, expires_at}, or "blocked" (no effective attribution),
+  // "unavailable" or "rate_limited".
+  async function continuityReference(destination) {
+    if (!FORM_DESTINATIONS.has(destination)) {
+      throw new TypeError('destination must be "tally", "typeform" or "cal_com".');
+    }
+    expireIfNeeded();
+    if (destroyed || token === null || !effective(ATTRIBUTION)) return { status: "blocked" };
+    const owner = session;
+    const subject = token;
+    let reply;
+    try {
+      reply = await control("continuity-references", { subject_token: subject, destination });
+    } catch {
+      return { status: "unavailable" };
+    }
+    if (destroyed || owner !== session || token !== subject || !effective(ATTRIBUTION)) {
+      return { status: "unavailable" };
+    }
+    if (!reply.ok) return { status: reply.status === 429 ? "rate_limited" : "unavailable" };
+    const data = reply.data;
+    if (data?.status !== "issued" || typeof data.reference !== "string" || !FORM_REFERENCE.test(data.reference)) {
+      return { status: "unavailable" };
+    }
+    return { status: "issued", reference: data.reference, expires_at: data.expires_at };
+  }
+
   // The first continuity destination (021-A2, WA-4): with continuity.calendly enabled, a booking
   // in Calendly's JavaScript widget on this page posts calendly.event_scheduled with the
   // invitee URI. Only a message from the exact origin https://calendly.com with a well-formed
@@ -1358,6 +1395,7 @@ export function createTracker(config, environment = {}) {
     trackForm,
     identityHandoff,
     installationProbe,
+    continuityReference,
     restart,
     destroy,
     state: () => ({

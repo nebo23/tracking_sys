@@ -82,9 +82,10 @@ class InstallationProbe(Base):
 
 
 # One destination-bound continuity handoff (GP-03): a consented subject's opaque reference at
-# one destination, open for five minutes and consumed once by the destination's authenticated
-# outcome. Withdrawal of attribution and erasure delete the subject's rows; ended rows are
-# deleted by the lifecycle job.
+# one destination, open for five minutes (Calendly) or sixty minutes (a form reference that
+# Connect issued for Tally, Typeform or Cal.com, 021-A3.0, D-129) and consumed once by the
+# destination's authenticated outcome. Withdrawal of attribution and erasure delete the
+# subject's rows; ended rows are deleted by the lifecycle job.
 # SELECT id, source_id, destination, created_at, expires_at, consumed_at
 # FROM public.continuity_handoffs
 # WHERE client_id = '00000000-0000-0000-0000-000000000003'::uuid
@@ -115,7 +116,10 @@ class ContinuityHandoff(Base):
         Index("ix_continuity_handoffs_subject", "collection_subject_id"),
         Index("ix_continuity_handoffs_ended", "expires_at"),
         CheckConstraint(f"reference_digest {HEX64}", name="reference_digest"),
-        CheckConstraint("destination IN ('calendly')", name="valid_destination"),
+        CheckConstraint(
+            "destination IN ('calendly', 'tally', 'typeform', 'cal_com')",
+            name="valid_destination",
+        ),
         CheckConstraint("destination_version = 1", name="destination_version"),
         CheckConstraint("expires_at > created_at", name="window"),
     )
