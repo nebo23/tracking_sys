@@ -2674,6 +2674,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/integrations/gohighlevel/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Gohighlevel Callback */
+        post: operations["gohighlevel_callback_integrations_gohighlevel_webhook_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agencies/{agency_id}/clients/{client_id}/whatsapp-numbers": {
         parameters: {
             query?: never;
@@ -3831,7 +3848,7 @@ export interface components {
              * Family
              * @enum {string}
              */
-            family: "social" | "advertising" | "conversions" | "commerce" | "public" | "forms" | "bookings" | "test";
+            family: "social" | "advertising" | "conversions" | "commerce" | "public" | "forms" | "bookings" | "crm" | "test";
             /**
              * Lane
              * @enum {string}
@@ -8578,7 +8595,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "cal_com" | "signed_webhook" | "tally" | "typeform" | "clickfunnels" | "calendly";
+            kind: "cal_com" | "signed_webhook" | "tally" | "typeform" | "clickfunnels" | "calendly" | "gohighlevel";
             /** Name */
             name: string;
             /** Secret */
@@ -28105,6 +28122,105 @@ export interface operations {
                 };
             };
             /** @description The integration kind is not enabled. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    gohighlevel_callback_integrations_gohighlevel_webhook_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description base64 Ed25519 signature of the body under HighLevel's key */
+                "X-GHL-Signature": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": unknown;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__api__integrations__Received"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid signature. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not enabled, or HighLevel unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -23,11 +23,13 @@ from app.commerce import shopify_api
 from app.config import Settings
 from app.connectors import (
     calendly,
+    gohighlevel,
     instagram,
     instagram_public,
     meta_ads,
     synthetic,
     synthetic_calendly,
+    synthetic_gohighlevel,
     synthetic_instagram,
     synthetic_instagram_public,
     synthetic_meta_ads,
@@ -47,9 +49,18 @@ from app.connectors.synthetic_shopify import capability as store_capability
 # public profiles (021-IG-P) that holds no data of its own, or a forms account on whose forms
 # Connect registers a webhook (021-A3.2). "test" is the provider-neutral runtime stand-in of
 # specification 009. "bookings" is a booking tool, on whose user Connect creates a webhook
-# subscription (021-A4.1).
+# subscription (021-A4.1). "crm" is a CRM account whose opportunities and appointments a signed
+# webhook names and Connect reads (021-A4.2).
 Family = Literal[
-    "social", "advertising", "conversions", "commerce", "public", "forms", "bookings", "test"
+    "social",
+    "advertising",
+    "conversions",
+    "commerce",
+    "public",
+    "forms",
+    "bookings",
+    "crm",
+    "test",
 ]
 # How a person connects (hybrid connect engine, section 6.1): an authorization at the provider,
 # an authorization that also names an account, a public profile read without the account
@@ -193,6 +204,18 @@ MANIFESTS: tuple[ProviderManifest, ...] = (
         lambda settings: synthetic_calendly.CAPABILITY,
         synthetic=True,
     ),
+    # 021-A4.2 (D-122 WA-5): the stand-in of the HighLevel CRM connection.
+    ProviderManifest(
+        "synthetic_gohighlevel",
+        "crm",
+        "authorized",
+        _synthetic_switch,
+        lambda settings: synthetic_gohighlevel.SyntheticGoHighLevelProvider(
+            _state(settings, "-gohighlevel")
+        ),
+        lambda settings: synthetic_gohighlevel.CAPABILITY,
+        synthetic=True,
+    ),
     # The live adapters, each off by default and registered only while its rules are current:
     # Instagram (010-C, D-055), YouTube (011-C, D-060), the Meta advertising and conversions
     # adapters (014-D, D-064) and Shopify (021-B1.1, D-118).
@@ -308,6 +331,21 @@ MANIFESTS: tuple[ProviderManifest, ...] = (
         lambda settings: calendly.CAPABILITY,
         rules=("calendly.oauth_api", "calendly.webhooks"),
         twin="synthetic_calendly",
+    ),
+    # 021-A4.2 (D-122 WA-5, D-133 (1)): a HighLevel sub-account through the owner's Private
+    # Marketplace app; its signed webhooks name the opportunities and appointments Connect reads.
+    ProviderManifest(
+        "gohighlevel",
+        "crm",
+        "authorized",
+        lambda settings: settings.connector_gohighlevel_enabled,
+        lambda settings: gohighlevel.GoHighLevelProvider(
+            settings.gohighlevel_client_id,
+            settings.gohighlevel_client_secret.get_secret_value(),
+        ),
+        lambda settings: gohighlevel.CAPABILITY,
+        rules=("gohighlevel.oauth_api", "gohighlevel.webhooks"),
+        twin="synthetic_gohighlevel",
     ),
 )
 

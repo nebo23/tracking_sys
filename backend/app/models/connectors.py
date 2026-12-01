@@ -48,12 +48,16 @@ PROVIDERS = (
     "provider IN ('synthetic', 'synthetic_instagram', 'instagram', 'synthetic_youtube', "
     "'youtube', 'synthetic_meta_ads', 'synthetic_meta_capi', 'meta_ads', 'meta_capi', "
     "'synthetic_shopify', 'shopify', 'synthetic_instagram_public', 'instagram_public', "
-    "'synthetic_typeform', 'typeform', 'synthetic_calendly', 'calendly')"
+    "'synthetic_typeform', 'typeform', 'synthetic_calendly', 'calendly', "
+    "'synthetic_gohighlevel', 'gohighlevel')"
 )
 # 021-A3.2 (D-122 WA-2): forms connections, on whose forms Connect registers a webhook.
 FORMS_PROVIDERS = ("synthetic_typeform", "typeform")
 # 021-A4.1 (D-122 WA-4): bookings connections, on whose user Connect creates a subscription.
 BOOKINGS_PROVIDERS = ("synthetic_calendly", "calendly")
+# 021-A4.2 (D-122 WA-5): CRM connections, whose opportunities and appointments Connect reads
+# when a signed webhook names them (read-through, D-133 (1)).
+CRM_PROVIDERS = ("synthetic_gohighlevel", "gohighlevel")
 # 021-B1.1 (D-118): a store can be live in only one connection of the whole platform,
 # because a new authorization of a store retires the tokens of the previous one.
 COMMERCE_PROVIDERS = ("synthetic_shopify", "shopify")

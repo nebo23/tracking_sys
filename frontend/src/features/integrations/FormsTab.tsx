@@ -748,7 +748,8 @@ function ClickFunnelsSetup({ source, onClose }: { source: IntegrationSource; onC
           <FormattedMessage id="integrations.clickfunnels.setup.endpoint" values={{ event: <span className="u-mono u-ltr">form_submission.created</span> }} />
         </li>
         <li>
-          <FormattedMessage id="integrations.clickfunnels.setup.secret" />
+          {/* 021-A3.3 review O-1: the step names the action that takes the secret. */}
+          <FormattedMessage id="integrations.clickfunnels.setup.secret" values={{ action: <strong><FormattedMessage id="integrations.action.replaceSecret" /></strong> }} />
         </li>
         <li>
           <FormattedMessage id="integrations.clickfunnels.setup.field" values={{ field: <span className="u-mono u-ltr">ts_ref</span> }} />

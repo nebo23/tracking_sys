@@ -24,6 +24,14 @@ from discovery_graph import APP_SECRET as PUBLIC_SECRET
 from discovery_graph import CODE as PUBLIC_CODE
 from discovery_graph import CONFIG_ID as PUBLIC_CONFIG_ID
 from discovery_graph import DiscoveryGraph, public_profile
+from gohighlevel_api import APPOINTMENT as GHL_APPOINTMENT
+from gohighlevel_api import CLIENT_ID as GHL_CLIENT
+from gohighlevel_api import CLIENT_SECRET as GHL_SECRET
+from gohighlevel_api import CODE as GHL_CODE
+from gohighlevel_api import COMPANY_CODE as GHL_COMPANY_CODE
+from gohighlevel_api import LOCATION as GHL_LOCATION
+from gohighlevel_api import OPPORTUNITY as GHL_OPPORTUNITY
+from gohighlevel_api import FakeHighLevel
 from instagram_graph import APP_ID, APP_SECRET, USER_ID, FakeGraph
 from meta_graph import APP_ID as META_APP_ID
 from meta_graph import APP_SECRET as META_SECRET
@@ -44,6 +52,7 @@ from app.commerce import shopify_api as api
 from app.config import Settings
 from app.connectors import meta_ads
 from app.connectors.calendly import CalendlyProvider
+from app.connectors.gohighlevel import GoHighLevelProvider
 from app.connectors.instagram import InstagramProvider, Reply
 from app.connectors.instagram_public import InstagramPublicProvider
 from app.connectors.manifest import MANIFESTS
@@ -52,6 +61,7 @@ from app.connectors.shopify import Reply as StoreReply
 from app.connectors.shopify import ShopifyProvider
 from app.connectors.synthetic import WEBHOOK_HEADER, SyntheticProvider
 from app.connectors.synthetic_calendly import SyntheticCalendlyProvider, user_uri
+from app.connectors.synthetic_gohighlevel import SyntheticGoHighLevelProvider
 from app.connectors.synthetic_instagram import SyntheticInstagramProvider
 from app.connectors.synthetic_instagram_public import SyntheticInstagramPublicProvider
 from app.connectors.synthetic_meta_ads import SyntheticMetaAdsProvider
@@ -99,6 +109,9 @@ def every_switch_on(settings: Settings, tmp_path) -> Settings:
                 "connector_calendly_enabled": True,
                 "calendly_client_id": CALENDLY_CLIENT,
                 "calendly_client_secret": SecretStr(CALENDLY_SECRET),
+                "connector_gohighlevel_enabled": True,
+                "gohighlevel_client_id": GHL_CLIENT,
+                "gohighlevel_client_secret": SecretStr(GHL_SECRET),
             }
         ),
     )
@@ -389,6 +402,44 @@ def _calendly(tmp_path) -> Subject:
     )
 
 
+def _synthetic_gohighlevel(tmp_path) -> Subject:
+    provider = SyntheticGoHighLevelProvider(tmp_path / "synthetic-gohighlevel.sqlite3")
+    provider.put_opportunity("KitLocation1", "KitOpp1", "KitPipe1", "KitStage1")
+    provider.put_appointment("KitLocation1", "KitAppt1", "confirmed", NOW, NOW)
+    return Subject(
+        "synthetic_gohighlevel",
+        provider,
+        consent=lambda url: provider.approve(url, "KitLocation1", "Kit Location"),
+        refuse=lambda: "syn_ghl_code_never_issued",
+        throttle=lambda: provider.set_behavior("api_script", "rate_limited"),
+        crm=(
+            "KitLocation1",
+            "KitOpp1",
+            "KitAppt1",
+            lambda: provider.approve(
+                provider.authorization_url(
+                    state="kit", code_challenge=None, redirect_uri="https://x.test/cb", scopes=()
+                ),
+                "KitCompany1",
+                user_type="Company",
+            ),
+        ),
+    )
+
+
+def _gohighlevel(tmp_path) -> Subject:
+    fake = FakeHighLevel()
+    provider = GoHighLevelProvider(GHL_CLIENT, GHL_SECRET, transport=fake, clock=lambda: NOW)
+    return Subject(
+        "gohighlevel",
+        provider,
+        consent=lambda url: GHL_CODE,
+        refuse=lambda: "never-issued-code",
+        throttle=lambda: fake.fail_next(429, {}),
+        crm=(GHL_LOCATION, GHL_OPPORTUNITY, GHL_APPOINTMENT, lambda: GHL_COMPANY_CODE),
+    )
+
+
 STORE_SECRET = "synthetic-shopify-secret"
 
 
@@ -467,6 +518,7 @@ SUBJECTS = {
     "synthetic_instagram_public": _synthetic_instagram_public,
     "synthetic_typeform": _synthetic_typeform,
     "synthetic_calendly": _synthetic_calendly,
+    "synthetic_gohighlevel": _synthetic_gohighlevel,
     "instagram": _instagram,
     "youtube": _youtube,
     "meta_ads": _meta_ads,
@@ -475,6 +527,7 @@ SUBJECTS = {
     "instagram_public": _instagram_public,
     "typeform": _typeform,
     "calendly": _calendly,
+    "gohighlevel": _gohighlevel,
 }
 
 

@@ -35,6 +35,7 @@ import type { MessageId } from '@/i18n';
 import { focusFirstInvalid } from '@/lib/focusFirstInvalid';
 
 import { CalendlyCard } from './CalendlyCard';
+import { HighLevelCard } from './HighLevelCard';
 import { callbackAddress, Figures, IntegrationCard, NAME_MAX, NameDialog, nameError, OnOff, SecretDialog, secretError } from './shared';
 
 const RULE_TEXT_MAX = 128;
@@ -192,7 +193,7 @@ function SourcesCard() {
     },
     onError: (failure) => setProblem(describeError(failure)),
   });
-  // Tally sources are forms (021-A3.1) and live on the Forms tab; Calendly sources have their own card (021-A4.1).
+  // Tally sources are forms (021-A3.1) and live on the Forms tab; Calendly (021-A4.1) and HighLevel (021-A4.2) sources have their own cards.
   const rows = (sources.data ?? []).filter((source) => source.kind === 'cal_com' || source.kind === 'signed_webhook').sort((first, second) => first.created_at.localeCompare(second.created_at));
   const say = (id: MessageId) => ({ label: <FormattedMessage id={id} />, text: intl.formatMessage({ id }) });
   const actionsOf = (source: IntegrationSource): RowAction[] => [
@@ -588,6 +589,7 @@ export function BookingsTab() {
   return (
     <div className="l-stack l-stack--loose">
       {manager ? <CalendlyCard /> : null}
+      {manager ? <HighLevelCard /> : null}
       {manager ? <SourcesCard /> : null}
       <BookingsCard />
       <CrmCard />

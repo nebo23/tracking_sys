@@ -90,6 +90,9 @@ REVIEW_021A33 = date(2027, 12, 1)
 # Specification 021-A4.1 verification (D-122 WA-4) and the annual review it sets.
 VERIFIED_021A41 = date(2026, 12, 1)
 REVIEW_021A41 = date(2027, 12, 1)
+# 021-A4.2 (D-122 WA-5, D-133 (1)): HighLevel, read on 2026-12-01.
+VERIFIED_021A42 = date(2026, 12, 1)
+REVIEW_021A42 = date(2027, 12, 1)
 
 RULES: tuple[ProviderRule, ...] = (
     ProviderRule(
@@ -439,6 +442,49 @@ RULES: tuple[ProviderRule, ...] = (
         VERIFIED_021A41,
         RuleStatus.CURRENT,
         REVIEW_021A41,
+    ),
+    ProviderRule(
+        "gohighlevel",
+        "gohighlevel.oauth_api",
+        "credential.token",
+        "Sealed access and rotating refresh tokens of one HighLevel sub-account (a location) "
+        "while the CRM connection is active; the location ID and name only (021-A4.2)",
+        "Disconnect, reconnect, agency closure or the operator purge destroy the tokens (no "
+        "revocation endpoint is documented) and disable the connection's HighLevel source; an "
+        "UNINSTALL of the location turns the source off and asks for a reconnect",
+        "Authorization code without PKCE (not supported for Marketplace installs) from a "
+        "Private Marketplace app; Location tokens only, a Company token is refused; tokens of "
+        "about 24 hours; refresh tokens valid a year or until used",
+        "locations.readonly for the location's name; opportunities.readonly and "
+        "calendars/events.readonly only to read the opportunity or appointment that a signed "
+        "webhook names; no contact, conversation or other read",
+        ("fact-sheet-021-a4-2-gohighlevel section 1",),
+        "021-A4.2, 020",
+        VERIFIED_021A42,
+        RuleStatus.CURRENT,
+        REVIEW_021A42,
+    ),
+    ProviderRule(
+        "gohighlevel",
+        "gohighlevel.webhooks",
+        "crm.deal",
+        "Opportunity IDs with their pipeline, stage or won, lost or abandoned status (CRM "
+        "deals) and appointment IDs with their status and schedule (bookings), 13 months "
+        "after the last update (D-068 E9); delivery rows 30 days; no contact, name, note, "
+        "address, assigned user or monetary value",
+        "Workspace deletion (017); the source is disabled to stop intake",
+        "X-GHL-Signature, HighLevel's Ed25519 signature under its published key, over the raw "
+        "body or its re-serialization, over HTTPS (020); one app-level URL, routed by the "
+        "event's locationId to the location's one active source; each event is read through "
+        "from the API with the location's token",
+        "The client's own HighLevel sub-account and the owner's Private Marketplace app; a "
+        "deal is never revenue and links to a sale only through a won-stage rule and a "
+        "matching verified payment; workflow webhooks are not accepted",
+        ("fact-sheet-021-a4-2-gohighlevel sections 1 and 2",),
+        "021-A4.2, 020",
+        VERIFIED_021A42,
+        RuleStatus.CURRENT,
+        REVIEW_021A42,
     ),
     ProviderRule(
         "whatsapp",

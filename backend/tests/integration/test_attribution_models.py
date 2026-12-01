@@ -24,7 +24,7 @@ from app.models import AttributionModelVersion, AuditEvent, RevenueEvidence
 
 pytestmark = pytest.mark.integration
 CONFIG = Config(str(BACKEND_ROOT / "alembic.ini"))
-HEAD = "0042_calendly_bookings"
+HEAD = "0043_gohighlevel_crm"
 TABLES = (
     "attribution_model_versions",
     "attribution_conversions",

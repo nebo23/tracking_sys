@@ -43,7 +43,7 @@ from app.services.tenancy import tenancy_transaction
 
 pytestmark = pytest.mark.integration
 CONFIG = Config(str(BACKEND_ROOT / "alembic.ini"))
-HEAD = "0042_calendly_bookings"
+HEAD = "0043_gohighlevel_crm"
 PREVIOUS = "0030_reporting_indexes"
 NEW_TABLES = ("saas_plans", "agency_plan_assignments", "agency_closures", "user_agreements")
 DEVELOPMENT = {

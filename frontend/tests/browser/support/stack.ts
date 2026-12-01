@@ -393,7 +393,8 @@ export interface StandInAccount {
     | 'synthetic_shopify'
     | 'synthetic_instagram_public'
     | 'synthetic_typeform'
-    | 'synthetic_calendly';
+    | 'synthetic_calendly'
+    | 'synthetic_gohighlevel';
   /** The account's identifier at the stand-in provider. */
   account: string;
   /** The name the provider gives the account, as a person knows it. */
@@ -536,6 +537,20 @@ print(json.dumps(stand_in.subscriptions()))
 export function calendlySubscriptions(python: string, backendEnvironment: BackendEnvironment): Array<[string, string, string, string]> {
   const printed = run(python, ['-c', calendlyHooks], { cwd: backendRoot, env: { ...neutralEnvironment(), ...backendEnvironment } }, 'The subscriptions');
   return JSON.parse(printed.trim().split(/\r?\n/).at(-1) ?? '[]') as Array<[string, string, string, string]>;
+}
+
+// Puts an opportunity at the stand-in HighLevel, as a sales team would change it (021-A4.2).
+const highLevelOpportunity = `
+import sys
+from app.config import Settings
+from app.services.connectors import build_providers
+location, opportunity, pipeline, stage, status = sys.argv[1:6]
+build_providers(Settings())["synthetic_gohighlevel"].put_opportunity(location, opportunity, pipeline, stage, status)
+print("put")
+`;
+
+export function putHighLevelOpportunity(python: string, backendEnvironment: BackendEnvironment, location: string, opportunity: string, pipeline: string, stage: string, status: string): void {
+  run(python, ['-c', highLevelOpportunity, location, opportunity, pipeline, stage, status], { cwd: backendRoot, env: { ...neutralEnvironment(), ...backendEnvironment } }, 'The opportunity');
 }
 
 export interface StandInStoreOrder {

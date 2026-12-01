@@ -9,6 +9,8 @@ import {
   clickfunnelsPost,
   clickfunnelsSubmission,
   dealStage,
+  highLevelOpportunity,
+  highLevelPost,
   signedPost,
   tallyPost,
   tallySubmission,
@@ -20,6 +22,7 @@ import { stack } from './support/stack.ts';
 import {
   answerAtProvider,
   defineStandInTypeformForm,
+  putStandInOpportunity,
   standInCalendlySubscriptions,
   standInDataset,
   standInTypeformWebhooks,
@@ -192,6 +195,37 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     await page.reload();
     await expect(figure(page, 'CRM stages', 'Won, payment not matched')).toHaveText('1');
     await expect(figure(page, 'CRM stages', 'Won and paid')).toHaveText('0');
+  });
+
+  await test.step('a HighLevel sub-account is connected and its signed events are read through (021-A4.2)', async () => {
+    const location = `Loc${Date.now()}`;
+    const pipeline = `Pipe${Date.now()}`;
+    await answerAtProvider(page, { provider: 'synthetic_gohighlevel', account: location, label: 'Olive sales' });
+    await page.getByRole('region', { name: 'HighLevel CRM' }).getByRole('button', { name: 'Connect HighLevel' }).click();
+    const connect = page.getByRole('dialog', { name: 'Connect an account' });
+    await connect.getByRole('button', { name: 'Continue to the provider' }).click();
+    await expect(page).toHaveURL(/\/integrations\?tab=bookings/);
+    await page.getByRole('region', { name: 'HighLevel CRM' }).getByRole('button', { name: 'Receive HighLevel events' }).click();
+    await page.getByRole('dialog', { name: 'Receive HighLevel events' }).getByRole('button', { name: 'Add source' }).click();
+    const setup = page.getByRole('dialog', { name: 'HighLevel Olive sales in HighLevel' });
+    const address = `${stack.apiOrigin}/integrations/gohighlevel/webhook`;
+    await expect(setup.getByRole('textbox', { name: 'Callback address' })).toHaveValue(address);
+    await setup.getByRole('button', { name: 'Done' }).click();
+    await expect(rowWith(page, 'HighLevel Olive sales').getByText('Olive sales', { exact: true })).toBeVisible();
+
+    // The won status takes the place of the stage, so a rule for the pipeline's "won" counts it.
+    await page.getByRole('button', { name: 'Add stage rule' }).click();
+    const rule = page.getByRole('dialog', { name: 'Add stage rule' });
+    await rule.getByLabel('Pipeline', { exact: true }).fill(pipeline);
+    await rule.getByLabel('Stage', { exact: true }).fill('won');
+    await rule.getByRole('button', { name: 'Add rule' }).click();
+    await expect(rowWith(page, pipeline).getByText('Won', { exact: true })).toBeVisible();
+    const opportunity = `Opp${Date.now()}`;
+    putStandInOpportunity(location, opportunity, pipeline, 'StageProposal', 'won');
+    expect((await highLevelPost(address, highLevelOpportunity(location, opportunity))).status).toBe(200);
+    expect((await highLevelPost(address, highLevelOpportunity(location, opportunity), true)).status).toBe(401);
+    await page.reload();
+    await expect(figure(page, 'CRM stages', 'Won, payment not matched')).toHaveText('2');
   });
 
   await test.step('a WhatsApp number waits for the Connect operator', async () => {
