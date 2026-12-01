@@ -47,7 +47,8 @@ from app.advertising.currencies import decimal_text
 from app.collection.contract import Rejected, verify_webhook
 from app.config import Settings
 from app.integrations.bookings import (
-    SUBJECT_FIELD,
+    FORM_REFERENCE,
+    REFERENCE_FIELD,
     Event,
     Invalid,
     Unsupported,
@@ -448,6 +449,19 @@ def _link(session: Session, booking: Booking, token: str, received: datetime) ->
     return "linked"
 
 
+# A Cal.com booking's one-time form reference (021-A3.0, D-129): the first event of the booking
+# that carries it redeems it, in this transaction, while attribution consent still holds.
+def _link_reference(
+    session: Session, booking: Booking, destination: str, reference: str, received: datetime
+) -> str:
+    from app.services.continuity import redeem
+
+    redemption = redeem(session, booking.client_id, destination, reference, received)
+    if redemption.subject is not None:
+        booking.subject_id, booking.linked_at = redemption.subject.id, received
+    return redemption.reason
+
+
 # The subjects of one client whose attribution consent is granted at `now`: the latest
 # attribution record per subject, by receipt time and then ID exactly as
 # app.privacy.consent.current_state orders them, is a grant that has not expired (R003).
@@ -594,6 +608,8 @@ def _apply_booking(
     reason = "merged" if merged else None
     if event.subject_token is not None and booking.subject_id is None:
         reason = _link(session, booking, event.subject_token, received)
+    elif event.reference is not None and booking.subject_id is None:
+        reason = _link_reference(session, booking, source.kind, event.reference, received)
     session.flush()
     return reason
 
@@ -938,7 +954,6 @@ def deals_view(
 TALLY_SIGNATURE = re.compile(r"[A-Za-z0-9+/]{43}=")
 TALLY_FORM = re.compile(r"[A-Za-z0-9]{3,32}")
 TALLY_SUBMISSION = re.compile(r"[A-Za-z0-9_-]{1,64}")
-SUBJECT_TOKEN = re.compile(r"sbj_[A-Za-z0-9_-]{43}")
 # Event IDs of Tally leads: one per source and submission, so a retry is the same event.
 TALLY_EVENT_NAMESPACE = UUID("6f1d4a52-2c43-5b6e-9a51-3c1e0b8d7f21")
 
@@ -1013,10 +1028,12 @@ def verify_tally(
 
 
 def _tally_submission(payload: Mapping[str, Any]) -> tuple[str, str, datetime, str | None]:
-    """The form ID, submission ID, creation time and hidden ts_subject of a FORM_RESPONSE.
+    """The form ID, submission ID, creation time and hidden ts_ref of a FORM_RESPONSE.
 
     Only these are read; answers, files, PDF links and every other field are ignored and never
-    stored. Raises Unsupported for another event type and Invalid for an unreadable submission.
+    stored. ts_ref is the one-time form reference that the tracker issued (021-A3.0, D-129); a
+    subject token in any field is never read, because Tally fills hidden fields from an address.
+    Raises Unsupported for another event type and Invalid for an unreadable submission.
     """
     if payload.get("eventType") != "FORM_RESPONSE":
         raise Unsupported("unsupported_event")
@@ -1035,20 +1052,20 @@ def _tally_submission(payload: Mapping[str, Any]) -> tuple[str, str, datetime, s
         occurred = None
     if occurred is None or occurred.tzinfo is None:
         raise Invalid("invalid_submission")
-    token = None
+    reference = None
     fields = data.get("fields")
     if isinstance(fields, list):
         for field in fields:
             if (
                 isinstance(field, dict)
                 and field.get("type") == "HIDDEN_FIELDS"
-                and field.get("label") == SUBJECT_FIELD
+                and field.get("label") == REFERENCE_FIELD
                 and isinstance(field.get("value"), str)
-                and SUBJECT_TOKEN.fullmatch(field["value"])
+                and FORM_REFERENCE.fullmatch(field["value"])
             ):
-                token = field["value"]
+                reference = field["value"]
                 break
-    return form_id, submission_id, occurred, token
+    return form_id, submission_id, occurred, reference
 
 
 def tally_digest(submission_id: str) -> str:
@@ -1057,9 +1074,10 @@ def tally_digest(submission_id: str) -> str:
 
 # Record one verified Tally delivery. A repeated submission is a no-op (its digest is keyed by
 # the submission ID, not the body); a submission of another form is refused and recorded; a
-# submission whose hidden ts_subject names a subject with attribution consent becomes one trusted
-# lead_signal event of the client (004 admission: consent, tombstones and replays are checked
-# there). The token and the answers are never stored. Nothing calls Tally.
+# submission whose hidden ts_ref redeems an open form reference of a subject with attribution
+# consent becomes one trusted lead_signal event of the client (004 admission: consent,
+# tombstones and replays are checked there), in the same transaction as the redemption. The
+# reference and the answers are never stored. Nothing calls Tally.
 def receive_tally(
     session: Session,
     settings: Settings,
@@ -1068,12 +1086,13 @@ def receive_tally(
     basis: str,
     delivery: str,
 ) -> str:
-    from app.collection.contract import Envelope
+    from app.collection.contract import ResolvedEnvelope
     from app.services.collection import Channel, admit
+    from app.services.continuity import redeem
 
     received = lock_client(session, source.client_id)
     try:
-        form_id, submission_id, occurred, token = _tally_submission(payload)
+        form_id, submission_id, occurred, reference = _tally_submission(payload)
     except Unsupported:
         return _record(session, source, delivery, received, "ignored", "unsupported_event", basis)
     except Invalid:
@@ -1083,14 +1102,17 @@ def receive_tally(
         return "duplicate"
     if form_id != source.provider_ref:
         return _record(session, source, digest, received, "invalid", "form_mismatch", basis)
-    if token is None:
-        return _record(session, source, digest, received, "applied", "subject_unknown", basis)
-    envelope = Envelope(
+    if reference is None:
+        return _record(session, source, digest, received, "applied", "reference_missing", basis)
+    _require_live(session, source)
+    redemption = redeem(session, source.client_id, "tally", reference, received)
+    if redemption.subject is None:
+        return _record(session, source, digest, received, "applied", redemption.reason, basis)
+    envelope = ResolvedEnvelope(
         schema_version=1,
         event_id=uuid5(TALLY_EVENT_NAMESPACE, f"{source.id}:{submission_id}"),
         event_type="lead_signal",
         occurred_at=occurred,
-        subject_token=token,
         payload={"action": "form_submitted"},
     )
     result = admit(
@@ -1101,6 +1123,7 @@ def receive_tally(
         Channel("webhook", integration_source_id=source.id),
         envelope,
         recheck=lambda: _require_live(session, source),
+        subject=redemption.subject,
     )
     if result.outcome in {"accepted", "duplicate", "upgraded"}:
         outcome, reason = "applied", "linked"

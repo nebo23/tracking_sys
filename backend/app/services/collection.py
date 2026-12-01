@@ -515,8 +515,13 @@ def admit(
     *,
     recheck,
     user_agent: str = "",
+    subject: CollectionSubject | None = None,
 ) -> Admission:
+    """subject: a subject the caller resolved under the client lock (a redeemed form reference,
+    021-A3.0); the envelope's token is then not read. Every other check is unchanged."""
     keys = require_tombstone_keys(settings)
+    if (subject is None) == (envelope.subject_token is None):
+        raise ValueError("Admit takes either a subject token or a resolved subject.")
     now = lock_client(session, client_id)
     recheck()
     day = now.date()
@@ -532,7 +537,10 @@ def admit(
         parsed = parse_payload(envelope)
     except Rejected as rejection:
         return finish("rejected", rejection.reason)
-    subject = find_subject(session, client_id, envelope.subject_token)
+    if subject is None:
+        subject = find_subject(session, client_id, envelope.subject_token)
+    elif subject.client_id != client_id:
+        raise ValueError("A resolved subject belongs to the admitting client.")
     if subject is None:
         token_digest = digest(envelope.subject_token)
         deleted = _tombstones(

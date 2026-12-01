@@ -2,7 +2,8 @@
 
 Tally signs with base64 HMAC-SHA256 under the form owner's secret; its documented example signs
 JSON.stringify of the parsed body, so the raw body is tried first and that re-serialization
-second. Only the form ID, submission ID, creation time and the hidden ts_subject are read.
+second. Only the form ID, submission ID, creation time and the hidden ts_ref (the one-time form
+reference of 021-A3.0, D-129) are read; a token in any field is ignored.
 Synthetic values only.
 """
 
@@ -23,6 +24,7 @@ from app.services.integrations import (
 
 SECRET = "synthetic-tally-signing-secret"
 TOKEN = "sbj_" + "T" * 43
+REFERENCE = "tsr_" + "T" * 43
 
 
 def sign(data: bytes, secret: str = SECRET) -> str:
@@ -48,6 +50,12 @@ def submission(**data) -> dict:
                     "label": "ts_subject",
                     "type": "HIDDEN_FIELDS",
                     "value": TOKEN,
+                },
+                {
+                    "key": "question_d",
+                    "label": "ts_ref",
+                    "type": "HIDDEN_FIELDS",
+                    "value": REFERENCE,
                 },
                 {
                     "key": "question_c",
@@ -121,15 +129,20 @@ def test_a_raw_signed_body_needs_no_re_serialization():
     assert verify_tally(LONE_SURROGATE, sign(LONE_SURROGATE), [SECRET])[1] == "raw"
 
 
-def test_only_the_form_submission_time_and_hidden_subject_are_read():
-    form, submission_id, occurred, token = _tally_submission(submission())
-    assert (form, submission_id, token) == ("VwbNEw", "2wgx4n", TOKEN)
+def test_only_the_form_submission_time_and_hidden_reference_are_read():
+    form, submission_id, occurred, reference = _tally_submission(submission())
+    assert (form, submission_id, reference) == ("VwbNEw", "2wgx4n", REFERENCE)
     assert occurred.isoformat() == "2026-11-30T10:00:00+00:00"
-    # The token must be in a hidden field named ts_subject, with the 004 format.
-    answers = submission(fields=[{"label": "ts_subject", "type": "INPUT_TEXT", "value": TOKEN}])
+    # The reference must be in a hidden field named ts_ref, with the tsr_ form.
+    answers = submission(fields=[{"label": "ts_ref", "type": "INPUT_TEXT", "value": REFERENCE}])
     assert _tally_submission(answers)[3] is None
-    malformed = submission(fields=[{"label": "ts_subject", "type": "HIDDEN_FIELDS", "value": "x"}])
+    malformed = submission(fields=[{"label": "ts_ref", "type": "HIDDEN_FIELDS", "value": "x"}])
     assert _tally_submission(malformed)[3] is None
+    # D-129: a subject token in a hidden field is never read, even with the reference's name.
+    token = submission(fields=[{"label": "ts_subject", "type": "HIDDEN_FIELDS", "value": TOKEN}])
+    assert _tally_submission(token)[3] is None
+    named = submission(fields=[{"label": "ts_ref", "type": "HIDDEN_FIELDS", "value": TOKEN}])
+    assert _tally_submission(named)[3] is None
 
 
 @pytest.mark.parametrize(

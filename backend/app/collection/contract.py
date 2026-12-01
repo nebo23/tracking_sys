@@ -102,6 +102,13 @@ class Envelope(Strict):
     link_id: UUID | None = None
 
 
+# A server-built envelope whose subject the caller already resolved, for example from a redeemed
+# one-time form reference (021-A3.0, D-129). It is never a request body: no route accepts it, and
+# admit() requires the resolved subject with it.
+class ResolvedEnvelope(Envelope):
+    subject_token: SubjectToken | None = None
+
+
 class PageView(Strict):
     url: Text
     referrer_origin: Text | None = None

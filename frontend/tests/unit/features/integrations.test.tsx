@@ -258,6 +258,12 @@ describe('booking and CRM sources', () => {
     const setup = within(await screen.findByRole('dialog', { name: 'Set up Clinic bookings in Cal.com' }));
     expect(setup.getByRole('textbox', { name: 'Callback address' })).toHaveValue(`http://127.0.0.1:8000${calcom.callback_path}`);
     expect(setup.getByText(/Booking Created, Requested, Rescheduled, Cancelled, Rejected and Meeting Ended/)).toBeInTheDocument();
+    // D-129: the booking link carries only the tracker's one-time reference, never a token.
+    const [question, link] = setup.getAllByText('ts_ref').map((item) => item.closest('li') as HTMLElement);
+    expect(question).toHaveTextContent(/^In the event type, add a hidden booking question with the identifier ts_ref\.$/);
+    expect(link).toHaveTextContent('continuityReference("cal_com")');
+    expect(link).toHaveTextContent(/Never put a visitor's tracking token in the booking link\./);
+    expect(setup.queryByText('ts_subject')).toBeNull();
   });
 
   it('add a signed webhook whose issued secret is shown once and kept nowhere', async () => {
@@ -472,12 +478,13 @@ describe('a Tally form (021-A3.1)', () => {
     const setup = within(await screen.findByRole('dialog', { name: 'Set up Lead form in Tally' }));
     expect(setup.getByRole('textbox', { name: 'Callback address' })).toHaveValue(`http://127.0.0.1:8000${tally.callback_path}`);
     expect(setup.getByText('wA8bQ2')).toBeInTheDocument();
-    expect(setup.getByText('ts_subject')).toBeInTheDocument();
-    // R031-01: Tally fills hidden fields from the form's address, so the setup never tells people
-    // to put a visitor's tracking token there.
-    const subjectStep = setup.getByText('ts_subject').closest('li') as HTMLElement;
-    expect(subjectStep).toHaveTextContent(/^Do not put a visitor's tracking token in a hidden field/);
-    expect(subjectStep).toHaveTextContent(/only for a test with a synthetic test visitor\.$/);
+    // R031-01 and D-129: Tally fills hidden fields from the form's address, so the hidden field
+    // ts_ref carries only the tracker's one-time reference and never a visitor's tracking token.
+    expect(setup.getByText('ts_ref').closest('li')).toHaveTextContent(/^In the form, add a hidden field named ts_ref\.$/);
+    const referenceStep = setup.getByText('continuityReference("tally")').closest('li') as HTMLElement;
+    expect(referenceStep).toHaveTextContent(/Pass only that reference to the form/);
+    expect(referenceStep).toHaveTextContent(/Never put a visitor's tracking token in the form or its address\./);
+    expect(setup.queryByText('ts_subject')).toBeNull();
     expect(cached(queryClient)).not.toContain(secret);
   });
 

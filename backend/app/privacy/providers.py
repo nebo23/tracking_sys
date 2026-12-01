@@ -293,15 +293,16 @@ RULES: tuple[ProviderRule, ...] = (
         "calcom.webhooks",
         "booking.record",
         "Booking IDs, event type, schedule and status only, 13 months after the last update "
-        "(D-068 E9); no attendee, answer, note or meeting link",
+        "(D-068 E9); no attendee, answer, note or meeting link; a lead link only through the "
+        "hidden ts_ref one-time form reference (021-A3.0, D-129), never a token in a field",
         "Workspace deletion (017); the source is disabled to stop intake; subject erasure clears "
         "the link",
         "HMAC-SHA256 webhooks (x-cal-signature-256) under the client's write-only secret, over "
         "HTTPS (020)",
         "The client's own Cal.com account and webhook; no Cal.com API key and no outbound call; "
         "a booking is never revenue",
-        ("W-1", "W-2", "W-3", "W-4"),
-        "015",
+        ("W-1", "W-2", "W-3", "W-4", "fact-sheet-021-a3-0-form-references section 1"),
+        "015, 021-A3.0",
         REVERIFIED_015,
         RuleStatus.CURRENT,
         REVIEW_015,
@@ -310,9 +311,10 @@ RULES: tuple[ProviderRule, ...] = (
         "tally",
         "tally.webhooks",
         "event.content",
-        "One trusted lead_signal event per submission whose hidden ts_subject names a subject "
-        "with attribution consent, kept as other events (004); delivery rows 30 days (D-068 "
-        "E9); no answer, file, PDF link or respondent detail",
+        "One trusted lead_signal event per submission whose hidden ts_ref redeems a one-time "
+        "form reference of a subject with attribution consent (021-A3.0, D-129), kept as other "
+        "events (004); delivery rows 30 days (D-068 E9); no answer, file, PDF link, token or "
+        "respondent detail",
         "Workspace deletion (017); the source is disabled to stop intake; subject erasure "
         "deletes the event",
         "HMAC-SHA256 base64 webhooks (Tally-Signature) under the form owner's signing secret, "
@@ -320,8 +322,11 @@ RULES: tuple[ProviderRule, ...] = (
         "source",
         "The client's own Tally account and form webhook; no Tally API key and no outbound "
         "call; a submission is a lead, never revenue",
-        ("fact-sheet-021-a3-1-tally sections 1 and 2",),
-        "021-A3.1, 020",
+        (
+            "fact-sheet-021-a3-1-tally sections 1 and 2",
+            "fact-sheet-021-a3-0-form-references section 1",
+        ),
+        "021-A3.1, 021-A3.0, 020",
         VERIFIED_021A31,
         RuleStatus.CURRENT,
         REVIEW_021A31,
