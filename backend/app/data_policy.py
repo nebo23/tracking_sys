@@ -2228,6 +2228,7 @@ TABLES: dict[str, TablePolicy] = {
             **_same(
                 "credential.sealed_secret",
                 "version",
+                "purpose",
                 "kek_id",
                 "wrap_nonce",
                 "wrapped_dek",

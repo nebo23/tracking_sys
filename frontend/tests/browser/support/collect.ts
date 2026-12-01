@@ -142,6 +142,29 @@ export function highLevelOpportunity(location: string, opportunity: string): unk
   };
 }
 
+/** Posts a body signed as Stripe signs it: t and v1, the hex HMAC-SHA256 of "t.body" (021-A6.1). */
+export async function stripePost(address: string, secret: string, body: unknown): Promise<Response> {
+  const raw = JSON.stringify(body);
+  const stamp = String(Math.floor(Date.now() / 1000));
+  const signature = `t=${stamp},v1=${createHmac('sha256', secret).update(`${stamp}.${raw}`).digest('hex')}`;
+  return fetch(address, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Stripe-Signature': signature }, body: raw });
+}
+
+/** A live-mode Stripe charge.succeeded event of a captured charge in Egyptian pounds (021-A6.1). */
+export function stripeCharge(number: number): unknown {
+  const charge = `ch_${String(number).padStart(24, '0')}`;
+  return {
+    id: `evt_${String(number).padStart(24, '0')}`,
+    type: 'charge.succeeded',
+    livemode: true,
+    created: Math.floor(Date.now() / 1000),
+    api_version: '2026-11-18.endive',
+    data: {
+      object: { id: charge, object: 'charge', amount: 12500, amount_captured: 12500, captured: true, paid: true, status: 'succeeded', currency: 'egp', created: Math.floor(Date.now() / 1000) - 60, livemode: true },
+    },
+  };
+}
+
 /** Posts a body signed as ClickFunnels signs it: the hex HMAC-SHA256 of "timestamp.body" (021-A3.3). */
 export async function clickfunnelsPost(address: string, secret: string, body: unknown): Promise<Response> {
   const raw = JSON.stringify(body);

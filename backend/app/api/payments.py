@@ -9,6 +9,10 @@ and answers every verified callback with 200, so Paymob stops retrying; an inval
 unknown, disabled or malformed source key all receive the same 401 and store nothing. While the
 Paymob source type is off or its provider rules are not current, sources cannot be created and
 callbacks are answered 503. The browser response redirect (GET) is never accepted.
+
+021-A6.1 (D-122 GP-04, WA-7): Owners and Admins add Stripe sources with the endpoint's
+signing secret and a read-only restricted key, replace either, and read back the last 30 days
+with the restricted key; Stripe's signed events arrive on their own callback route.
 """
 
 from datetime import datetime
@@ -20,6 +24,7 @@ from pydantic import Field
 
 from app.api.dependencies import BrowserDep, RawBody, SessionDep
 from app.api.schemas import ErrorResponse, Input, Output
+from app.payments import stripe
 from app.payments.paymob import Unverifiable, verify
 from app.security import now_utc
 from app.services.auth import enforce_rate_limit
@@ -28,11 +33,14 @@ from app.services.ledger_store import is_behind, run_catch_up
 from app.services.payments import (
     PaymentError,
     PaymentSourceAdmin,
+    StripeReconciler,
     callback_path,
     live_secrets,
     live_source,
     receive_callback,
+    receive_stripe,
     require_paymob,
+    require_stripe,
 )
 
 router = APIRouter(tags=["Payments"])
@@ -65,6 +73,48 @@ class PaymentSourceUpdate(Input):
 
 class SecretInput(Input):
     hmac_secret: HmacSecret
+
+
+# 021-A6.1: the endpoint's signing secret and a read-only restricted key, as Stripe shows them.
+StripeSecret = Annotated[str, Field(min_length=22, max_length=256, pattern=r"^whsec_[!-~]+$")]
+StripeKey = Annotated[
+    str, Field(min_length=18, max_length=256, pattern=r"^rk_(test|live)_[A-Za-z0-9]+$")
+]
+
+
+class StripeSourceInput(Input):
+    name: Annotated[str, Field(min_length=1, max_length=200)]
+    webhook_secret: StripeSecret
+    restricted_key: StripeKey
+    confirm_no_overlap: bool = False
+
+
+class StripeKeysInput(Input):
+    webhook_secret: StripeSecret | None = None
+    restricted_key: StripeKey | None = None
+
+
+class ReconcileInput(Input):
+    days: Annotated[int, Field(ge=1, le=30, strict=True)] = 30
+
+
+class ReconcileCounts(Output):
+    stored: int
+    duplicate: int
+    not_posted: int
+    unmapped: int
+    test_mode: int
+
+
+class ReconcileResult(Output):
+    charges: int
+    refunds: int
+    disputes: int
+    outcomes: ReconcileCounts
+    # More objects than ten pages of each list were created in the window.
+    truncated: bool
+    # The ledger projection catches up after this answer.
+    deferred: bool
 
 
 class PaymentSourceResponse(Output):
@@ -240,6 +290,155 @@ def paymob_callback(
         raise PaymentError("invalid_signature", 401) from error
     receive_callback(session, source, verified)
     # A callback stored while the projection is behind waits for the catch-up (R0607-11).
+    if is_behind(session, source.agency_id, source.client_id):
+        background.add_task(
+            run_catch_up, request.app.state.engine, source.agency_id, source.client_id
+        )
+    return CallbackReceived(status="received")
+
+
+# 021-A6.1: create a Stripe source; both secrets are sealed at once and never returned.
+@router.post(SOURCES + "/stripe", status_code=201, response_model=PaymentSourceResponse)
+def create_stripe_source(
+    agency_id: UUID,
+    client_id: UUID,
+    data: StripeSourceInput,
+    request: Request,
+    session: SessionDep,
+    browser: BrowserDep,
+) -> PaymentSourceResponse:
+    source = _admin(request, session, browser).create_stripe(
+        agency_id,
+        client_id,
+        name=data.name,
+        webhook_secret=data.webhook_secret,
+        restricted_key=data.restricted_key,
+        confirm_no_overlap=data.confirm_no_overlap,
+    )
+    session.refresh(source)
+    return _view(source)
+
+
+# 021-A6.1: replace a Stripe source's signing secret (the previous stays valid 24 hours), its
+# restricted key (the previous is retired at once), or both.
+@router.put(SOURCES + "/{source_id}/stripe-keys", response_model=PaymentSourceResponse)
+def replace_stripe_keys(
+    agency_id: UUID,
+    client_id: UUID,
+    source_id: UUID,
+    data: StripeKeysInput,
+    request: Request,
+    session: SessionDep,
+    browser: BrowserDep,
+) -> PaymentSourceResponse:
+    source = _admin(request, session, browser).replace_stripe_keys(
+        agency_id,
+        client_id,
+        source_id,
+        webhook_secret=data.webhook_secret,
+        restricted_key=data.restricted_key,
+    )
+    return _view(source)
+
+
+# 021-A6.1 (WA-7): read back the charges, refunds and disputes of the last `days` days with the
+# source's restricted key, at most once per source every 10 minutes.
+@router.post(
+    SOURCES + "/{source_id}/reconcile",
+    response_model=ReconcileResult,
+    responses={
+        409: {
+            "model": ErrorResponse,
+            "description": "Not an active Stripe source, or key refused.",
+        },
+        429: {"model": ErrorResponse, "description": "Read back less than 10 minutes ago."},
+        503: {"model": ErrorResponse, "description": "Stripe is off or did not answer."},
+    },
+)
+def reconcile_stripe_source(
+    agency_id: UUID,
+    client_id: UUID,
+    source_id: UUID,
+    data: ReconcileInput,
+    request: Request,
+    background: BackgroundTasks,
+    session: SessionDep,
+    browser: BrowserDep,
+) -> ReconcileResult:
+    state = request.app.state
+    result = StripeReconciler(
+        session,
+        browser.user.id,
+        state.settings,
+        state.security_engine,
+        getattr(state, "stripe_transport", None),
+    ).run(agency_id, client_id, source_id, data.days)
+    if result.deferred or is_behind(session, agency_id, client_id):
+        background.add_task(run_catch_up, state.engine, agency_id, client_id)
+    return ReconcileResult(
+        charges=result.charges,
+        refunds=result.refunds,
+        disputes=result.disputes,
+        outcomes=ReconcileCounts(**result.counts),
+        truncated=result.truncated,
+        deferred=result.deferred,
+    )
+
+
+# Stripe events (021-A6.1, WA-7): Stripe-Signature with t within 300 seconds and v1, the hex
+# HMAC-SHA256 of "t.raw body" under one of the source's signing secrets. Every verified event is
+# recorded and answered 200; an invalid signature or an unknown, disabled or malformed key gets
+# the same 401 and stores nothing.
+@callback_router.post(
+    "/stripe/callback/{public_key}",
+    response_model=CallbackReceived,
+    responses={
+        401: {"model": ErrorResponse, "description": "Invalid signature or unknown source."},
+        503: {"model": ErrorResponse, "description": "Stripe sources are not enabled."},
+    },
+    openapi_extra={
+        "parameters": [
+            {
+                "name": "Stripe-Signature",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string"},
+                "description": "t=<unix seconds>,v1=<hex HMAC-SHA256 of '<t>.<raw body>'>",
+            }
+        ],
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": {"type": "object"}}},
+        },
+    },
+)
+def stripe_callback(
+    public_key: str,
+    request: Request,
+    background: BackgroundTasks,
+    session: SessionDep,
+    body: RawBody,
+) -> CallbackReceived:
+    settings = request.app.state.settings
+    now = now_utc()
+    require_stripe(settings, now.date())
+    peer = request.client.host if request.client else "unknown"
+    _limit(request, "stripe-peer", peer)
+    _limit(request, "stripe-key", public_key[:100])
+    require_token_keys(settings)
+    source = live_source(session, public_key, "stripe")
+    if source is None:
+        raise PaymentError("invalid_signature", 401)
+    try:
+        event = stripe.verify(
+            body,
+            request.headers.get("stripe-signature"),
+            live_secrets(session, settings, source, now),
+            now,
+        )
+    except stripe.Unverifiable as error:
+        raise PaymentError("invalid_signature", 401) from error
+    receive_stripe(session, source, event)
     if is_behind(session, source.agency_id, source.client_id):
         background.add_task(
             run_catch_up, request.app.state.engine, source.agency_id, source.client_id

@@ -50,14 +50,30 @@ REASONS = (
     "invalid_amount",
     "invalid_parent",
     "undeclared_integration",
+    # 021-A6.1 (0044): a Stripe event Connect does not read, and a dispute held until it
+    # closes or closed without a chargeback (GP-04).
+    "unsupported_event",
+    "dispute_held",
+    "dispute_closed",
 )
+PROVIDERS = ("paymob", "stripe")
+# 021-A6.1 (0044): a sealed secret signs callbacks (signing) or reads the provider (read).
+SECRET_PURPOSES = ("signing", "read")
 PUBLIC_KEY = "^ppk_[A-Za-z0-9_-]{43}$"
 MAX_LIVE_INTEGRATIONS = 20
-# D-070: 1 to 20 positive live integration IDs, without nulls (0 < ALL alone passes a null).
-LIVE_INTEGRATIONS_CHECK = (
+# D-070: 1 to 20 positive live integration IDs, without nulls (0 < ALL alone passes a null);
+# 021-A6.1 (0044): a Stripe source declares none.
+PAYMOB_INTEGRATIONS = (
     f"cardinality(live_integration_ids) BETWEEN 1 AND {MAX_LIVE_INTEGRATIONS} "
     "AND array_position(live_integration_ids, NULL) IS NULL "
     "AND 0 < ALL (live_integration_ids)"
+)
+LIVE_INTEGRATIONS_CHECK = (
+    f"(provider = 'paymob' AND {PAYMOB_INTEGRATIONS}) "
+    "OR (provider = 'stripe' AND cardinality(live_integration_ids) = 0)"
+)
+REGION_CHECK = (
+    "(provider = 'paymob' AND region = 'egypt') OR (provider = 'stripe' AND region = 'global')"
 )
 
 
@@ -84,8 +100,8 @@ class PaymentSource(Base):
         UniqueConstraint("agency_id", "client_id", "id", name="uq_payment_sources_scope"),
         UniqueConstraint("public_key", name="uq_payment_sources_public_key"),
         Index("ix_payment_sources_agency_client", "agency_id", "client_id"),
-        CheckConstraint("provider = 'paymob'", name="valid_provider"),
-        CheckConstraint("region = 'egypt'", name="valid_region"),
+        CheckConstraint(f"provider IN ({_values(PROVIDERS)})", name="valid_provider"),
+        CheckConstraint(REGION_CHECK, name="valid_region"),
         CheckConstraint("status IN ('active', 'disabled')", name="valid_status"),
         CheckConstraint("length(btrim(name)) BETWEEN 1 AND 200", name="valid_name"),
         CheckConstraint(f"public_key ~ '{PUBLIC_KEY}'", name="valid_public_key"),
@@ -115,14 +131,19 @@ class PaymentSourceSecret(Base):
     __tablename__ = "payment_source_secrets"
     __table_args__ = (
         ForeignKeyConstraint(*SOURCE_FK),
-        UniqueConstraint("source_id", "version", name="uq_payment_source_secrets_version"),
+        # 021-A6.1 (0044): versions count per purpose.
+        UniqueConstraint(
+            "source_id", "purpose", "version", name="uq_payment_source_secrets_version"
+        ),
         CheckConstraint("version >= 1", name="positive_version"),
+        CheckConstraint(f"purpose IN ({_values(SECRET_PURPOSES)})", name="valid_purpose"),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     agency_id: Mapped[UUID] = mapped_column(Uuid)
     client_id: Mapped[UUID] = mapped_column(Uuid)
     source_id: Mapped[UUID] = mapped_column(Uuid)
     version: Mapped[int] = mapped_column(Integer)
+    purpose: Mapped[str] = mapped_column(String(16), server_default="signing")
     kek_id: Mapped[str] = mapped_column(String(32))
     wrap_nonce: Mapped[bytes] = mapped_column(LargeBinary)
     wrapped_dek: Mapped[bytes] = mapped_column(LargeBinary)

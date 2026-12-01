@@ -9,6 +9,8 @@ import {
   clickfunnelsPost,
   clickfunnelsSubmission,
   dealStage,
+  stripeCharge,
+  stripePost,
   highLevelOpportunity,
   highLevelPost,
   signedPost,
@@ -58,6 +60,28 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     await expect(card.getByText('Egypt · 2 live integrations')).toBeVisible();
     await expect(card.getByRole('textbox', { name: 'Callback address' })).toHaveValue(new RegExp(`^${stack.apiOrigin}/payments/paymob/callback/ppk_`));
     expect(await page.content()).not.toContain(hmac);
+  });
+
+  await test.step('a Stripe source keeps both keys sealed and accepts only signed events (021-A6.1)', async () => {
+    const signing = `whsec_synthetic-${randomBytes(12).toString('hex')}`;
+    const restricted = `rk_test_${randomBytes(8).toString('hex')}`;
+    await page.getByRole('region', { name: 'Stripe payments' }).getByRole('button', { name: 'Add Stripe source' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add Stripe source' });
+    await dialog.getByLabel('Name').fill('Online store');
+    await dialog.getByLabel('Endpoint signing secret').fill(signing);
+    await dialog.getByLabel('Restricted key').fill(restricted);
+    await dialog.getByRole('button', { name: 'Add source' }).click();
+    const setup = page.getByRole('dialog', { name: 'Set up Online store in Stripe' });
+    await expect(setup.getByText('2026-11-18.endive', { exact: true })).toBeVisible();
+    const address = await setup.getByRole('textbox', { name: 'Callback address' }).inputValue();
+    expect(address).toMatch(new RegExp(`^${stack.apiOrigin}/payments/stripe/callback/ppk_`));
+    await setup.getByRole('button', { name: 'Done' }).click();
+    await expect(page.getByRole('article', { name: 'Online store' }).getByText('Signed events and a read-only key')).toBeVisible();
+    expect((await stripePost(address, signing, stripeCharge(Date.now()))).status).toBe(200);
+    expect((await stripePost(address, `${signing}x`, stripeCharge(Date.now() + 1))).status).toBe(401);
+    const content = await page.content();
+    expect(content).not.toContain(signing);
+    expect(content).not.toContain(restricted);
   });
 
   let secret = '';

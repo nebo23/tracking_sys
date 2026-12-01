@@ -62,6 +62,35 @@ export function replacePaymentSecret(agencyId: string, clientId: string, sourceI
   );
 }
 
+// 021-A6.1 (D-122 WA-7): Stripe sources, their keys and the bounded read-back.
+export type StripeSourceInput = components['schemas']['StripeSourceInput'];
+export type ReconcileResult = components['schemas']['ReconcileResult'];
+
+/** Adds a Stripe source; the signing secret and the restricted key are sealed and never shown again. */
+export function createStripeSource(agencyId: string, clientId: string, input: StripeSourceInput) {
+  return call(api.POST('/agencies/{agency_id}/clients/{client_id}/payment-sources/stripe', { params: { path: scope(agencyId, clientId) }, body: input }));
+}
+
+/** Replaces the signing secret (the previous one works 24 hours more), the restricted key, or both. */
+export function replaceStripeKeys(agencyId: string, clientId: string, sourceId: string, keys: { webhook_secret?: string; restricted_key?: string }) {
+  return call(
+    api.PUT('/agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}/stripe-keys', {
+      params: { path: { ...scope(agencyId, clientId), source_id: sourceId } },
+      body: keys,
+    }),
+  );
+}
+
+/** Reads back the last days of charges, refunds and disputes with the restricted key. */
+export function reconcileStripeSource(agencyId: string, clientId: string, sourceId: string, days = 30) {
+  return call(
+    api.POST('/agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}/reconcile', {
+      params: { path: { ...scope(agencyId, clientId), source_id: sourceId } },
+      body: { days },
+    }),
+  );
+}
+
 // ------------------------------------------------------ Bookings and the CRM --
 export const integrationSourcesQuery = (agencyId: string, clientId: string) =>
   queryOptions({

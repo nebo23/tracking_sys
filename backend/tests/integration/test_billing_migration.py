@@ -21,7 +21,7 @@ from app.config import BACKEND_ROOT
 
 pytestmark = pytest.mark.integration
 CONFIG = Config(str(BACKEND_ROOT / "alembic.ini"))
-HEAD = "0043_gohighlevel_crm"
+HEAD = "0044_stripe_payments"
 PREVIOUS = "0033_agency_offboarding"
 NEW_TABLES = (
     "billing_prices",

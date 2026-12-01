@@ -233,7 +233,7 @@ class AuditEvent(Base):
             "'billing.cancel_scheduled', 'billing.cancel_removed', "
             "'commerce_gateway.updated', 'commerce_gateway.no_overlap', "
             "'payment_source.overlap_confirmed', 'public_profile.added', "
-            "'public_profile.removed')",
+            "'public_profile.removed', 'payment_source.reconciled')",
             name="valid_action",
         ),
         CheckConstraint(

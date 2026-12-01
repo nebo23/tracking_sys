@@ -15,6 +15,8 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 # full-path pattern and a limit in bytes; every other route keeps the default.
 ROUTE_LIMITS: tuple[tuple[str, re.Pattern[str], int], ...] = (
     ("POST", re.compile(r"/payments/paymob/callback/[^/]+"), 65536),
+    # 021-A6.1 (WA-7): Stripe events carry the whole charge, refund or dispute.
+    ("POST", re.compile(r"/payments/stripe/callback/[^/]+"), 262144),
     ("POST", re.compile(r"/integrations/(?:cal-com|webhook)/[^/]+"), 65536),
     ("POST", re.compile(r"/integrations/whatsapp/webhook"), 3145728),
     (
