@@ -84,6 +84,9 @@ REVIEW_021A31 = date(2027, 11, 30)
 # Specification 021-A3.2 verification (D-122 WA-2) and the annual review it sets.
 VERIFIED_021A32 = date(2026, 12, 1)
 REVIEW_021A32 = date(2027, 12, 1)
+# Specification 021-A3.3 verification (D-122 WA-3) and the annual review it sets.
+VERIFIED_021A33 = date(2026, 12, 1)
+REVIEW_021A33 = date(2027, 12, 1)
 
 RULES: tuple[ProviderRule, ...] = (
     ProviderRule(
@@ -373,6 +376,27 @@ RULES: tuple[ProviderRule, ...] = (
         VERIFIED_021A32,
         RuleStatus.CURRENT,
         REVIEW_021A32,
+    ),
+    ProviderRule(
+        "clickfunnels",
+        "clickfunnels.webhooks",
+        "event.content",
+        "One trusted lead_signal event per opt-in form submission whose hidden ts_ref redeems a "
+        "one-time form reference of a subject with attribution consent (021-A3.0), kept as other "
+        "events (004); delivery rows 30 days (D-068 E9); no contact, input value, visit or order",
+        "Workspace deletion (017); the source is disabled to stop intake; subject erasure "
+        "deletes the event",
+        "Hex HMAC-SHA256 of the timestamp and the raw body (X-Webhook-ClickFunnels-Signature and "
+        "-Timestamp, 600-second window) under the endpoint's webhook secret, over HTTPS (020); "
+        "one workspace and optionally one funnel per source",
+        "The client's own ClickFunnels endpoint; no API token and no outbound call; opt-ins "
+        "only (orders wait for GP-04); a submission is a lead, never revenue; a live check needs "
+        "a paid ClickFunnels account",
+        ("fact-sheet-021-a3-3-clickfunnels sections 1 and 2",),
+        "021-A3.3, 020",
+        VERIFIED_021A33,
+        RuleStatus.CURRENT,
+        REVIEW_021A33,
     ),
     ProviderRule(
         "whatsapp",

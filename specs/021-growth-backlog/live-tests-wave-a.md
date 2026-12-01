@@ -36,3 +36,10 @@ Each unit adds its entry when its pull request opens. An entry lists what to cre
 - **Steps:** follow [the Typeform live-check guide](../../docs/engineering/live-checks/typeform.md): connect, add the form, submit once without and once with a reference from `tracker.continuityReference("typeform")`, then turn the source off.
 - **Expected:** only the response with the reference becomes a lead; Typeform lists the Connect webhook until the source is turned off; no answer is stored. Record the `GET /me` shape and the webhook tag.
 - **Remove:** disconnect Typeform in Connect and remove the app in Typeform's settings.
+
+## A3.3: ClickFunnels opt-ins
+
+- **Needs:** a ClickFunnels account (**no free plan**: spending, asked separately) with a test funnel whose opt-in form has a hidden input `ts_ref`; the owner's HTTPS tunnel. `.env`: `TRACKING_INTEGRATIONS_CLICKFUNNELS_ENABLED=true`.
+- **Steps:** follow [the ClickFunnels live-check guide](../../docs/engineering/live-checks/clickfunnels.md): the webhook endpoint with `form_submission.created`, the source with the workspace ID and the secret shown once, one opt-in without and one with a reference from `tracker.continuityReference("clickfunnels")`.
+- **Expected:** only the opt-in with the reference becomes a lead; a wrong secret or a stale timestamp answers 401; no contact is stored. Record the delivered envelope's fields.
+- **Remove:** delete the endpoint in ClickFunnels and turn the source off.

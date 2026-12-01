@@ -26,7 +26,7 @@ Tally calls Connect from the internet, so the local API needs a public HTTPS add
 2. Add a Tally form: a name, the form ID and a signing secret of at least 16 characters that you will also give Tally.
 3. In Tally: the form, Integrations, Webhooks, add the webhook with the address from the setup dialog, turn on the signing secret and enter the same secret. Note whether Tally lets you type the secret or generates one; if it generates one, paste that one into Connect with Replace secret.
 4. Submit the form once without a `ts_ref` value.
-5. To see a lead, on the client's tracked test page (a registered site with tracker 0.8.0), agree to attribution as a test visitor, then run in the browser console:
+5. To see a lead, on the client's tracked test page (a registered site with tracker 0.8.0 or later), agree to attribution as a test visitor, then run in the browser console:
 
    ```js
    const issued = await tracker.continuityReference("tally");

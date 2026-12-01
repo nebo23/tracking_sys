@@ -22,7 +22,7 @@ Cal.com calls Connect from the internet, so the local API needs a public HTTPS a
 1. Start Connect (`python -m app.local_live`), open a client, then Collect, Integrations, Bookings, and add a Cal.com source with a secret.
 2. In Cal.com, add a webhook with the address from the setup dialog, the triggers it lists and the same secret.
 3. Book once through the plain booking link (no reference).
-4. On the client's tracked test page (tracker 0.8.0), agree to attribution as a test visitor, then in the browser console:
+4. On the client's tracked test page (tracker 0.8.0 or later), agree to attribution as a test visitor, then in the browser console:
 
    ```js
    const issued = await tracker.continuityReference("cal_com");

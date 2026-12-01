@@ -23,6 +23,7 @@ import hmac
 import json
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID, uuid4, uuid5
@@ -87,8 +88,9 @@ CALLBACKS = {
     "signed_webhook": "/integrations/webhook/{key}",
     "tally": "/integrations/tally/{key}",
     "typeform": "/integrations/typeform/{key}",
+    "clickfunnels": "/integrations/clickfunnels/{key}",
 }
-Kind = Literal["cal_com", "signed_webhook", "tally", "typeform"]
+Kind = Literal["cal_com", "signed_webhook", "tally", "typeform", "clickfunnels"]
 
 
 class IntegrationError(Exception):
@@ -121,6 +123,13 @@ def kind_allowed(settings: Settings, kind: str, today: date) -> bool:
         )
     # 021-A3.2: Typeform sources come from a forms connection, live (its switch and rule) or the
     # synthetic stand-in of development and tests.
+    # 021-A3.3: ClickFunnels opt-ins, signed with the endpoint's secret; nothing calls
+    # ClickFunnels.
+    if kind == "clickfunnels":
+        return (
+            settings.integrations_clickfunnels_enabled
+            and feature_allowed(rule("clickfunnels.webhooks"), today).allowed
+        )
     if kind == "typeform":
         return settings.connector_synthetic_state is not None or (
             settings.connector_typeform_enabled
@@ -166,7 +175,7 @@ def _store_secret(
 
 
 def _client_secret(kind: str, value: str | None) -> str | None:
-    if kind in {"cal_com", "tally"}:
+    if kind in {"cal_com", "tally", "clickfunnels"}:
         if not isinstance(value, str) or not CLIENT_SECRET.fullmatch(value):
             raise ValueError("A signing secret must be 16-256 printable characters, no spaces.")
         return value
@@ -211,6 +220,7 @@ class IntegrationAdmin(TenancyService):
         secret: str | None,
         form_id: str | None = None,
         connection_id: UUID | None = None,
+        funnel_id: str | None = None,
     ) -> tuple[IntegrationSource, str | None]:
         actor = self._manager(agency_id, write=True)
         self.get_client(agency_id, client_id)
@@ -219,13 +229,17 @@ class IntegrationAdmin(TenancyService):
         raw = _client_secret(kind, secret)
         # 021-A3.1 and A3.2: a Tally or Typeform source is bound to one form; a Typeform source
         # also to the forms connection whose account holds the form; other kinds take neither.
-        pattern = {"tally": TALLY_FORM, "typeform": TYPEFORM_FORM}.get(kind)
+        # 021-A3.3: a ClickFunnels source is bound to its workspace (form_id carries the
+        # workspace ID) and, optionally, to one funnel.
+        pattern = {"tally": TALLY_FORM, "typeform": TYPEFORM_FORM, "clickfunnels": CF_ID}.get(kind)
         if (pattern is not None) != (form_id is not None) or (
             pattern is not None and form_id is not None and not pattern.fullmatch(form_id)
         ):
             raise ValueError("A form source needs its form ID; other sources take none.")
         if (kind == "typeform") != (connection_id is not None):
             raise ValueError("A Typeform source needs its forms connection; others take none.")
+        if funnel_id is not None and (kind != "clickfunnels" or not CF_ID.fullmatch(funnel_id)):
+            raise ValueError("Only a ClickFunnels source takes a funnel ID, of 1 to 19 digits.")
         require_kind(self.settings, kind, self._now().date())
         keyring = require_token_keys(self.settings)
         source = IntegrationSource(
@@ -237,6 +251,7 @@ class IntegrationAdmin(TenancyService):
             status="active",
             public_key="isk_" + new_token(),
             provider_ref=form_id,
+            provider_scope=funnel_id,
             connection_id=connection_id,
             created_by_membership_id=actor.id,
         )
@@ -1283,6 +1298,138 @@ def receive_typeform(
     event_id = uuid5(TYPEFORM_EVENT_NAMESPACE, f"{source.id}:{token}")
     return _form_lead(
         session, settings, source, reference, occurred, event_id, digest, received, "raw"
+    )
+
+
+CF_ID = re.compile(r"[0-9]{1,19}")
+CF_SIGNATURE = re.compile(r"[0-9a-fA-F]{64}")
+CF_TIMESTAMP = re.compile(r"[0-9]{1,12}")
+CF_TOLERANCE = 600
+CF_REFERENCE_FIELD = "ts_ref"
+# Event IDs of ClickFunnels leads: one per source and form submission.
+CF_EVENT_NAMESPACE = UUID("9d0f6c2a-5b31-5e47-8a2c-41f7e3b6d085")
+
+
+def _cf_header(headers: Mapping[str, str], name: str) -> str | None:
+    return next((value for key, value in headers.items() if key.lower() == name), None)
+
+
+# ClickFunnels signs "timestamp.raw body" with HMAC-SHA256, hex, under the endpoint's
+# webhook_secret, in X-Webhook-ClickFunnels-Signature with X-Webhook-ClickFunnels-Timestamp; a
+# timestamp more than 600 seconds from Connect's clock is refused (fact sheet 021-A3.3 section 1).
+# Every live secret is tried in constant time.
+def verify_clickfunnels(
+    body: bytes, headers: Mapping[str, str], secrets: list[str], now: datetime
+) -> Mapping[str, Any]:
+    signature = _cf_header(headers, "x-webhook-clickfunnels-signature")
+    stamp = _cf_header(headers, "x-webhook-clickfunnels-timestamp")
+    if signature is None or stamp is None:
+        raise Unverifiable("missing_signature")
+    if not CF_SIGNATURE.fullmatch(signature) or not CF_TIMESTAMP.fullmatch(stamp):
+        raise Unverifiable("missing_signature")
+    if abs(int(now.timestamp()) - int(stamp)) > CF_TOLERANCE:
+        raise Unverifiable("stale_signature")
+    signed = stamp.encode() + b"." + body
+    expected = signature.lower().encode()
+    matched = False
+    for secret in secrets:
+        computed = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest().encode()
+        matched = hmac.compare_digest(computed, expected) | matched
+    if not matched:
+        raise Unverifiable("invalid_signature")
+    return parse_object(body)
+
+
+def _cf_id(value: Any) -> str | None:
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        value = str(value)
+    return value if isinstance(value, str) and CF_ID.fullmatch(value) else None
+
+
+def _cf_time(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not 10 <= len(value) <= 40:
+        return None
+    try:
+        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo is not None else None
+
+
+@dataclass(frozen=True)
+class CfSubmission:
+    submission_id: str
+    workspace_id: str
+    funnel_id: str | None
+    occurred_at: datetime
+    reference: str | None
+
+
+def _clickfunnels_submission(payload: Mapping[str, Any]) -> CfSubmission:
+    """The submission ID, workspace, funnel, time and hidden ts_ref of form_submission.created.
+
+    Only these are read; the contact, the other inputs and every other field are ignored and
+    never stored. Raises Unsupported for another event type and Invalid for an unreadable one.
+    """
+    if payload.get("event_type") != "form_submission.created":
+        raise Unsupported("unsupported_event")
+    data = payload.get("data")
+    if not isinstance(data, dict):
+        raise Invalid("invalid_submission")
+    submission = _cf_id(data.get("id")) or _cf_id(payload.get("subject_id"))
+    workspace = _cf_id(data.get("workspace_id")) or _cf_id(payload.get("workspace_id"))
+    occurred = _cf_time(data.get("created_at")) or _cf_time(payload.get("created_at"))
+    if submission is None or workspace is None or occurred is None:
+        raise Invalid("invalid_submission")
+    inputs = data.get("data")
+    value = inputs.get(CF_REFERENCE_FIELD) if isinstance(inputs, dict) else None
+    reference = value if isinstance(value, str) and FORM_REFERENCE.fullmatch(value) else None
+    return CfSubmission(
+        submission, workspace, _cf_id(payload.get("funnel_id")), occurred, reference
+    )
+
+
+def clickfunnels_digest(workspace_id: str, submission_id: str) -> str:
+    return hashlib.sha256(f"clickfunnels:v1:{workspace_id}:{submission_id}".encode()).hexdigest()
+
+
+# Record one verified ClickFunnels delivery (021-A3.3, WA-3): a repeated submission is a no-op
+# whatever its event ID (the digest is keyed by the workspace and the submission ID), a
+# submission of another workspace, or of another or no funnel when the source names one, is
+# refused and recorded, and a submission whose hidden ts_ref redeems an open reference becomes
+# one trusted lead. Nothing calls ClickFunnels.
+def receive_clickfunnels(
+    session: Session,
+    settings: Settings,
+    source: IntegrationSource,
+    payload: Mapping[str, Any],
+    delivery: str,
+) -> str:
+    received = lock_client(session, source.client_id)
+    try:
+        found = _clickfunnels_submission(payload)
+    except Unsupported:
+        return _record(session, source, delivery, received, "ignored", "unsupported_event", "raw")
+    except Invalid:
+        return _record(session, source, delivery, received, "invalid", "invalid_submission", "raw")
+    digest = clickfunnels_digest(found.workspace_id, found.submission_id)
+    if _delivered(session, source, digest):
+        return "duplicate"
+    if found.workspace_id != source.provider_ref or (
+        source.provider_scope is not None and found.funnel_id != source.provider_scope
+    ):
+        return _record(session, source, digest, received, "invalid", "form_mismatch", "raw")
+    event_id = uuid5(CF_EVENT_NAMESPACE, f"{source.id}:{found.submission_id}")
+    return _form_lead(
+        session,
+        settings,
+        source,
+        found.reference,
+        found.occurred_at,
+        event_id,
+        digest,
+        received,
+        "raw",
     )
 
 

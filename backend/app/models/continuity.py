@@ -117,7 +117,7 @@ class ContinuityHandoff(Base):
         Index("ix_continuity_handoffs_ended", "expires_at"),
         CheckConstraint(f"reference_digest {HEX64}", name="reference_digest"),
         CheckConstraint(
-            "destination IN ('calendly', 'tally', 'typeform', 'cal_com')",
+            "destination IN ('calendly', 'tally', 'typeform', 'cal_com', 'clickfunnels')",
             name="valid_destination",
         ),
         CheckConstraint("destination_version = 1", name="destination_version"),

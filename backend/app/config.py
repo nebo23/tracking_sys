@@ -261,6 +261,10 @@ class Settings(DatabaseSettings):
     # (021-A3.2, Typeform): the owner's tunnel for a live check, the production API host
     # under 020. Empty means no webhook is registered. HTTP only on loopback.
     integrations_public_origin: str = ""
+    # ClickFunnels opt-ins (specification 021-A3.3, D-122 WA-3): off unless enabled, and usable
+    # only while the clickfunnels.webhooks rule is current. The endpoint's webhook secret is
+    # entered through the API and sealed under the token keyring. Nothing calls ClickFunnels.
+    integrations_clickfunnels_enabled: bool = False
     # WhatsApp Cloud API referrals (specification 015-E, D-068 E7 and E11). The intake stays off
     # unless enabled with the Meta app secret (signatures) and a verify token (the handshake)
     # from ignored .env, and it is usable only while the whatsapp.cloud_api rule is current.

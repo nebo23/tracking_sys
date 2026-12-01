@@ -2303,6 +2303,7 @@ TABLES: dict[str, TablePolicy] = {
                 "public_key",
                 "provider_ref",
                 "connection_id",
+                "provider_scope",
                 "created_at",
                 "updated_at",
             ),

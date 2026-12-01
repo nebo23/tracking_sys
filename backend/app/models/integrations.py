@@ -44,10 +44,11 @@ SOURCE_FK = (
         "integration_sources.id",
     ],
 )
-KINDS = ("cal_com", "signed_webhook", "tally", "typeform")
+KINDS = ("cal_com", "signed_webhook", "tally", "typeform", "clickfunnels")
 PUBLIC_KEY = "^isk_[A-Za-z0-9_-]{43}$"
 TALLY_FORM = "^[A-Za-z0-9]{3,32}$"
 TYPEFORM_FORM = "^[A-Za-z0-9]{1,32}$"
+CF_ID = "^[0-9]{1,19}$"
 DELIVERY_OUTCOMES = ("applied", "duplicate", "ignored", "invalid")
 DELIVERY_REASONS = (
     "unsupported_event",
@@ -95,10 +96,16 @@ class IntegrationSource(Base):
         # 021-A3.1 (0038) and 021-A3.2 (0040): a Tally or Typeform source is bound to one form
         # ID; other kinds have none.
         CheckConstraint(
-            "(kind IN ('tally', 'typeform')) = (provider_ref IS NOT NULL) "
+            "(kind IN ('tally', 'typeform', 'clickfunnels')) = (provider_ref IS NOT NULL) "
             f"AND (kind <> 'tally' OR provider_ref ~ '{TALLY_FORM}') "
-            f"AND (kind <> 'typeform' OR provider_ref ~ '{TYPEFORM_FORM}')",
+            f"AND (kind <> 'typeform' OR provider_ref ~ '{TYPEFORM_FORM}') "
+            f"AND (kind <> 'clickfunnels' OR provider_ref ~ '{CF_ID}')",
             name="valid_provider_ref",
+        ),
+        # 021-A3.3 (0041): a ClickFunnels source may name one funnel; no other kind has one.
+        CheckConstraint(
+            f"provider_scope IS NULL OR (kind = 'clickfunnels' AND provider_scope ~ '{CF_ID}')",
+            name="valid_provider_scope",
         ),
         # 021-A3.2 (0040): a Typeform source belongs to the forms connection on whose form Connect
         # registered its webhook; no other kind has a connection.
@@ -129,6 +136,8 @@ class IntegrationSource(Base):
     public_key: Mapped[str] = mapped_column(String(64))
     provider_ref: Mapped[str | None] = mapped_column(String(64))
     connection_id: Mapped[UUID | None] = mapped_column(Uuid)
+    # 021-A3.3: the ClickFunnels funnel a source accepts, when it names one.
+    provider_scope: Mapped[str | None] = mapped_column(String(32))
     created_by_membership_id: Mapped[UUID] = mapped_column(Uuid)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

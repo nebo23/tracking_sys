@@ -61,7 +61,7 @@ import {
   urlsplit,
 } from "./minimize.js";
 
-export const VERSION = "0.8.0";
+export const VERSION = "0.9.0";
 export const PURPOSES = Object.freeze([
   "analytics.first_party",
   "attribution",
@@ -99,9 +99,10 @@ const PROBE_CAPABILITY = /^ipc_[A-Za-z0-9_-]{43}$/;
 const CALENDLY_ORIGIN = "https://calendly.com";
 const CALENDLY_INVITEE =
   /^https:\/\/api\.calendly\.com\/(?:api\/v2\/)?scheduled_events\/[A-Za-z0-9-]{1,64}\/invitees\/[A-Za-z0-9-]{1,64}$/;
-// Tools whose hidden field ts_ref takes a one-time form reference (021-A3.0, D-129), and the
+// Tools whose hidden field ts_ref takes a one-time form reference (021-A3.0, D-129; ClickFunnels
+// from 0.9.0, 021-A3.3), and the
 // reference's exact form.
-const FORM_DESTINATIONS = new Set(["tally", "typeform", "cal_com"]);
+const FORM_DESTINATIONS = new Set(["tally", "typeform", "cal_com", "clickfunnels"]);
 const FORM_REFERENCE = /^tsr_[A-Za-z0-9_-]{43}$/;
 const LINK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const FORM_KEY = /^[a-z0-9_-]{1,100}$/;
@@ -1296,7 +1297,7 @@ export function createTracker(config, environment = {}) {
   // "unavailable" or "rate_limited".
   async function continuityReference(destination) {
     if (!FORM_DESTINATIONS.has(destination)) {
-      throw new TypeError('destination must be "tally", "typeform" or "cal_com".');
+      throw new TypeError('destination must be "tally", "typeform", "cal_com" or "clickfunnels".');
     }
     expireIfNeeded();
     if (destroyed || token === null || !effective(ATTRIBUTION)) return { status: "blocked" };
