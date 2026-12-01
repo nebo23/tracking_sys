@@ -22,6 +22,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
 
 from app.config import BACKEND_ROOT
+from app.connectors.synthetic import SyntheticProvider
 from app.connectors.synthetic_typeform import SyntheticTypeformProvider, sign
 from app.models import (
     CollectedEvent,
@@ -82,6 +83,26 @@ def tf(authenticated_world, api, tmp_path):
         assert result["result"] == "connected", result
         return UUID(result["connection_id"])
 
+    stand_in = SyntheticProvider(state)
+
+    def connect_other():
+        base = f"/agencies/{w.a}/clients/{w.a1}"
+        response = browser().post(base + "/connections", json={"provider": "synthetic"})
+        assert response.status_code == 200, response.text
+        url = response.json()["authorization_url"]
+        code = stand_in.approve(url, "syn-account-9", "Synthetic social")
+        back = browser().get(
+            "/connectors/oauth/callback",
+            params={"code": code, "state": parse_qs(urlsplit(url).query)["state"][0]},
+            follow_redirects=False,
+        )
+        result = {
+            key: value[0]
+            for key, value in parse_qs(urlsplit(back.headers["location"]).query).items()
+        }
+        assert result["result"] == "connected", result
+        return UUID(result["connection_id"])
+
     def sources(client_id=None):
         return f"/agencies/{w.a}/clients/{client_id or w.a1}/integration-sources"
 
@@ -124,6 +145,7 @@ def tf(authenticated_world, api, tmp_path):
         identity=identity,
         browser=browser,
         connect=connect,
+        connect_other=connect_other,
         sources=sources,
         add=add,
         deliver=deliver,
@@ -212,6 +234,14 @@ def test_t2_02_roles_tenants_and_settings(tf):
     # Another client's path, an unknown connection and a missing connection are refused.
     other = f"/agencies/{tf.w.a}/clients/{tf.w.a2}/connections/{connection}/forms"
     assert tf.browser().get(other).status_code == 404
+    # A connection of another family has no forms and binds no Typeform source.
+    social = tf.connect_other()
+    social_path = path.replace(str(connection), str(social))
+    refused_list = tf.browser().get(social_path)
+    assert refused_list.status_code == 404, refused_list.text
+    assert refused_list.json()["error"] == "connection_not_found"
+    refused_add = tf.add(social)
+    assert refused_add.status_code == 404 and _count(tf.w, "integration_sources") == 0
     unknown = path.replace(str(connection), "00000000-0000-4000-8000-000000000001")
     assert tf.browser().get(unknown).status_code == 404
     missing = tf.browser().post(

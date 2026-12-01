@@ -29,3 +29,10 @@ Each unit adds its entry when its pull request opens. An entry lists what to cre
 - **Steps:** follow [the Cal.com live-check guide](../../docs/engineering/live-checks/cal-com.md): book once through the plain link, once through the link with `?ts_ref=` and a reference from `tracker.continuityReference("cal_com")`, then reschedule that booking. The Tally steps are in the A3.1 entry.
 - **Expected:** only the booking with the reference is linked, and the reschedule keeps the link without using the reference again; no attendee detail, token or reference is stored. Record whether Cal.com hides a prefilled question and the shape of `responses.ts_ref`.
 - **Remove:** delete the webhook in Cal.com and turn the source off.
+
+## A3.2: Typeform forms
+
+- **Needs:** a Typeform OAuth app with the redirect `https://localhost/connectors/oauth/callback` and a test form with a hidden field `ts_ref`; a **paid Typeform plan** (webhooks and hidden fields need one: spending, asked separately); the owner's HTTPS tunnel. `.env`: `TRACKING_CONNECTOR_TYPEFORM_ENABLED=true`, `TRACKING_TYPEFORM_CLIENT_ID`, `TRACKING_TYPEFORM_CLIENT_SECRET`, `TRACKING_INTEGRATIONS_PUBLIC_ORIGIN`. Registering the webhook is a write to the owner's own Typeform account and needs the owner's approval of this check (D-120 (4)).
+- **Steps:** follow [the Typeform live-check guide](../../docs/engineering/live-checks/typeform.md): connect, add the form, submit once without and once with a reference from `tracker.continuityReference("typeform")`, then turn the source off.
+- **Expected:** only the response with the reference becomes a lead; Typeform lists the Connect webhook until the source is turned off; no answer is stored. Record the `GET /me` shape and the webhook tag.
+- **Remove:** disconnect Typeform in Connect and remove the app in Typeform's settings.

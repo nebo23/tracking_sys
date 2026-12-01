@@ -16,6 +16,8 @@ import {
   type StandInAdObject,
   type StandInPublicProfile,
   type StandInStoreOrder,
+  defineTypeformForm,
+  typeformWebhooks,
 } from './stack.ts';
 
 // Clients, people and connections for the journeys, prepared through the API as the application
@@ -103,6 +105,18 @@ export const standInReader = (label: string): StandInAccount => ({
 export function defineStandInPublicProfile(username: string, profile: StandInPublicProfile): void {
   const { python, backend } = runningStack();
   definePublicProfile(python, backend, username, profile);
+}
+
+/** Makes up a form of a stand-in Typeform account, before the account is connected (021-A3.2). */
+export function defineStandInTypeformForm(account: string, form: string, title: string): void {
+  const { python, backend } = runningStack();
+  defineTypeformForm(python, backend, account, form, title);
+}
+
+/** The webhooks Connect registered on a stand-in Typeform form. */
+export function standInTypeformWebhooks(form: string): Array<[string, string, string, boolean]> {
+  const { python, backend } = runningStack();
+  return typeformWebhooks(python, backend, form);
 }
 
 /** A Paymob source of the client, made through the API by its owner. Returns its id. */

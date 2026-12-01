@@ -97,6 +97,7 @@ const sample = {
   header: 'X-Tracking-Signature',
   field: 'ts_ref',
   method: 'continuityReference("tally")',
+  option: 'hidden',
   form: 'wA8bQ2',
   code: 'TEST123',
   username: 'brand.name',
