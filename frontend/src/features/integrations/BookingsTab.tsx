@@ -34,6 +34,7 @@ import { ShownOnceDialog } from '@/components/ShownOnceDialog';
 import type { MessageId } from '@/i18n';
 import { focusFirstInvalid } from '@/lib/focusFirstInvalid';
 
+import { CalendlyCard } from './CalendlyCard';
 import { callbackAddress, Figures, IntegrationCard, NAME_MAX, NameDialog, nameError, OnOff, SecretDialog, secretError } from './shared';
 
 const RULE_TEXT_MAX = 128;
@@ -191,8 +192,8 @@ function SourcesCard() {
     },
     onError: (failure) => setProblem(describeError(failure)),
   });
-  // Tally sources are forms (021-A3.1) and live on the Forms tab.
-  const rows = (sources.data ?? []).filter((source) => source.kind !== 'tally' && source.kind !== 'typeform' && source.kind !== 'clickfunnels').sort((first, second) => first.created_at.localeCompare(second.created_at));
+  // Tally sources are forms (021-A3.1) and live on the Forms tab; Calendly sources have their own card (021-A4.1).
+  const rows = (sources.data ?? []).filter((source) => source.kind === 'cal_com' || source.kind === 'signed_webhook').sort((first, second) => first.created_at.localeCompare(second.created_at));
   const say = (id: MessageId) => ({ label: <FormattedMessage id={id} />, text: intl.formatMessage({ id }) });
   const actionsOf = (source: IntegrationSource): RowAction[] => [
     ...(source.kind === 'cal_com' ? [{ id: 'setup', ...say('integrations.calcom.setupAction'), onAction: () => setSetup(source) }] : []),
@@ -586,6 +587,7 @@ export function BookingsTab() {
   const { manager } = useClient();
   return (
     <div className="l-stack l-stack--loose">
+      {manager ? <CalendlyCard /> : null}
       {manager ? <SourcesCard /> : null}
       <BookingsCard />
       <CrmCard />

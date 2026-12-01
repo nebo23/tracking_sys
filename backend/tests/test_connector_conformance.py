@@ -13,6 +13,11 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from calendly_api import CLIENT_ID as CALENDLY_CLIENT
+from calendly_api import CLIENT_SECRET as CALENDLY_SECRET
+from calendly_api import CODE as CALENDLY_CODE
+from calendly_api import USER_URI as CALENDLY_USER
+from calendly_api import FakeCalendly
 from connector_kit import Subject, behavior_checks, declaration_checks, manifest_ids
 from discovery_graph import APP_ID as PUBLIC_APP_ID
 from discovery_graph import APP_SECRET as PUBLIC_SECRET
@@ -38,6 +43,7 @@ from youtube_api import CLIENT_ID, CLIENT_SECRET, FakeYouTube
 from app.commerce import shopify_api as api
 from app.config import Settings
 from app.connectors import meta_ads
+from app.connectors.calendly import CalendlyProvider
 from app.connectors.instagram import InstagramProvider, Reply
 from app.connectors.instagram_public import InstagramPublicProvider
 from app.connectors.manifest import MANIFESTS
@@ -45,6 +51,7 @@ from app.connectors.meta_ads import MetaAdsProvider, MetaCapiProvider
 from app.connectors.shopify import Reply as StoreReply
 from app.connectors.shopify import ShopifyProvider
 from app.connectors.synthetic import WEBHOOK_HEADER, SyntheticProvider
+from app.connectors.synthetic_calendly import SyntheticCalendlyProvider, user_uri
 from app.connectors.synthetic_instagram import SyntheticInstagramProvider
 from app.connectors.synthetic_instagram_public import SyntheticInstagramPublicProvider
 from app.connectors.synthetic_meta_ads import SyntheticMetaAdsProvider
@@ -89,6 +96,9 @@ def every_switch_on(settings: Settings, tmp_path) -> Settings:
                 "connector_typeform_enabled": True,
                 "typeform_client_id": TYPEFORM_CLIENT,
                 "typeform_client_secret": SecretStr(TYPEFORM_SECRET),
+                "connector_calendly_enabled": True,
+                "calendly_client_id": CALENDLY_CLIENT,
+                "calendly_client_secret": SecretStr(CALENDLY_SECRET),
             }
         ),
     )
@@ -354,6 +364,31 @@ def _typeform(tmp_path) -> Subject:
     )
 
 
+def _synthetic_calendly(tmp_path) -> Subject:
+    provider = SyntheticCalendlyProvider(tmp_path / "synthetic-calendly.sqlite3")
+    return Subject(
+        "synthetic_calendly",
+        provider,
+        consent=lambda url: provider.approve(url, "kit-user", "Kit User"),
+        refuse=lambda: "syn_cal_code_never_issued",
+        throttle=lambda: provider.set_behavior("api_script", "rate_limited"),
+        bookings=user_uri("kit-user"),
+    )
+
+
+def _calendly(tmp_path) -> Subject:
+    fake = FakeCalendly()
+    provider = CalendlyProvider(CALENDLY_CLIENT, CALENDLY_SECRET, transport=fake, clock=lambda: NOW)
+    return Subject(
+        "calendly",
+        provider,
+        consent=lambda url: CALENDLY_CODE,
+        refuse=lambda: "never-issued-code",
+        throttle=lambda: fake.fail_next(429, {}),
+        bookings=CALENDLY_USER,
+    )
+
+
 STORE_SECRET = "synthetic-shopify-secret"
 
 
@@ -431,6 +466,7 @@ SUBJECTS = {
     "synthetic_shopify": _synthetic_shopify,
     "synthetic_instagram_public": _synthetic_instagram_public,
     "synthetic_typeform": _synthetic_typeform,
+    "synthetic_calendly": _synthetic_calendly,
     "instagram": _instagram,
     "youtube": _youtube,
     "meta_ads": _meta_ads,
@@ -438,6 +474,7 @@ SUBJECTS = {
     "shopify": _shopify,
     "instagram_public": _instagram_public,
     "typeform": _typeform,
+    "calendly": _calendly,
 }
 
 

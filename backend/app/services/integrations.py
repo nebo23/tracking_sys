@@ -38,6 +38,7 @@ from sqlalchemy import (
     func,
     or_,
     select,
+    true,
     tuple_,
     update,
 )
@@ -55,6 +56,7 @@ from app.integrations.bookings import (
     Unsupported,
     derive_state,
     parse_calcom,
+    parse_calendly,
 )
 from app.integrations.bookings import parse_contract as parse_booking_contract
 from app.integrations.deals import parse_deal
@@ -64,6 +66,7 @@ from app.models import (
     BookingEvent,
     ClientWorkspace,
     CollectionSubject,
+    ConnectorConnection,
     CrmDeal,
     CrmStageRule,
     IntegrationDelivery,
@@ -89,8 +92,9 @@ CALLBACKS = {
     "tally": "/integrations/tally/{key}",
     "typeform": "/integrations/typeform/{key}",
     "clickfunnels": "/integrations/clickfunnels/{key}",
+    "calendly": "/integrations/calendly/{key}",
 }
-Kind = Literal["cal_com", "signed_webhook", "tally", "typeform", "clickfunnels"]
+Kind = Literal["cal_com", "signed_webhook", "tally", "typeform", "clickfunnels", "calendly"]
 
 
 class IntegrationError(Exception):
@@ -129,6 +133,12 @@ def kind_allowed(settings: Settings, kind: str, today: date) -> bool:
         return (
             settings.integrations_clickfunnels_enabled
             and feature_allowed(rule("clickfunnels.webhooks"), today).allowed
+        )
+    # 021-A4.1: Calendly sources come from a bookings connection, live or the stand-in.
+    if kind == "calendly":
+        return settings.connector_synthetic_state is not None or (
+            settings.connector_calendly_enabled
+            and feature_allowed(rule("calendly.webhooks"), today).allowed
         )
     if kind == "typeform":
         return settings.connector_synthetic_state is not None or (
@@ -236,11 +246,16 @@ class IntegrationAdmin(TenancyService):
             pattern is not None and form_id is not None and not pattern.fullmatch(form_id)
         ):
             raise ValueError("A form source needs its form ID; other sources take none.")
-        if (kind == "typeform") != (connection_id is not None):
-            raise ValueError("A Typeform source needs its forms connection; others take none.")
+        if (kind in {"typeform", "calendly"}) != (connection_id is not None):
+            raise ValueError(
+                "A Typeform or Calendly source needs its connection; others take none."
+            )
         if funnel_id is not None and (kind != "clickfunnels" or not CF_ID.fullmatch(funnel_id)):
             raise ValueError("Only a ClickFunnels source takes a funnel ID, of 1 to 19 digits.")
         require_kind(self.settings, kind, self._now().date())
+        if kind == "calendly":
+            assert connection_id is not None
+            self._calendly_free(connection_id, None)
         keyring = require_token_keys(self.settings)
         source = IntegrationSource(
             id=uuid4(),
@@ -264,9 +279,23 @@ class IntegrationAdmin(TenancyService):
         self._audit(agency_id, "integration.created", "integration_source", source.id, client_id)
         # 021-A3.2: Connect registers the webhook itself with its own secret, which it never
         # shows; the caller registers it last (app.services.typeform_forms.register_webhook).
-        if kind == "typeform":
+        if kind in {"typeform", "calendly"}:
             self.registered_secret, issued = raw, None
         return source, issued
+
+    # 021-A4.1: one active Calendly source per connection, since each would receive every
+    # booking of the same Calendly user (a partial unique index backs this check).
+    def _calendly_free(self, connection_id: UUID, source_id: UUID | None) -> None:
+        taken = self.session.scalar(
+            select(IntegrationSource.id).where(
+                IntegrationSource.connection_id == connection_id,
+                IntegrationSource.kind == "calendly",
+                IntegrationSource.status == "active",
+                IntegrationSource.id != source_id if source_id is not None else true(),
+            )
+        )
+        if taken is not None:
+            raise IntegrationError("source_exists", 409)
 
     def list(self, agency_id: UUID, client_id: UUID) -> list[IntegrationSource]:
         self._manager(agency_id)
@@ -291,7 +320,7 @@ class IntegrationAdmin(TenancyService):
         self._manager(agency_id, write=True)
         self.get_client(agency_id, client_id)
         source = self._source(agency_id, client_id, source_id)
-        if source.kind == "typeform":
+        if source.kind in {"typeform", "calendly"}:
             # The secret was registered with the webhook by Connect; it is not replaced by hand.
             raise IntegrationError("secret_managed", 409)
         raw = _client_secret(source.kind, secret)
@@ -337,8 +366,12 @@ class IntegrationAdmin(TenancyService):
         if status == "active" and source.status != "active":
             require_kind(self.settings, source.kind, now.date())
             # 021-A3.2: a Typeform source turned on again registers its webhook again, with a new
-            # secret version (the caller registers it last).
-            if source.kind == "typeform":
+            # secret version (the caller registers it last); 021-A4.1: so does a Calendly source,
+            # while no other Calendly source of its connection is active.
+            if source.kind == "calendly":
+                assert source.connection_id is not None
+                self._calendly_free(source.connection_id, source.id)
+            if source.kind in {"typeform", "calendly"}:
                 keyring = require_token_keys(self.settings)
                 versions = list(
                     self.session.scalars(
@@ -677,7 +710,10 @@ def receive_booking(
     if _delivered(session, source, digest):
         return "duplicate"
     try:
-        event = (parse_calcom if source.kind == "cal_com" else parse_booking_contract)(payload)
+        parser = {"cal_com": parse_calcom, "calendly": parse_calendly}.get(
+            source.kind, parse_booking_contract
+        )
+        event = parser(payload)
     except Unsupported:
         return _record(session, source, digest, received, "ignored", "unsupported_event")
     except Invalid:
@@ -1431,6 +1467,59 @@ def receive_clickfunnels(
         received,
         "raw",
     )
+
+
+CALENDLY_SIGNATURE = re.compile(r"t=([0-9]{1,12}),v1=([0-9a-f]{64})")
+CALENDLY_TOLERANCE = 180
+
+
+# Calendly signs t + "." + the body with HMAC-SHA256, hex, in Calendly-Webhook-Signature as
+# t=<seconds>,v1=<digest> (fact sheet 021-A4.1 section 1). Its Ruby example signs the raw body and
+# its Node example JSON.stringify of the parsed body, so the raw body is tried first and that
+# re-serialization second. The window is the documented example's 180 seconds. Every key is
+# tried in constant time: the subscription's own key and, when configured, the app's key.
+def verify_calendly(
+    body: bytes, header: str | None, secrets: list[str], now: datetime
+) -> Mapping[str, Any]:
+    match = CALENDLY_SIGNATURE.fullmatch(header) if header is not None else None
+    if match is None:
+        raise Unverifiable("missing_signature")
+    stamp, expected = match.group(1), match.group(2).encode()
+    if abs(int(now.timestamp()) - int(stamp)) > CALENDLY_TOLERANCE:
+        raise Unverifiable("stale_signature")
+    payload = parse_object(body)
+    for basis in ("raw", "canonical"):
+        signed = body if basis == "raw" else tally_canonical(body)
+        message = stamp.encode() + b"." + signed
+        matched = False
+        for secret in secrets:
+            computed = hmac.new(secret.encode(), message, hashlib.sha256).hexdigest().encode()
+            matched = hmac.compare_digest(computed, expected) | matched
+        if matched:
+            return payload
+    raise Unverifiable("invalid_signature")
+
+
+CALENDLY_USER = re.compile(r"https://api[.]calendly[.]com/users/([A-Za-z0-9-]{1,64})")
+
+
+# Record one verified Calendly delivery as a booking event of the source (015-D store): the
+# subscription's creator must be the connected user, else the delivery is refused and recorded;
+# the booking links a visitor only through the embed's continuity handoff (021-A2.2).
+def receive_calendly(
+    session: Session, source: IntegrationSource, payload: Mapping[str, Any], digest: str
+) -> str:
+    connection = (
+        session.get(ConnectorConnection, source.connection_id) if source.connection_id else None
+    )
+    creator = payload.get("created_by")
+    match = CALENDLY_USER.fullmatch(creator) if isinstance(creator, str) else None
+    if connection is None or match is None or match.group(1) != connection.external_account_id:
+        received = lock_client(session, source.client_id)
+        if _delivered(session, source, digest):
+            return "duplicate"
+        return _record(session, source, digest, received, "invalid", "form_mismatch")
+    return receive_booking(session, source, payload, digest)
 
 
 def _require_live(session: Session, source: IntegrationSource) -> None:

@@ -97,7 +97,9 @@ class ProviderRequirements(Output):
 
 class ConnectionProviderItem(Output):
     provider: str
-    family: Literal["social", "advertising", "conversions", "commerce", "public", "forms", "test"]
+    family: Literal[
+        "social", "advertising", "conversions", "commerce", "public", "forms", "bookings", "test"
+    ]
     lane: Literal["authorized", "guided", "public_profile", "import"]
     availability: Literal["available", "test_accounts_only", "not_enabled", "plan_limit_reached"]
     reason: Literal["switched_off", "rules_not_current"] | None

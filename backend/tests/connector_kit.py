@@ -95,6 +95,8 @@ class Subject:
     public: str | None = None
     # For a forms connection (021-A3.2): a form of the granted account with ts_ref.
     forms: str | None = None
+    # For a bookings connection (021-A4.1): the user URI the grant's account answers.
+    bookings: str | None = None
 
     def _ready(self, step: str) -> None:
         hook = self.prepare.get(step)
@@ -148,7 +150,7 @@ def check_manifest_entry(entry: ProviderManifest, settings: Settings) -> None:
     if entry.family == "advertising":
         assert {spec.storage for spec in capability.stream_specs()} == {"advertising"}
     assert capability.reader == (entry.family == "public")
-    assert capability.intake == (entry.family == "forms")
+    assert capability.intake == (entry.family in {"forms", "bookings"})
     if capability.intake:
         assert not streams and not capability.delivery and not capability.reader
         assert capability.named_account is None and capability.refresh
@@ -359,7 +361,7 @@ def check_reader(subject: Subject, granted: TokenGrant) -> None:
 # 021-A3.2: a forms connection lists its account's forms, reads one form's hidden fields and
 # region, and registers then removes a webhook on it; a throttle surfaces as an error.
 def check_forms(subject: Subject, granted: TokenGrant) -> None:
-    if not subject.provider.capability.intake:
+    if not subject.provider.capability.intake or subject.bookings is not None:
         assert subject.forms is None
         return
     assert subject.forms is not None, "a forms connection needs a form to read"
@@ -377,6 +379,28 @@ def check_forms(subject: Subject, granted: TokenGrant) -> None:
     subject.throttle()
     with pytest.raises(ProviderError) as raised:
         provider.list_forms(token)
+    assert raised.value.kind in {ErrorKind.RATE_LIMITED, ErrorKind.RETRYABLE}
+
+
+# 021-A4.1: a bookings connection answers its user, creates a subscription for that user once
+# per URL and deletes it again; a throttle surfaces as an error.
+def check_bookings(subject: Subject, granted: TokenGrant) -> None:
+    if subject.bookings is None:
+        return
+    assert subject.provider.capability.intake and subject.forms is None
+    provider, token = subject.provider, granted.access_token
+    user = provider.current_user(token)
+    assert user.user_uri == subject.bookings
+    url = "https://hooks.example.test/integrations/calendly/isk_" + "k" * 43
+    subscription = provider.create_subscription(token, user, url, "whsec_" + "s" * 43)
+    with pytest.raises(ProviderError) as raised:
+        provider.create_subscription(token, user, url, "whsec_" + "t" * 43)
+    assert raised.value.provider_code == "subscription_exists"
+    assert provider.delete_subscription(token, subscription) is True
+    assert provider.delete_subscription(token, subscription) is True
+    subject.throttle()
+    with pytest.raises(ProviderError) as raised:
+        provider.current_user(token)
     assert raised.value.kind in {ErrorKind.RATE_LIMITED, ErrorKind.RETRYABLE}
 
 
@@ -438,6 +462,7 @@ def behavior_checks(subject: Subject) -> None:
     check_rate_limit(subject, granted)
     check_reader(subject, granted)
     check_forms(subject, granted)
+    check_bookings(subject, granted)
     check_refresh(subject, granted)
     check_revocation(subject, check_grant(subject))
 

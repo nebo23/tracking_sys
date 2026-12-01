@@ -133,6 +133,7 @@ def test_settings_fail_closed(settings, tmp_path):
         "synthetic_shopify",
         "synthetic_instagram_public",
         "synthetic_typeform",
+        "synthetic_calendly",
     }
     base = {"database_password": "synthetic", "_env_file": None}
     with pytest.raises(ValidationError):

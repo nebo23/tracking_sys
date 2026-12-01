@@ -4,6 +4,8 @@ import { expect, test, type Page } from '@playwright/test';
 
 import {
   bookingCreated,
+  calendlyInvitee,
+  calendlyPost,
   clickfunnelsPost,
   clickfunnelsSubmission,
   dealStage,
@@ -15,7 +17,14 @@ import {
 } from './support/collect.ts';
 import { newPerson, registered, signedInBrowser, withAgency } from './support/people.ts';
 import { stack } from './support/stack.ts';
-import { answerAtProvider, defineStandInTypeformForm, standInDataset, standInTypeformWebhooks, withClient } from './support/tenants.ts';
+import {
+  answerAtProvider,
+  defineStandInTypeformForm,
+  standInCalendlySubscriptions,
+  standInDataset,
+  standInTypeformWebhooks,
+  withClient,
+} from './support/tenants.ts';
 
 // The integrations are switched on in the disposable stack. Nothing calls Paymob, Cal.com or Meta:
 // the journey signs its own synthetic callbacks with the secrets this run issues, and the Meta
@@ -70,6 +79,31 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     await page.reload();
     await expect(figure(page, 'Bookings', 'Scheduled')).toHaveText('1');
     await expect(figure(page, 'Bookings', 'Linked to a visitor')).toHaveText('0');
+  });
+
+  await test.step('a Calendly user is connected and Connect creates its bookings subscription (021-A4.1)', async () => {
+    const account = `cal-${Date.now()}`;
+    await answerAtProvider(page, { provider: 'synthetic_calendly', account, label: 'Olive calls' });
+    await page.getByRole('region', { name: 'Calendly bookings' }).getByRole('button', { name: 'Connect Calendly' }).click();
+    const connect = page.getByRole('dialog', { name: 'Connect an account' });
+    await connect.getByRole('button', { name: 'Continue to the provider' }).click();
+    await expect(page).toHaveURL(/\/integrations\?tab=bookings/);
+    await page.getByRole('region', { name: 'Calendly bookings' }).getByRole('button', { name: 'Receive Calendly bookings' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Receive Calendly bookings' });
+    await dialog.getByRole('button', { name: 'Add source' }).click();
+    const setup = page.getByRole('dialog', { name: 'Calendly Olive calls in Calendly' });
+    await expect(setup.getByText('continuity: { calendly: true }', { exact: true })).toBeVisible();
+    await setup.getByRole('button', { name: 'Done' }).click();
+    await expect(rowWith(page, 'Calendly Olive calls').getByText('Olive calls', { exact: true })).toBeVisible();
+    const subscription = standInCalendlySubscriptions().find((item) => item[1] === account);
+    expect(subscription).toBeDefined();
+    const [, , address, key] = subscription as [string, string, string, string];
+    expect(address).toMatch(new RegExp(`^${stack.apiOrigin}/integrations/calendly/isk_`));
+    expect((await calendlyPost(address, key, calendlyInvitee(`INV${Date.now()}`, account))).status).toBe(200);
+    expect((await calendlyPost(address, `${key}x`, calendlyInvitee('INVFORGED', account))).status).toBe(401);
+    expect(await page.content()).not.toContain(key);
+    await page.reload();
+    await expect(figure(page, 'Bookings', 'Scheduled')).toHaveText('2');
   });
 
   await test.step('a Tally form is bound to its form and accepts only its signed submissions (021-A3.1)', async () => {

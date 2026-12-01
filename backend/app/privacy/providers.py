@@ -87,6 +87,9 @@ REVIEW_021A32 = date(2027, 12, 1)
 # Specification 021-A3.3 verification (D-122 WA-3) and the annual review it sets.
 VERIFIED_021A33 = date(2026, 12, 1)
 REVIEW_021A33 = date(2027, 12, 1)
+# Specification 021-A4.1 verification (D-122 WA-4) and the annual review it sets.
+VERIFIED_021A41 = date(2026, 12, 1)
+REVIEW_021A41 = date(2027, 12, 1)
 
 RULES: tuple[ProviderRule, ...] = (
     ProviderRule(
@@ -397,6 +400,45 @@ RULES: tuple[ProviderRule, ...] = (
         VERIFIED_021A33,
         RuleStatus.CURRENT,
         REVIEW_021A33,
+    ),
+    ProviderRule(
+        "calendly",
+        "calendly.oauth_api",
+        "credential.token",
+        "Sealed access and rotating refresh tokens of the person's own Calendly user while the "
+        "bookings connection is active; the user ID and name only, never an email (021-A4.1)",
+        "Disconnect, reconnect, agency closure or the operator purge revoke and destroy the "
+        "tokens and disable the connection's Calendly sources",
+        "Authorization code with PKCE S256 (required) and the client secret by HTTP Basic; "
+        "two-hour access tokens; refresh tokens revoked by their use; POST /oauth/revoke",
+        "users:read for the user and organization; webhooks:write only to create and delete the "
+        "user's own subscription of invitee.created and invitee.canceled with Connect's URL and "
+        "key; scheduled_events:read for those events; no read of events or invitees otherwise",
+        ("fact-sheet-021-a4-1-calendly section 1",),
+        "021-A4.1, 020",
+        VERIFIED_021A41,
+        RuleStatus.CURRENT,
+        REVIEW_021A41,
+    ),
+    ProviderRule(
+        "calendly",
+        "calendly.webhooks",
+        "booking.record",
+        "Booking IDs (the invitee UUID), event type, schedule and status only, 13 months after "
+        "the last update (D-068 E9); a lead link only through the embed's continuity handoff "
+        "(021-A2.2); no invitee name, email, answers, location or tracking values",
+        "Workspace deletion (017); the source is disabled to stop intake; subject erasure clears "
+        "the link",
+        "Calendly-Webhook-Signature (t and the hex HMAC-SHA256 of t and the body) under the "
+        "subscription's key or the app's key, 180-second window, over HTTPS (020); the "
+        "subscription's creator must be the connected user",
+        "The client's own Calendly user and the subscription Connect created; a booking is never "
+        "revenue",
+        ("fact-sheet-021-a4-1-calendly sections 1 and 2",),
+        "021-A4.1, 020",
+        VERIFIED_021A41,
+        RuleStatus.CURRENT,
+        REVIEW_021A41,
     ),
     ProviderRule(
         "whatsapp",

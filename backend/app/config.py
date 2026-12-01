@@ -40,6 +40,7 @@ CUSTOMER_ACCESS_PROVIDERS = (
     "shopify",
     "instagram_public",
     "typeform",
+    "calendly",
 )
 
 
@@ -241,6 +242,15 @@ class Settings(DatabaseSettings):
     connector_typeform_enabled: bool = False
     typeform_client_id: str = ""
     typeform_client_secret: SecretStr = SecretStr("")
+    # Calendly bookings (specification 021-A4.1, D-122 WA-4): the OAuth app's client ID and
+    # secret stay in ignored .env; the adapter is registered only while switched on and the
+    # calendly.oauth_api and calendly.webhooks rules are current. Calendly also generates one
+    # webhook signing key for the whole OAuth app; it is accepted beside each subscription's
+    # own key when set (fact sheet 021-A4.1, section 1).
+    connector_calendly_enabled: bool = False
+    calendly_client_id: str = ""
+    calendly_client_secret: SecretStr = SecretStr("")
+    calendly_webhook_signing_key: SecretStr = SecretStr("")
     # Paymob payments (specification 015-B, D-067 decision D12). The Paymob source type stays
     # off unless explicitly enabled, and it is usable only while the payments.processor_records
     # and paymob.accept provider rules are current. Merchant HMAC secrets are entered through
@@ -515,6 +525,20 @@ class Settings(DatabaseSettings):
                 and 8 <= len(secret) <= 256
             ):
                 raise ValueError("The Typeform connector requires the app's client ID and secret.")
+        if self.connector_calendly_enabled:
+            client = self.calendly_client_id
+            secret = self.calendly_client_secret.get_secret_value()
+            if not (
+                client.isascii()
+                and client.isprintable()
+                and client.strip() == client
+                and 1 <= len(client) <= 128
+                and secret.isascii()
+                and secret.isprintable()
+                and secret.strip() == secret
+                and 8 <= len(secret) <= 256
+            ):
+                raise ValueError("The Calendly connector requires the app's client ID and secret.")
         if self.whatsapp_enabled:
             secrets = (
                 self.whatsapp_app_secret.get_secret_value(),

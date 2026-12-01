@@ -123,6 +123,13 @@ Every adapter goes through the H1 catalog, manifest and conformance kit (HE-04),
    - Calendly connects by OAuth through the 009 runtime, and Connect creates the organization or user subscription with its own signing key.
    - The Cal.com reconciliation re-verifies the 015-D booking identity, reschedule, cancellation and consent cases against current `main`, without duplicating the adapter.
    - Migration: `0041` (kind and provider constraints).
+   - As built (unit A4.1, 2026-12-01; see the [fact sheet](fact-sheet-021-a4-1-calendly.md)):
+     - The migration is `0042_calendly_bookings`, with a `bookings` connector family.
+     - A user-scope subscription of `invitee.created` and `invitee.canceled` is created per source. A Calendly user has one active source at a time.
+     - Calendly's PKCE is required, so S256 is used.
+     - The paired cancellation of a reschedule is ignored.
+     - Both the subscription's key and the app's key are accepted, because Calendly does not state which one signs.
+     - No-show events are not read.
 8. **Status.** Public documentation read. Fixtures, the owner check (a free Calendly account), customer access and production are not started.
 
 ## 6. A4.2 GoHighLevel

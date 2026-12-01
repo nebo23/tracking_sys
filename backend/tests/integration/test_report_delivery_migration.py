@@ -15,7 +15,7 @@ from app.config import BACKEND_ROOT
 
 pytestmark = pytest.mark.integration
 CONFIG = Config(str(BACKEND_ROOT / "alembic.ini"))
-HEAD = "0041_clickfunnels_forms"
+HEAD = "0042_calendly_bookings"
 PREVIOUS = "0031_saas_plans"
 NEW_TABLES = (
     "report_exports",

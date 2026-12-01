@@ -17,7 +17,7 @@ import { connectionErrors } from './errors';
 import { leaveForProvider } from './leaveForProvider';
 import { ProviderMark } from './ProviderMark';
 import type { ConnectionPlace } from './pendingConnection';
-import { accountOffers, datasetOffers, formsOffers, isForms, isReader, isStore, readerOffers, type Offer } from './providers';
+import { accountOffers, bookingsOffers, datasetOffers, formsOffers, isBookings, isForms, isReader, isStore, readerOffers, type Offer } from './providers';
 
 interface ConnectDialogProps {
   agencyId: string;
@@ -29,9 +29,10 @@ interface ConnectDialogProps {
   /**
    * What is offered: on the Connections page the accounts Connect reads or the readers of public
    * profiles (021-IG-P); on the Integrations page the datasets of its conversions or, with
-   * "forms", the form tools of its Forms tab (021-A3.2).
+   * "forms", the form tools of its Forms tab (021-A3.2), or with "bookings" the booking tools of
+   * its Bookings tab (021-A4.1).
    */
-  offering?: 'accounts' | 'readers' | 'forms';
+  offering?: 'accounts' | 'readers' | 'forms' | 'bookings';
 }
 
 /** Why an offer cannot be chosen now, in one sentence (021-H1). */
@@ -84,7 +85,8 @@ export function ConnectDialog({ agencyId, clientId, clientName, onClose, place =
   const catalog = useQuery(connectionProvidersQuery(agencyId, clientId));
   const readers = offering === 'readers' && place === 'connections';
   const forms = offering === 'forms' && place === 'integrations';
-  const offerable = forms ? formsOffers : place === 'integrations' ? datasetOffers : readers ? readerOffers : accountOffers;
+  const bookings = offering === 'bookings' && place === 'integrations';
+  const offerable = forms ? formsOffers : bookings ? bookingsOffers : place === 'integrations' ? datasetOffers : readers ? readerOffers : accountOffers;
   const offers = catalog.data ? offerable(catalog.data) : [];
   const [chosen, setChosen] = useState<string | null>(null);
   const [account, setAccount] = useState('');
@@ -107,6 +109,7 @@ export function ConnectDialog({ agencyId, clientId, clientName, onClose, place =
           ...(isStore(input.provider) ? { store: true as const } : {}),
           ...(isReader(input.provider) ? { reader: true as const } : {}),
           ...(isForms(input.provider) ? { forms: true as const } : {}),
+          ...(isBookings(input.provider) ? { bookings: true as const } : {}),
         }),
       ),
     onError: (failure) => setProblem(describeError(failure, connectionErrors)),
@@ -155,7 +158,7 @@ export function ConnectDialog({ agencyId, clientId, clientName, onClose, place =
       <p className="u-secondary">
         {/* A dataset receives what Connect sends; it is not read. */}
         <FormattedMessage
-          id={place === 'integrations' ? 'connections.connect.leadDataset' : readers ? 'connections.connect.leadReader' : 'connections.connect.lead'}
+          id={forms || bookings ? 'connections.connect.leadTool' : place === 'integrations' ? 'connections.connect.leadDataset' : readers ? 'connections.connect.leadReader' : 'connections.connect.lead'}
           values={{ client: clientName }}
         />
       </p>

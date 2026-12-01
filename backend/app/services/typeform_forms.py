@@ -90,7 +90,11 @@ def connection_token(
     client_id: UUID,
     connection_id: UUID,
     now: datetime,
+    *,
+    providers: tuple[str, ...] = FORMS_PROVIDERS,
 ) -> tuple[FormsApi, str]:
+    """The intake connection's provider and access token; providers names the family that the
+    caller accepts (Typeform forms by default, Calendly bookings for 021-A4.1)."""
     from app.services.connectors import _live_secrets, _open, _store_refreshed
 
     keyring = require_token_keys(settings)
@@ -108,7 +112,7 @@ def connection_token(
             .with_for_update(key_share=True)
             .execution_options(populate_existing=True)
         )
-        if connection is None or connection.provider not in FORMS_PROVIDERS:
+        if connection is None or connection.provider not in providers:
             raise IntegrationError("connection_not_found", 404)
         if connection.status != "active":
             raise IntegrationError("connection_inactive", 409)
@@ -223,13 +227,14 @@ def disable_connection_sources(session: Session, connection_id: UUID, now: datet
     ).rowcount
 
 
-# Whether a public key names a Typeform source that exists but no longer takes deliveries.
-def retired_source(session: Session, public_key: str) -> bool:
+# Whether a public key names a source of this kind (Typeform, or Calendly for 021-A4.1) that
+# exists but no longer takes deliveries.
+def retired_source(session: Session, public_key: str, kind: str = "typeform") -> bool:
     return (
         session.scalar(
             select(IntegrationSource.id).where(
                 IntegrationSource.public_key == public_key,
-                IntegrationSource.kind == "typeform",
+                IntegrationSource.kind == kind,
             )
         )
         is not None

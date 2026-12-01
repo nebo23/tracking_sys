@@ -117,6 +117,7 @@ def _event(
     occurred: Any,
     token: Any = None,
     reference: Any = None,
+    reference_check: bool = True,
 ) -> Event:
     ref = _ref(item.get(fields["ref"]))
     previous = _ref(item.get(fields["previous"])) if kind == "rescheduled" else None
@@ -131,6 +132,11 @@ def _event(
     if (start is not None and start_at is None) or (end is not None and end_at is None):
         raise Invalid("invalid_booking")
     event_type = item.get(fields["event_type"])
+    # A Calendly reference is the invitee URI, which the continuity store validates itself.
+    if reference_check:
+        reference = _reference(reference)
+    elif not isinstance(reference, str):
+        reference = None
     return Event(
         kind,
         ref,
@@ -140,7 +146,7 @@ def _event(
         start_at,
         end_at,
         _token(token),
-        _reference(reference),
+        reference,
     )
 
 
@@ -178,6 +184,69 @@ def parse_calcom(body: Mapping[str, Any]) -> Event:
         reference = field.get("value") if isinstance(field, Mapping) else field
     occurred = body.get("createdAt") or item.get("createdAt")
     return _event(kind, item, CALCOM_FIELDS, occurred, reference=reference)
+
+
+# A verified Calendly delivery (021-A4.1, fact sheet section 1): invitee.created and
+# invitee.canceled carry the invitee in payload. The booking ID is the invitee's UUID; a new
+# invitee with old_invitee is a reschedule of that invitee. Calendly also cancels the old invitee
+# of a reschedule with rescheduled true; that cancellation is not a cancellation of the booking and
+# is ignored, whichever of the two deliveries comes first. The reference is the invitee URI, which
+# redeems the continuity handoff the tracker sent from the embed (021-A2.2); the name, email,
+# answers, location and tracking values are never read.
+CALENDLY_EVENTS = {"invitee.created": "created", "invitee.canceled": "cancelled"}
+CALENDLY_INVITEE = re.compile(
+    r"https://api[.]calendly[.]com/(?:api/v2/)?scheduled_events/[A-Za-z0-9-]{1,64}"
+    r"/invitees/([A-Za-z0-9-]{1,64})"
+)
+CALENDLY_EVENT_TYPE = re.compile(r"https://api[.]calendly[.]com/event_types/([A-Za-z0-9-]{1,64})")
+
+
+def _invitee(value: Any) -> str | None:
+    match = CALENDLY_INVITEE.fullmatch(value) if isinstance(value, str) else None
+    return match.group(1) if match else None
+
+
+def parse_calendly(body: Mapping[str, Any]) -> Event:
+    kind = CALENDLY_EVENTS.get(body.get("event"))
+    if kind is None:
+        raise Unsupported("unsupported_event")
+    item = body.get("payload")
+    if not isinstance(item, Mapping):
+        raise Invalid("invalid_booking")
+    if kind == "cancelled" and item.get("rescheduled") is True:
+        raise Unsupported("unsupported_event")
+    ref = _invitee(item.get("uri"))
+    previous = _invitee(item.get("old_invitee")) if kind == "created" else None
+    if ref is None or (
+        item.get("old_invitee") is not None and kind == "created" and previous is None
+    ):
+        raise Invalid("invalid_booking")
+    scheduled = item.get("scheduled_event")
+    scheduled = scheduled if isinstance(scheduled, Mapping) else {}
+    event_type = scheduled.get("event_type")
+    match = CALENDLY_EVENT_TYPE.fullmatch(event_type) if isinstance(event_type, str) else None
+    fields = {
+        "ref": "id",
+        "previous": "previous_id",
+        "start": "start_at",
+        "end": "end_at",
+        "event_type": "event_type",
+    }
+    shaped = {
+        "id": ref,
+        "previous_id": previous,
+        "start_at": scheduled.get("start_time"),
+        "end_at": scheduled.get("end_time"),
+        "event_type": match.group(1) if match else None,
+    }
+    return _event(
+        "rescheduled" if previous is not None else kind,
+        shaped,
+        fields,
+        body.get("created_at"),
+        reference=item.get("uri") if kind == "created" else None,
+        reference_check=False,
+    )
 
 
 # A booking of the signed webhook contract: {"type": "booking.<kind>", "id", "occurred_at",

@@ -77,9 +77,11 @@ def test_the_manifest_states_the_rules_the_purge_and_the_customer_access_names()
         "shopify",
         "instagram_public",
         "typeform",
+        "calendly",
     ]
     assert LIVE_RULES["instagram_public"] == ("meta.platform_data", "instagram.business_discovery")
     assert LIVE_RULES["typeform"] == ("typeform.oauth_api", "typeform.webhooks")
+    assert LIVE_RULES["calendly"] == ("calendly.oauth_api", "calendly.webhooks")
     assert connectors.LIVE_RULES is LIVE_RULES
     assert set(CUSTOMER_ACCESS_PROVIDERS) == set(LIVE_RULES)
     assert set(PURGEABLE) == {"youtube", "synthetic_youtube"}
