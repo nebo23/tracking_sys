@@ -735,6 +735,7 @@
   "audit.action.payment_source.updated": "Changed a payment source",
   "audit.action.payment_source.secret_replaced": "Replaced the secret of a payment source",
   "audit.action.payment_source.overlap_confirmed": "Confirmed that a payment source does not receive a store's payments",
+  "audit.action.payment_source.reconciled": "Read back a Stripe source's last days of payments",
   "audit.action.commerce_gateway.updated": "Chose who records a store's payment method",
   "audit.action.commerce_gateway.no_overlap": "Confirmed that a store's payment method does not reach a payment source",
   "audit.action.public_profile.added": "Added a public Instagram profile",

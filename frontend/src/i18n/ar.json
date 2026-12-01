@@ -735,6 +735,7 @@
   "audit.action.payment_source.updated": "غيَّر مصدر مدفوعات",
   "audit.action.payment_source.secret_replaced": "استبدل سر مصدر مدفوعات",
   "audit.action.payment_source.overlap_confirmed": "أكد أن مصدر مدفوعات لا يستلم مدفوعات متجر",
+  "audit.action.payment_source.reconciled": "أعاد قراءة مدفوعات الأيام الأخيرة لمصدر Stripe",
   "audit.action.commerce_gateway.updated": "اختار من يسجّل طريقة دفع في متجر",
   "audit.action.commerce_gateway.no_overlap": "أكد أن طريقة دفع في متجر لا تصل إلى مصدر مدفوعات",
   "audit.action.public_profile.added": "أضاف حساب إنستغرام عامًا",
