@@ -25,6 +25,8 @@ export interface PendingConnection {
   reader?: true;
   /** A forms account (021-A3.2) returns to the Forms tab of the Integrations page. */
   forms?: true;
+  /** A bookings account (021-A4.1) returns to the Bookings tab of the Integrations page. */
+  bookings?: true;
 }
 
 export const pendingConnection = {
@@ -42,7 +44,7 @@ export const pendingConnection = {
       if (stored === null) return null;
       const value: unknown = JSON.parse(stored);
       if (typeof value !== 'object' || value === null) return null;
-      const { agencyId, clientId, place, store, reader, forms } = value as Record<string, unknown>;
+      const { agencyId, clientId, place, store, reader, forms, bookings } = value as Record<string, unknown>;
       if (!isIdentifier(agencyId) || !isIdentifier(clientId)) return null;
       return {
         agencyId,
@@ -51,6 +53,7 @@ export const pendingConnection = {
         ...(store === true ? { store } : {}),
         ...(reader === true ? { reader } : {}),
         ...(forms === true ? { forms } : {}),
+        ...(bookings === true ? { bookings } : {}),
       };
     } catch {
       return null;

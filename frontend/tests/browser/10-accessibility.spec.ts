@@ -457,7 +457,12 @@ for (const look of looks) {
       await expect(page.locator('main table tbody tr').first()).toBeVisible();
       await expect(page.locator('main .a-figures').first()).toBeVisible();
       found.push(...(await findings(page, 'bookings and CRM')));
-      await cardAction.first().click();
+      // 021-A4.1: the Calendly card comes first; its connect dialog is checked without leaving.
+      await page.locator('section[aria-labelledby="calendly-title"] .c-card__header .c-btn--secondary').click();
+      await expect(dialog(page)).toBeVisible();
+      found.push(...(await findings(page, 'connect Calendly dialog')));
+      await leave();
+      await page.locator('section[aria-labelledby="integration-sources-title"] .c-card__header .c-btn--secondary').click();
       await dialogSubmit(page).click();
       await expect(dialog(page).locator('.c-field__error').first()).toBeVisible();
       found.push(...(await findings(page, 'source dialog with errors')));

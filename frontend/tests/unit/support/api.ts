@@ -267,6 +267,7 @@ export const providerCatalog = (given: Record<string, Partial<CatalogItem>> = {}
     catalogEntry('shopify', 'commerce', 'guided', { account: 'shop' }),
     catalogEntry('instagram_public', 'public', 'authorized', { account_types: ['business', 'creator'] }),
     catalogEntry('typeform', 'forms', 'authorized'),
+    catalogEntry('calendly', 'bookings', 'authorized'),
     ...extra,
   ].map((item) => ({ ...item, ...given[item.provider] }));
 

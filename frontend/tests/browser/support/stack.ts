@@ -392,7 +392,8 @@ export interface StandInAccount {
     | 'synthetic_meta_ads'
     | 'synthetic_shopify'
     | 'synthetic_instagram_public'
-    | 'synthetic_typeform';
+    | 'synthetic_typeform'
+    | 'synthetic_calendly';
   /** The account's identifier at the stand-in provider. */
   account: string;
   /** The name the provider gives the account, as a person knows it. */
@@ -520,6 +521,21 @@ export function defineTypeformForm(python: string, backendEnvironment: BackendEn
 export function typeformWebhooks(python: string, backendEnvironment: BackendEnvironment, form: string): Array<[string, string, string, boolean]> {
   const printed = run(python, ['-c', typeformHooks, form], { cwd: backendRoot, env: { ...neutralEnvironment(), ...backendEnvironment } }, 'The webhooks');
   return JSON.parse(printed.trim().split(/\r?\n/).at(-1) ?? '[]') as Array<[string, string, string, boolean]>;
+}
+
+// The webhook subscriptions Connect created at the stand-in Calendly (021-A4.1):
+// [uuid, account, url, signing key].
+const calendlyHooks = `
+import json
+from app.config import Settings
+from app.services.connectors import build_providers
+stand_in = build_providers(Settings())["synthetic_calendly"]
+print(json.dumps(stand_in.subscriptions()))
+`;
+
+export function calendlySubscriptions(python: string, backendEnvironment: BackendEnvironment): Array<[string, string, string, string]> {
+  const printed = run(python, ['-c', calendlyHooks], { cwd: backendRoot, env: { ...neutralEnvironment(), ...backendEnvironment } }, 'The subscriptions');
+  return JSON.parse(printed.trim().split(/\r?\n/).at(-1) ?? '[]') as Array<[string, string, string, string]>;
 }
 
 export interface StandInStoreOrder {

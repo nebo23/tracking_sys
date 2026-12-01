@@ -58,6 +58,9 @@ const presentations: Record<string, Presentation> = {
   // 021-A3.2 (D-122 WA-2): a Typeform account, on whose chosen forms Connect registers a webhook.
   typeform: { name: 'provider.typeform', reads: 'provider.typeform.reads', glyph: null, family: 'forms', synthetic: false },
   synthetic_typeform: { name: 'provider.synthetic_typeform', reads: 'provider.synthetic.reads', glyph: null, family: 'forms', synthetic: true },
+  // 021-A4.1 (D-122 WA-4): a Calendly user, on whose bookings Connect creates a webhook subscription.
+  calendly: { name: 'provider.calendly', reads: 'provider.calendly.reads', glyph: null, family: 'bookings', synthetic: false },
+  synthetic_calendly: { name: 'provider.synthetic_calendly', reads: 'provider.synthetic.reads', glyph: null, family: 'bookings', synthetic: true },
 };
 
 const STORE = /^[a-z0-9][a-z0-9-]{0,99}\.myshopify\.com$/;
@@ -147,11 +150,15 @@ const shown = (item: ConnectionProviderItem) => syntheticProvidersEnabled || !it
 
 /** What the Connections page offers: the accounts whose data Connect reads, connectable ones first. */
 export const accountOffers = (catalog: readonly ConnectionProviderItem[]): Offer[] =>
-  ordered(catalog.filter((item) => shown(item) && item.family !== 'conversions' && item.family !== 'public' && item.family !== 'forms').map(offerOf));
+  ordered(catalog.filter((item) => shown(item) && item.family !== 'conversions' && item.family !== 'public' && item.family !== 'forms' && item.family !== 'bookings').map(offerOf));
 
 /** What the Forms tab offers: the form tools whose forms Connect registers a webhook on (021-A3.2). */
 export const formsOffers = (catalog: readonly ConnectionProviderItem[]): Offer[] =>
   ordered(catalog.filter((item) => shown(item) && item.family === 'forms').map(offerOf));
+
+/** What the Bookings tab offers: the booking tools on whose user Connect creates a webhook subscription (021-A4.1). */
+export const bookingsOffers = (catalog: readonly ConnectionProviderItem[]): Offer[] =>
+  ordered(catalog.filter((item) => shown(item) && item.family === 'bookings').map(offerOf));
 
 /** What the Public profiles section offers: the readers of public profiles (021-IG-P). */
 export const readerOffers = (catalog: readonly ConnectionProviderItem[]): Offer[] =>
@@ -179,6 +186,9 @@ export const isReader = (provider: string): boolean => presentations[provider]?.
 
 /** True for a forms account (021-A3.2), whose forms the Forms tab binds to Typeform sources. */
 export const isForms = (provider: string): boolean => presentations[provider]?.family === 'forms';
+
+/** True for a bookings account (021-A4.1), whose bookings the Bookings tab receives through a Calendly source. */
+export const isBookings = (provider: string): boolean => presentations[provider]?.family === 'bookings';
 
 /** True for a connection that conversion destinations can send to. */
 export const isDataset = (provider: string): boolean => presentations[provider]?.family === 'conversions';

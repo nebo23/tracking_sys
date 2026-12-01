@@ -22,10 +22,12 @@ from typing import Literal
 from app.commerce import shopify_api
 from app.config import Settings
 from app.connectors import (
+    calendly,
     instagram,
     instagram_public,
     meta_ads,
     synthetic,
+    synthetic_calendly,
     synthetic_instagram,
     synthetic_instagram_public,
     synthetic_meta_ads,
@@ -44,8 +46,11 @@ from app.connectors.synthetic_shopify import capability as store_capability
 # conversions dataset that Connect sends to, a store's orders and payments, or a reader of
 # public profiles (021-IG-P) that holds no data of its own, or a forms account on whose forms
 # Connect registers a webhook (021-A3.2). "test" is the provider-neutral runtime stand-in of
-# specification 009.
-Family = Literal["social", "advertising", "conversions", "commerce", "public", "forms", "test"]
+# specification 009. "bookings" is a booking tool, on whose user Connect creates a webhook
+# subscription (021-A4.1).
+Family = Literal[
+    "social", "advertising", "conversions", "commerce", "public", "forms", "bookings", "test"
+]
 # How a person connects (hybrid connect engine, section 6.1): an authorization at the provider,
 # an authorization that also names an account, a public profile read without the account
 # holder's login, or an import.
@@ -176,6 +181,18 @@ MANIFESTS: tuple[ProviderManifest, ...] = (
         lambda settings: synthetic_typeform.CAPABILITY,
         synthetic=True,
     ),
+    # 021-A4.1 (D-122 WA-4): the stand-in of the Calendly bookings connection.
+    ProviderManifest(
+        "synthetic_calendly",
+        "bookings",
+        "authorized",
+        _synthetic_switch,
+        lambda settings: synthetic_calendly.SyntheticCalendlyProvider(
+            _state(settings, "-calendly")
+        ),
+        lambda settings: synthetic_calendly.CAPABILITY,
+        synthetic=True,
+    ),
     # The live adapters, each off by default and registered only while its rules are current:
     # Instagram (010-C, D-055), YouTube (011-C, D-060), the Meta advertising and conversions
     # adapters (014-D, D-064) and Shopify (021-B1.1, D-118).
@@ -278,6 +295,19 @@ MANIFESTS: tuple[ProviderManifest, ...] = (
         lambda settings: typeform.CAPABILITY,
         rules=("typeform.oauth_api", "typeform.webhooks"),
         twin="synthetic_typeform",
+    ),
+    # 021-A4.1 (D-122 WA-4): Calendly bookings; Connect creates the user's webhook subscription.
+    ProviderManifest(
+        "calendly",
+        "bookings",
+        "authorized",
+        lambda settings: settings.connector_calendly_enabled,
+        lambda settings: calendly.CalendlyProvider(
+            settings.calendly_client_id, settings.calendly_client_secret.get_secret_value()
+        ),
+        lambda settings: calendly.CAPABILITY,
+        rules=("calendly.oauth_api", "calendly.webhooks"),
+        twin="synthetic_calendly",
     ),
 )
 

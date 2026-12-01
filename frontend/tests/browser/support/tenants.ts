@@ -5,6 +5,7 @@ import type { Page } from '@playwright/test';
 import { expectStatus, send, signedIn, type Person, type Signed } from './api.ts';
 import {
   approveAtProvider,
+  calendlySubscriptions,
   defineAdAccount,
   definePublicProfile,
   defineStore,
@@ -117,6 +118,12 @@ export function defineStandInTypeformForm(account: string, form: string, title: 
 export function standInTypeformWebhooks(form: string): Array<[string, string, string, boolean]> {
   const { python, backend } = runningStack();
   return typeformWebhooks(python, backend, form);
+}
+
+/** The webhook subscriptions Connect created at the stand-in Calendly: [uuid, account, url, key] (021-A4.1). */
+export function standInCalendlySubscriptions(): Array<[string, string, string, string]> {
+  const { python, backend } = runningStack();
+  return calendlySubscriptions(python, backend);
 }
 
 /** A Paymob source of the client, made through the API by its owner. Returns its id. */

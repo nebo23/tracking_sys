@@ -30,7 +30,7 @@ export function ConnectionCompletePage() {
       ? { failed: error, ...(pending.store ? { store: true as const } : {}), ...(pending.reader ? { reader: true as const } : {}) }
       : { outcome: result, connection };
     if (pending.place === 'integrations') {
-      void navigate({ to: '/agencies/$agencyId/clients/$clientId/integrations', params, search: { tab: pending.forms ? 'forms' : 'conversions', ...search }, replace: true });
+      void navigate({ to: '/agencies/$agencyId/clients/$clientId/integrations', params, search: { tab: pending.forms ? 'forms' : pending.bookings ? 'bookings' : 'conversions', ...search }, replace: true });
     } else {
       void navigate({ to: '/agencies/$agencyId/clients/$clientId/connections', params, search, replace: true });
     }

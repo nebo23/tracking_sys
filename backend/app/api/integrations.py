@@ -21,6 +21,7 @@ from app.api.schemas import ErrorResponse, Input, Output
 from app.security import now_utc
 from app.services.access import resolve_scope
 from app.services.auth import enforce_rate_limit
+from app.services.calendly_bookings import register_subscription, remove_subscription
 from app.services.collection import require_token_keys
 from app.services.integrations import (
     CrmRuleAdmin,
@@ -34,12 +35,14 @@ from app.services.integrations import (
     live_secrets,
     live_source,
     receive_booking,
+    receive_calendly,
     receive_clickfunnels,
     receive_deal,
     receive_tally,
     receive_typeform,
     require_kind,
     verify_calcom,
+    verify_calendly,
     verify_clickfunnels,
     verify_signed,
     verify_tally,
@@ -63,11 +66,12 @@ CALLBACK_RESPONSES = {
 
 
 class SourceInput(Input):
-    kind: Literal["cal_com", "signed_webhook", "tally", "typeform", "clickfunnels"]
+    kind: Literal["cal_com", "signed_webhook", "tally", "typeform", "clickfunnels", "calendly"]
     name: Annotated[str, Field(min_length=1, max_length=200)]
     secret: ClientSecret | None = None
     # 021-A3.1 and A3.2: the Tally or Typeform form this source accepts (the ID in the form's
     # address); a Typeform form also names the forms connection whose account holds it.
+    # 021-A4.1: a Calendly source names only its bookings connection.
     form_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9]{1,32}$")] | None = None
     connection_id: UUID | None = None
     # 021-A3.3: a ClickFunnels source's workspace ID travels in form_id; it may name a funnel.
@@ -154,7 +158,8 @@ def _view(source) -> SourceView:
         name=source.name,
         status=source.status,
         callback_path=callback_path(source),
-        form_id=source.provider_ref,
+        # 021-A4.1: a Calendly source's provider_ref is its subscription, not a form.
+        form_id=source.provider_ref if source.kind != "calendly" else None,
         connection_id=source.connection_id,
         funnel_id=source.provider_scope,
         created_at=source.created_at,
@@ -185,7 +190,18 @@ def create_integration_source(
         funnel_id=data.funnel_id,
     )
     warnings: list[Literal["hidden_field_missing"]] = []
-    if admin.registered_secret is not None:
+    if admin.registered_secret is not None and source.kind == "calendly":
+        # 021-A4.1: create the subscription last, so nothing else can fail after Calendly has it.
+        register_subscription(
+            request.app.state.engine,
+            request.app.state.settings,
+            request.app.state.connector_providers,
+            source,
+            admin.registered_secret,
+            now_utc(),
+        )
+        session.flush()  # keep the subscription's UUID through the refresh below
+    elif admin.registered_secret is not None:
         # 021-A3.2: register the webhook last, so nothing else can fail after Typeform has it.
         registered = register_webhook(
             request.app.state.engine,
@@ -275,13 +291,18 @@ def update_integration_source(
     if data.status == "disabled":
         before = admin._source(agency_id, client_id, source_id).status
     source = admin.update(agency_id, client_id, source_id, name=data.name, status=data.status)
-    if source.kind == "typeform":
+    if source.kind in {"typeform", "calendly"}:
         engine, settings = request.app.state.engine, request.app.state.settings
         registry = request.app.state.connector_providers
+        register, remove = (
+            (register_subscription, remove_subscription)
+            if source.kind == "calendly"
+            else (register_webhook, remove_webhook)
+        )
         if admin.registered_secret is not None:
-            register_webhook(engine, settings, registry, source, admin.registered_secret, now_utc())
+            register(engine, settings, registry, source, admin.registered_secret, now_utc())
         elif data.status == "disabled" and before == "active":
-            remove_webhook(engine, settings, registry, source, now_utc())
+            remove(engine, settings, registry, source, now_utc())
     return _view(source)
 
 
@@ -618,3 +639,48 @@ def read_deals(
             limit=limit,
         )
     )
+
+
+# Calendly invitee.created and invitee.canceled (021-A4.1, WA-4): Calendly-Webhook-Signature,
+# t=<seconds>,v1=<hex HMAC-SHA256 of "t.body">, under the key Connect gave the subscription or,
+# when configured, the OAuth app's key, within 180 seconds. A delivery to a source that was turned
+# off, or whose connection was disconnected, answers 410; an unknown key answers 401.
+@callback_router.post(
+    "/calendly/{public_key}",
+    response_model=Received,
+    responses={
+        **CALLBACK_RESPONSES,
+        410: {"model": ErrorResponse, "description": "The source no longer takes deliveries."},
+    },
+    openapi_extra={
+        "requestBody": {"required": True, "content": {"application/json": {"schema": {}}}},
+        "parameters": [
+            {
+                "name": "Calendly-Webhook-Signature",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string"},
+                "description": "t=<unix seconds>,v1=<hex HMAC-SHA256 of '<t>.<body>'>",
+            }
+        ],
+    },
+)
+def calendly_callback(
+    public_key: str, request: Request, session: SessionDep, body: RawBody
+) -> Received:
+    try:
+        source, secrets, now = _source(request, session, "calendly", public_key)
+    except IntegrationError as error:
+        if error.status == 401 and retired_source(session, public_key, "calendly"):
+            raise IntegrationError("source_gone", 410) from None
+        raise
+    app_key = request.app.state.settings.calendly_webhook_signing_key.get_secret_value()
+    keys = [*secrets, app_key] if app_key else secrets
+    try:
+        payload = verify_calendly(
+            body, request.headers.get("calendly-webhook-signature"), keys, now
+        )
+    except Unverifiable as error:
+        raise IntegrationError("invalid_signature", 401) from error
+    receive_calendly(session, source, payload, body_digest(body))
+    return Received(status="received")

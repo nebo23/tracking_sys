@@ -44,11 +44,15 @@ SOURCE_FK = (
         "integration_sources.id",
     ],
 )
-KINDS = ("cal_com", "signed_webhook", "tally", "typeform", "clickfunnels")
+KINDS = ("cal_com", "signed_webhook", "tally", "typeform", "clickfunnels", "calendly")
+# The kinds whose deliveries are bookings (015-D; Calendly from 021-A4.1, 0042).
+BOOKING_PROVIDERS = ("cal_com", "signed_webhook", "calendly")
 PUBLIC_KEY = "^isk_[A-Za-z0-9_-]{43}$"
 TALLY_FORM = "^[A-Za-z0-9]{3,32}$"
 TYPEFORM_FORM = "^[A-Za-z0-9]{1,32}$"
 CF_ID = "^[0-9]{1,19}$"
+# 021-A4.1: the UUID of the Calendly webhook subscription Connect created.
+CALENDLY_RESOURCE = "^[A-Za-z0-9-]{1,64}$"
 DELIVERY_OUTCOMES = ("applied", "duplicate", "ignored", "invalid")
 DELIVERY_REASONS = (
     "unsupported_event",
@@ -95,11 +99,16 @@ class IntegrationSource(Base):
         CheckConstraint(f"public_key ~ '{PUBLIC_KEY}'", name="valid_public_key"),
         # 021-A3.1 (0038) and 021-A3.2 (0040): a Tally or Typeform source is bound to one form
         # ID; other kinds have none.
+        # 021-A4.1 (0042): a Calendly source keeps the UUID of the subscription Connect created,
+        # set in the transaction that creates the source.
         CheckConstraint(
-            "(kind IN ('tally', 'typeform', 'clickfunnels')) = (provider_ref IS NOT NULL) "
+            "(kind = 'calendly' "
+            "OR (kind IN ('tally', 'typeform', 'clickfunnels')) = (provider_ref IS NOT NULL)) "
             f"AND (kind <> 'tally' OR provider_ref ~ '{TALLY_FORM}') "
             f"AND (kind <> 'typeform' OR provider_ref ~ '{TYPEFORM_FORM}') "
-            f"AND (kind <> 'clickfunnels' OR provider_ref ~ '{CF_ID}')",
+            f"AND (kind <> 'clickfunnels' OR provider_ref ~ '{CF_ID}') "
+            "AND (kind <> 'calendly' OR provider_ref IS NULL "
+            f"OR provider_ref ~ '{CALENDLY_RESOURCE}')",
             name="valid_provider_ref",
         ),
         # 021-A3.3 (0041): a ClickFunnels source may name one funnel; no other kind has one.
@@ -123,8 +132,17 @@ class IntegrationSource(Base):
             "connection_id",
             postgresql_where=text("connection_id IS NOT NULL"),
         ),
+        # 021-A4.1 (0042): a Calendly source belongs to the bookings connection on whose user
+        # Connect created its subscription, and only one active Calendly source has a connection.
         CheckConstraint(
-            "(kind = 'typeform') = (connection_id IS NOT NULL)", name="valid_connection"
+            "(kind IN ('typeform', 'calendly')) = (connection_id IS NOT NULL)",
+            name="valid_connection",
+        ),
+        Index(
+            "uq_integration_sources_calendly_connection",
+            "connection_id",
+            unique=True,
+            postgresql_where=text("kind = 'calendly' AND status = 'active'"),
         ),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
@@ -211,7 +229,7 @@ class Booking(Base):
         ForeignKeyConstraint(*SOURCE_FK),
         UniqueConstraint("agency_id", "client_id", "id", name="uq_bookings_scope"),
         Index("ix_bookings_client_updated", "client_id", "updated_at"),
-        CheckConstraint(f"provider IN ({_values(KINDS)})", name="valid_provider"),
+        CheckConstraint(f"provider IN ({_values(BOOKING_PROVIDERS)})", name="valid_provider"),
         CheckConstraint(f"status IN ({_values(BOOKING_STATUSES)})", name="valid_status"),
         CheckConstraint("reschedule_count >= 0", name="valid_reschedules"),
         CheckConstraint("(subject_id IS NULL) = (linked_at IS NULL)", name="valid_link"),
@@ -251,7 +269,7 @@ class BookingEvent(Base):
         Index("ix_booking_events_source_ref", "source_id", "ref"),
         Index("ix_booking_events_source_previous", "source_id", "previous_ref"),
         CheckConstraint(f"kind IN ({_values(EVENT_KINDS)})", name="valid_kind"),
-        CheckConstraint(f"provider IN ({_values(KINDS)})", name="valid_provider"),
+        CheckConstraint(f"provider IN ({_values(BOOKING_PROVIDERS)})", name="valid_provider"),
         CheckConstraint(
             "(kind = 'rescheduled') = (previous_ref IS NOT NULL) "
             "AND (previous_ref IS NULL OR previous_ref <> ref)",

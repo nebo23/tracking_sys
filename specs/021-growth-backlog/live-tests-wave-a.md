@@ -14,7 +14,7 @@ Each unit adds its entry when its pull request opens. An entry lists what to cre
   4. Copy the support summary.
 - **Expected:** the check reads "Received by Connect" within a few seconds, the console answers `received`, and the summary holds only steps, states and reason codes (no address, key or capability). Running the command again answers `used`.
 - **Remove:** nothing to remove; ended probes are deleted by the lifecycle job.
-- **Not yet:** the Calendly booking association (`continuity: { calendly: true }`) is tested with unit A4.1.
+- **Later:** the Calendly booking association (`continuity: { calendly: true }`) is tested in the A4.1 entry.
 
 ## A3.1: Tally forms
 
@@ -43,3 +43,25 @@ Each unit adds its entry when its pull request opens. An entry lists what to cre
 - **Steps:** follow [the ClickFunnels live-check guide](../../docs/engineering/live-checks/clickfunnels.md): the webhook endpoint with `form_submission.created`, the source with the workspace ID and the secret shown once, one opt-in without and one with a reference from `tracker.continuityReference("clickfunnels")`.
 - **Expected:** only the opt-in with the reference becomes a lead; a wrong secret or a stale timestamp answers 401; no contact is stored. Record the delivered envelope's fields.
 - **Remove:** delete the endpoint in ClickFunnels and turn the source off.
+
+## A4.1: Calendly bookings
+
+- **Needs:**
+  - a free Calendly account with a test event type;
+  - an OAuth app in Calendly's developer portal with the redirect `https://localhost/connectors/oauth/callback` (its client ID, secret and webhook signing key are shown once);
+  - the owner's HTTPS tunnel;
+  - the tracked test page with tracker 0.7.0 or later.
+- **`.env`:** `TRACKING_CONNECTOR_CALENDLY_ENABLED=true`, `TRACKING_CALENDLY_CLIENT_ID`, `TRACKING_CALENDLY_CLIENT_SECRET`, `TRACKING_CALENDLY_WEBHOOK_SIGNING_KEY` and `TRACKING_INTEGRATIONS_PUBLIC_ORIGIN`.
+- **Approval:** creating the subscription is a write to the owner's own Calendly account, so this check needs the owner's approval (D-120 (4)).
+- **Steps:** follow [the Calendly live-check guide](../../docs/engineering/live-checks/calendly.md):
+  1. Connect Calendly and receive its bookings.
+  2. Book once on Calendly's page, first without the app key, to learn which key Calendly signs with.
+  3. Book once through the embed with `continuity: { calendly: true }`.
+  4. Reschedule that booking, cancel it, then turn the source off.
+- **Expected:**
+  - Only the embedded booking is linked.
+  - The reschedule moves the same booking, and the cancellation that Calendly pairs with the reschedule is ignored.
+  - No invitee detail is stored.
+  - Calendly lists no subscription after the source is turned off.
+  - Record which key signed the deliveries.
+- **Remove:** disconnect Calendly in Connect; Connect revokes its tokens.

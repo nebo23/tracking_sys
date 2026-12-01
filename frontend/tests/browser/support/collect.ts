@@ -80,6 +80,37 @@ export function typeformResponse(token: string, formId: string): unknown {
   };
 }
 
+/** Posts a body signed as Calendly signs it: t=<seconds>,v1=<hex HMAC-SHA256 of "t.body"> (021-A4.1). */
+export async function calendlyPost(address: string, key: string, body: unknown): Promise<Response> {
+  const raw = JSON.stringify(body);
+  const stamp = String(Math.floor(Date.now() / 1000));
+  const signature = `t=${stamp},v1=${createHmac('sha256', key).update(`${stamp}.${raw}`).digest('hex')}`;
+  return fetch(address, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Calendly-Webhook-Signature': signature }, body: raw });
+}
+
+/** A Calendly booking of the connected user, made outside the embed: it is recorded without a visitor. */
+export function calendlyInvitee(invitee: string, account: string): unknown {
+  const start = new Date(Date.now() + 2 * 86_400_000);
+  const event = 'https://api.calendly.com/scheduled_events/EVT0000000000001';
+  return {
+    event: 'invitee.created',
+    created_at: new Date().toISOString(),
+    created_by: `https://api.calendly.com/users/${account}`,
+    payload: {
+      uri: `${event}/invitees/${invitee}`,
+      status: 'active',
+      rescheduled: false,
+      old_invitee: null,
+      scheduled_event: {
+        uri: event,
+        start_time: start.toISOString(),
+        end_time: new Date(start.getTime() + 1_800_000).toISOString(),
+        event_type: 'https://api.calendly.com/event_types/TYPE000000000001',
+      },
+    },
+  };
+}
+
 /** Posts a body signed as ClickFunnels signs it: the hex HMAC-SHA256 of "timestamp.body" (021-A3.3). */
 export async function clickfunnelsPost(address: string, secret: string, body: unknown): Promise<Response> {
   const raw = JSON.stringify(body);

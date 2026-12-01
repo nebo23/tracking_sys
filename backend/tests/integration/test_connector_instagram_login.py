@@ -62,6 +62,7 @@ def live(authenticated_world, api, tmp_path, monkeypatch):
         "synthetic_shopify",
         "synthetic_instagram_public",
         "synthetic_typeform",
+        "synthetic_calendly",
     }
     lab.public = api.new_client(lab.config)
     return lab

@@ -63,7 +63,8 @@ def test_0023_and_0024_privileges(db):
         for privilege in ("DELETE", "TRUNCATE"):
             assert not _privilege(db, "tracking_app", table, privilege), (table, privilege)
     allowed = {
-        "integration_sources": {"name", "status", "updated_at"},
+        # 021-A4.1 (0042): a Calendly source turned on again keeps its new subscription UUID.
+        "integration_sources": {"name", "status", "updated_at", "provider_ref"},
         "integration_source_secrets": {"retires_at"},
         "bookings": {
             "status",

@@ -658,3 +658,95 @@ describe('a ClickFunnels source (021-A3.3)', () => {
     expect(bookings.queryByText('Webinar opt-in')).not.toBeInTheDocument();
   });
 });
+
+describe('Calendly bookings (021-A4.1)', () => {
+  const account = connection({ id: 'd4444444-4444-4444-8444-444444444444', provider: 'calendly', account: { external_account_id: 'KITUSER0000000001', label: 'Olive calls' }, last_successful_sync_at: null });
+  const calendly = {
+    id: 'a9999999-9999-4999-8999-999999999991',
+    kind: 'calendly',
+    name: 'Discovery calls',
+    status: 'active',
+    form_id: null,
+    funnel_id: null,
+    connection_id: account.id,
+    callback_path: `/integrations/calendly/isk_${'L'.repeat(43)}`,
+    ...stamp,
+  };
+
+  it('connects a Calendly user from the Bookings tab and returns there', async () => {
+    const server = fakeApi(serving({ [`POST ${base}/connections`]: json(201, { authorization_url: 'https://auth.calendly.com/oauth/authorize?state=synthetic' }) }));
+    const user = userEvent.setup();
+    openApp(`${page}?tab=bookings`);
+
+    const calendlyCard = await card('Calendly bookings');
+    expect(await calendlyCard.findByText('Connect a Calendly user first; then Connect receives its bookings.')).toBeInTheDocument();
+    await user.click(calendlyCard.getByRole('button', { name: 'Connect Calendly' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Connect an account' }));
+    // Only booking tools are offered here, and the lead speaks of receiving, not of a dataset.
+    expect(dialog.getAllByRole('radio').map((item) => (item.closest('label') as HTMLElement).textContent)).toEqual([expect.stringContaining('Calendly')]);
+    expect(dialog.getByText(/allow Connect to receive what the tool sends/)).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
+    await waitFor(() => expect(goTo).toHaveBeenCalledWith('https://auth.calendly.com/oauth/authorize?state=synthetic'));
+    expect(server.sent(`POST ${base}/connections`)[0]?.body).toEqual({ provider: 'calendly' });
+    expect(pendingConnection.get()).toEqual({ agencyId: agency.id, clientId: client.id, place: 'integrations', bookings: true });
+  });
+
+  it('comes back from Calendly to the Bookings tab', async () => {
+    fakeApi(serving({ [`GET ${base}/connections`]: json(200, [dataset, account]) }));
+    pendingConnection.set({ agencyId: agency.id, clientId: client.id, place: 'integrations', bookings: true });
+    const { router } = openApp(`/connections/complete?result=connected&connection_id=${account.id}`);
+    await waitFor(() => expect(router.state.location.pathname).toBe(page));
+    expect(screen.getByRole('tab', { name: 'Bookings and CRM', selected: true })).toBeInTheDocument();
+  });
+
+  it('receives the bookings of a connected user, then says how the embed links a visitor', async () => {
+    const server = fakeApi(
+      serving({
+        [`GET ${base}/connections`]: json(200, [dataset, account]),
+        [`POST ${base}/integration-sources`]: json(201, { source: calendly, signing_secret: null }),
+      }),
+    );
+    const user = userEvent.setup();
+    openApp(`${page}?tab=bookings`);
+
+    await user.click(await (await card('Calendly bookings')).findByRole('button', { name: 'Receive Calendly bookings' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Receive Calendly bookings' }));
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    await waitFor(() =>
+      expect(server.sent(`POST ${base}/integration-sources`)[0]?.body).toEqual({ kind: 'calendly', name: 'Calendly Olive calls', connection_id: account.id }),
+    );
+    const setup = within(await screen.findByRole('dialog', { name: 'Discovery calls in Calendly' }));
+    expect(setup.getByText('continuity: { calendly: true }')).toBeInTheDocument();
+    expect(setup.getByText(/linked to the visitor once/)).toBeInTheDocument();
+    expect(setup.getByText(/the free plan included/)).toBeInTheDocument();
+    expect(setup.queryByRole('textbox')).toBeNull();
+  });
+
+  it('lists the source with its user in its own card, offers no second source for that user, and turns it off', async () => {
+    const server = fakeApi(
+      serving({
+        [`GET ${base}/connections`]: json(200, [dataset, account]),
+        [`GET ${base}/integration-sources`]: json(200, [calcom, calendly]),
+        [`PATCH ${base}/integration-sources/${calendly.id}`]: json(200, { ...calendly, status: 'disabled' }),
+      }),
+    );
+    const user = userEvent.setup();
+    openApp(`${page}?tab=bookings`);
+    const calendlyCard = await card('Calendly bookings');
+    expect(await calendlyCard.findByText('Discovery calls')).toBeInTheDocument();
+    expect(calendlyCard.getByText('Olive calls')).toBeInTheDocument();
+    // The user already has its active source: the card offers a new connection instead.
+    expect(calendlyCard.queryByRole('button', { name: 'Receive Calendly bookings' })).toBeNull();
+    expect(calendlyCard.getByRole('button', { name: 'Connect Calendly' })).toBeInTheDocument();
+    const sources = await card('Booking and CRM sources');
+    expect(await sources.findByText('Bookings')).toBeInTheDocument();
+    expect(sources.queryByText('Discovery calls')).not.toBeInTheDocument();
+    const menu = await menuOf(user, await rowOf('Discovery calls'), 'Discovery calls');
+    expect(menu.queryByRole('menuitem', { name: 'Replace secret' })).toBeNull();
+    await user.click(menu.getByRole('menuitem', { name: 'Turn off' }));
+    const confirm = within(await screen.findByRole('alertdialog'));
+    expect(confirm.getByText(/Connect deletes the Calendly subscription/)).toBeInTheDocument();
+    await user.click(confirm.getByRole('button', { name: 'Turn off' }));
+    await waitFor(() => expect(server.sent(`PATCH ${base}/integration-sources/${calendly.id}`)[0]?.body).toEqual({ status: 'disabled' }));
+  });
+});

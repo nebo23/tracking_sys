@@ -31,6 +31,8 @@ ROUTE_LIMITS: tuple[tuple[str, re.Pattern[str], int], ...] = (
     ("POST", re.compile(r"/integrations/typeform/[^/]+"), 262144),
     # 021-A3.3 (D-122 WA-3): ClickFunnels form submissions carry every input of the form.
     ("POST", re.compile(r"/integrations/clickfunnels/[^/]+"), 262144),
+    # 021-A4.1 (D-122 WA-4): Calendly invitee payloads carry answers, guests and memberships.
+    ("POST", re.compile(r"/integrations/calendly/[^/]+"), 262144),
 )
 
 
