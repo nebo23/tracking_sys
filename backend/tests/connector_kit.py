@@ -97,6 +97,10 @@ class Subject:
     forms: str | None = None
     # For a bookings connection (021-A4.1): the user URI the grant's account answers.
     bookings: str | None = None
+    # For a CRM connection (021-A4.2): the location the grant answers, an opportunity and an
+    # appointment the stand-in holds there, and the code of an agency-wide (Company) install,
+    # whose token is refused.
+    crm: tuple[str, str, str, Callable[[], str]] | None = None
 
     def _ready(self, step: str) -> None:
         hook = self.prepare.get(step)
@@ -150,7 +154,7 @@ def check_manifest_entry(entry: ProviderManifest, settings: Settings) -> None:
     if entry.family == "advertising":
         assert {spec.storage for spec in capability.stream_specs()} == {"advertising"}
     assert capability.reader == (entry.family == "public")
-    assert capability.intake == (entry.family in {"forms", "bookings"})
+    assert capability.intake == (entry.family in {"forms", "bookings", "crm"})
     if capability.intake:
         assert not streams and not capability.delivery and not capability.reader
         assert capability.named_account is None and capability.refresh
@@ -361,7 +365,11 @@ def check_reader(subject: Subject, granted: TokenGrant) -> None:
 # 021-A3.2: a forms connection lists its account's forms, reads one form's hidden fields and
 # region, and registers then removes a webhook on it; a throttle surfaces as an error.
 def check_forms(subject: Subject, granted: TokenGrant) -> None:
-    if not subject.provider.capability.intake or subject.bookings is not None:
+    if (
+        not subject.provider.capability.intake
+        or subject.bookings is not None
+        or subject.crm is not None
+    ):
         assert subject.forms is None
         return
     assert subject.forms is not None, "a forms connection needs a form to read"
@@ -401,6 +409,32 @@ def check_bookings(subject: Subject, granted: TokenGrant) -> None:
     subject.throttle()
     with pytest.raises(ProviderError) as raised:
         provider.current_user(token)
+    assert raised.value.kind in {ErrorKind.RATE_LIMITED, ErrorKind.RETRYABLE}
+
+
+# 021-A4.2: a CRM connection answers one location, refuses an agency-wide install, reads the
+# opportunity and appointment a webhook names (None when they no longer exist) and surfaces a
+# throttle as an error.
+def check_crm(subject: Subject, granted: TokenGrant) -> None:
+    if subject.crm is None:
+        return
+    assert subject.provider.capability.intake and subject.forms is subject.bookings is None
+    location, opportunity, appointment, company = subject.crm
+    assert (granted.external_account_id, granted.account_kind) == (location, "location")
+    provider, token = subject.provider, granted.access_token
+    refused = provider.exchange(code=company(), code_verifier=None, redirect_uri=REDIRECT)
+    assert refused.refusal == "location_required" and not refused.external_account_id
+    found = provider.opportunity(token, opportunity)
+    assert found is not None and found.opportunity_id == opportunity
+    assert found.location_id in (None, location) and found.pipeline_id and found.stage_id
+    booked = provider.appointment(token, appointment)
+    assert booked is not None and booked.appointment_id == appointment
+    assert booked.location_id in (None, location)
+    assert provider.opportunity(token, "KitMissing000000001") is None
+    assert provider.appointment(token, "KitMissing000000001") is None
+    subject.throttle()
+    with pytest.raises(ProviderError) as raised:
+        provider.opportunity(token, opportunity)
     assert raised.value.kind in {ErrorKind.RATE_LIMITED, ErrorKind.RETRYABLE}
 
 
@@ -463,6 +497,7 @@ def behavior_checks(subject: Subject) -> None:
     check_reader(subject, granted)
     check_forms(subject, granted)
     check_bookings(subject, granted)
+    check_crm(subject, granted)
     check_refresh(subject, granted)
     check_revocation(subject, check_grant(subject))
 

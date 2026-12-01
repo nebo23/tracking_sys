@@ -134,6 +134,7 @@ def test_settings_fail_closed(settings, tmp_path):
         "synthetic_instagram_public",
         "synthetic_typeform",
         "synthetic_calendly",
+        "synthetic_gohighlevel",
     }
     base = {"database_password": "synthetic", "_env_file": None}
     with pytest.raises(ValidationError):

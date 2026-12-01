@@ -9,6 +9,7 @@ import {
   defineAdAccount,
   definePublicProfile,
   defineStore,
+  putHighLevelOpportunity,
   runAttributionWorker,
   runConnectorWorker,
   stack,
@@ -124,6 +125,12 @@ export function standInTypeformWebhooks(form: string): Array<[string, string, st
 export function standInCalendlySubscriptions(): Array<[string, string, string, string]> {
   const { python, backend } = runningStack();
   return calendlySubscriptions(python, backend);
+}
+
+/** Puts an opportunity of a location at the stand-in HighLevel, with its pipeline, stage and status (021-A4.2). */
+export function putStandInOpportunity(location: string, opportunity: string, pipeline: string, stage: string, status: string): void {
+  const { python, backend } = runningStack();
+  putHighLevelOpportunity(python, backend, location, opportunity, pipeline, stage, status);
 }
 
 /** A Paymob source of the client, made through the API by its owner. Returns its id. */

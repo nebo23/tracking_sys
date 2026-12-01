@@ -638,6 +638,8 @@ describe('a ClickFunnels source (021-A3.3)', () => {
     const setup = within(await screen.findByRole('dialog', { name: 'Set up Webinar opt-in in ClickFunnels' }));
     expect(setup.getByRole('textbox', { name: 'Callback address' })).toHaveValue(`http://127.0.0.1:8000${clickfunnels.callback_path}`);
     expect(setup.getByText('form_submission.created')).toBeInTheDocument();
+    // 021-A3.3 review O-1: the step names the action that takes ClickFunnels' secret.
+    expect(setup.getByText('Replace secret').closest('li')).toHaveTextContent(/then enter it here with Replace secret in this source's menu\.$/);
     // D-129: the hidden input carries only the tracker's one-time reference, never a token.
     expect(setup.getByText('ts_ref').closest('li')).toHaveTextContent(/^In the opt-in form, add a hidden input named ts_ref\.$/);
     expect(setup.getByText('continuityReference("clickfunnels")').closest('li')).toHaveTextContent(/Never put a visitor's tracking token in the form or its address\./);
@@ -748,5 +750,109 @@ describe('Calendly bookings (021-A4.1)', () => {
     expect(confirm.getByText(/Connect deletes the Calendly subscription/)).toBeInTheDocument();
     await user.click(confirm.getByRole('button', { name: 'Turn off' }));
     await waitFor(() => expect(server.sent(`PATCH ${base}/integration-sources/${calendly.id}`)[0]?.body).toEqual({ status: 'disabled' }));
+  });
+});
+
+describe('HighLevel CRM (021-A4.2)', () => {
+  const account = connection({ id: 'd5555555-5555-4555-8555-555555555555', provider: 'gohighlevel', account: { external_account_id: 'LocAlpha0000000001', label: 'Olive sales' }, last_successful_sync_at: null });
+  const highlevel = {
+    id: 'a9999999-9999-4999-8999-999999999992',
+    kind: 'gohighlevel',
+    name: 'Sales pipeline',
+    status: 'active',
+    form_id: null,
+    funnel_id: null,
+    connection_id: account.id,
+    callback_path: '/integrations/gohighlevel/webhook',
+    ...stamp,
+  };
+
+  it('connects a sub-account from the Bookings tab and returns there', async () => {
+    const server = fakeApi(serving({ [`POST ${base}/connections`]: json(201, { authorization_url: 'https://marketplace.gohighlevel.com/oauth/chooselocation?state=synthetic' }) }));
+    const user = userEvent.setup();
+    openApp(`${page}?tab=bookings`);
+
+    const highlevelCard = await card('HighLevel CRM');
+    expect(await highlevelCard.findByText('Connect a HighLevel sub-account first; then Connect receives its events.')).toBeInTheDocument();
+    await user.click(highlevelCard.getByRole('button', { name: 'Connect HighLevel' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Connect an account' }));
+    // Only CRM accounts are offered here.
+    expect(dialog.getAllByRole('radio').map((item) => (item.closest('label') as HTMLElement).textContent)).toEqual([expect.stringContaining('HighLevel')]);
+    await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
+    await waitFor(() => expect(goTo).toHaveBeenCalledWith('https://marketplace.gohighlevel.com/oauth/chooselocation?state=synthetic'));
+    expect(server.sent(`POST ${base}/connections`)[0]?.body).toEqual({ provider: 'gohighlevel' });
+    expect(pendingConnection.get()).toEqual({ agencyId: agency.id, clientId: client.id, place: 'integrations', crm: true });
+  });
+
+  it('comes back from HighLevel to the Bookings tab', async () => {
+    fakeApi(serving({ [`GET ${base}/connections`]: json(200, [dataset, account]) }));
+    pendingConnection.set({ agencyId: agency.id, clientId: client.id, place: 'integrations', crm: true });
+    const { router } = openApp(`/connections/complete?result=connected&connection_id=${account.id}`);
+    await waitFor(() => expect(router.state.location.pathname).toBe(page));
+    expect(screen.getByRole('tab', { name: 'Bookings and CRM', selected: true })).toBeInTheDocument();
+  });
+
+  it('adds the source of a connected sub-account, then shows the one app-level address and the six events', async () => {
+    const server = fakeApi(
+      serving({
+        [`GET ${base}/connections`]: json(200, [dataset, account]),
+        [`POST ${base}/integration-sources`]: json(201, { source: highlevel, signing_secret: null }),
+      }),
+    );
+    const user = userEvent.setup();
+    openApp(`${page}?tab=bookings`);
+
+    await user.click(await (await card('HighLevel CRM')).findByRole('button', { name: 'Receive HighLevel events' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Receive HighLevel events' }));
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    await waitFor(() =>
+      expect(server.sent(`POST ${base}/integration-sources`)[0]?.body).toEqual({ kind: 'gohighlevel', name: 'HighLevel Olive sales', connection_id: account.id }),
+    );
+    const setup = within(await screen.findByRole('dialog', { name: 'Sales pipeline in HighLevel' }));
+    expect(setup.getByRole('textbox', { name: 'Callback address' })).toHaveValue('http://127.0.0.1:8000/integrations/gohighlevel/webhook');
+    expect(setup.getByText('OpportunityCreate, OpportunityStageUpdate, OpportunityStatusUpdate, AppointmentCreate, AppointmentUpdate, AppointmentDelete')).toBeInTheDocument();
+    expect(setup.getByText(/never moves a deal back/)).toBeInTheDocument();
+    expect(setup.getByText('won').closest('li')).toHaveTextContent(/add a stage rule with the opportunity's pipeline ID and the stage won\.$/);
+  });
+
+  it('says when the sub-account already sends to another source', async () => {
+    fakeApi(
+      serving({
+        [`GET ${base}/connections`]: json(200, [dataset, account]),
+        [`POST ${base}/integration-sources`]: refused(409, 'source_exists'),
+      }),
+    );
+    const user = userEvent.setup();
+    openApp(`${page}?tab=bookings`);
+    await user.click(await (await card('HighLevel CRM')).findByRole('button', { name: 'Receive HighLevel events' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Receive HighLevel events' }));
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    expect(await dialog.findByText('This sub-account already sends its events to an active source in Connect.')).toBeInTheDocument();
+  });
+
+  it('lists the source with its sub-account in its own card and turns it off', async () => {
+    const server = fakeApi(
+      serving({
+        [`GET ${base}/connections`]: json(200, [dataset, account]),
+        [`GET ${base}/integration-sources`]: json(200, [calcom, highlevel]),
+        [`PATCH ${base}/integration-sources/${highlevel.id}`]: json(200, { ...highlevel, status: 'disabled' }),
+      }),
+    );
+    const user = userEvent.setup();
+    openApp(`${page}?tab=bookings`);
+    const highlevelCard = await card('HighLevel CRM');
+    expect(await highlevelCard.findByText('Sales pipeline')).toBeInTheDocument();
+    expect(highlevelCard.getByText('Olive sales')).toBeInTheDocument();
+    expect(highlevelCard.queryByRole('button', { name: 'Receive HighLevel events' })).toBeNull();
+    const sources = await card('Booking and CRM sources');
+    expect(await sources.findByText('Bookings')).toBeInTheDocument();
+    expect(sources.queryByText('Sales pipeline')).not.toBeInTheDocument();
+    const menu = await menuOf(user, await rowOf('Sales pipeline'), 'Sales pipeline');
+    expect(menu.queryByRole('menuitem', { name: 'Replace secret' })).toBeNull();
+    await user.click(menu.getByRole('menuitem', { name: 'Turn off' }));
+    const confirm = within(await screen.findByRole('alertdialog'));
+    expect(confirm.getByText(/This sub-account's events stop being received/)).toBeInTheDocument();
+    await user.click(confirm.getByRole('button', { name: 'Turn off' }));
+    await waitFor(() => expect(server.sent(`PATCH ${base}/integration-sources/${highlevel.id}`)[0]?.body).toEqual({ status: 'disabled' }));
   });
 });

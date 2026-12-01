@@ -27,6 +27,8 @@ export interface PendingConnection {
   forms?: true;
   /** A bookings account (021-A4.1) returns to the Bookings tab of the Integrations page. */
   bookings?: true;
+  /** A CRM account (021-A4.2) returns to the Bookings tab too, where its HighLevel card is. */
+  crm?: true;
 }
 
 export const pendingConnection = {
@@ -44,7 +46,7 @@ export const pendingConnection = {
       if (stored === null) return null;
       const value: unknown = JSON.parse(stored);
       if (typeof value !== 'object' || value === null) return null;
-      const { agencyId, clientId, place, store, reader, forms, bookings } = value as Record<string, unknown>;
+      const { agencyId, clientId, place, store, reader, forms, bookings, crm } = value as Record<string, unknown>;
       if (!isIdentifier(agencyId) || !isIdentifier(clientId)) return null;
       return {
         agencyId,
@@ -54,6 +56,7 @@ export const pendingConnection = {
         ...(reader === true ? { reader } : {}),
         ...(forms === true ? { forms } : {}),
         ...(bookings === true ? { bookings } : {}),
+        ...(crm === true ? { crm } : {}),
       };
     } catch {
       return null;

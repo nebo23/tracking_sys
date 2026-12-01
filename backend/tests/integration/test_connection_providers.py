@@ -21,6 +21,7 @@ LIVE = [
     "instagram_public",
     "typeform",
     "calendly",
+    "gohighlevel",
 ]
 STAND_INS = [
     "synthetic",
@@ -32,6 +33,7 @@ STAND_INS = [
     "synthetic_instagram_public",
     "synthetic_typeform",
     "synthetic_calendly",
+    "synthetic_gohighlevel",
 ]
 
 
@@ -83,6 +85,8 @@ def test_members_with_client_read_see_the_catalog_before_the_click(lab) -> None:
     assert (found["typeform"]["family"], found["typeform"]["lane"]) == ("forms", "authorized")
     # 021-A4.1 (D-122 WA-4): a booking tool, on whose user Connect creates a subscription.
     assert (found["calendly"]["family"], found["calendly"]["lane"]) == ("bookings", "authorized")
+    # 021-A4.2 (D-122 WA-5): a CRM account whose opportunities and appointments Connect reads.
+    assert (found["gohighlevel"]["family"], found["gohighlevel"]["lane"]) == ("crm", "authorized")
     assert (found["youtube"]["family"], found["youtube"]["lane"]) == ("social", "authorized")
     assert found["meta_capi"]["family"] == "conversions"
     assert found["synthetic"]["family"] == "test"

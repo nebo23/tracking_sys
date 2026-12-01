@@ -93,8 +93,15 @@ CALLBACKS = {
     "typeform": "/integrations/typeform/{key}",
     "clickfunnels": "/integrations/clickfunnels/{key}",
     "calendly": "/integrations/calendly/{key}",
+    # 021-A4.2: HighLevel configures one webhook URL per app, so every HighLevel source shares
+    # this app-level route; an event reaches a source by its locationId.
+    "gohighlevel": "/integrations/gohighlevel/webhook",
 }
-Kind = Literal["cal_com", "signed_webhook", "tally", "typeform", "clickfunnels", "calendly"]
+Kind = Literal[
+    "cal_com", "signed_webhook", "tally", "typeform", "clickfunnels", "calendly", "gohighlevel"
+]
+# 021-A4.2: the kinds that belong to an intake connection of the connector runtime.
+CONNECTED_KINDS = frozenset({"typeform", "calendly", "gohighlevel"})
 
 
 class IntegrationError(Exception):
@@ -145,7 +152,18 @@ def kind_allowed(settings: Settings, kind: str, today: date) -> bool:
             settings.connector_typeform_enabled
             and feature_allowed(rule("typeform.webhooks"), today).allowed
         )
+    # 021-A4.2: HighLevel sources come from a CRM connection, live or the stand-in.
+    if kind == "gohighlevel":
+        return settings.connector_synthetic_state is not None or gohighlevel_live(settings, today)
     return False
+
+
+# Whether the live HighLevel connector may receive today: its switch and its webhook rule.
+def gohighlevel_live(settings: Settings, today: date) -> bool:
+    return (
+        settings.connector_gohighlevel_enabled
+        and feature_allowed(rule("gohighlevel.webhooks"), today).allowed
+    )
 
 
 def require_kind(settings: Settings, kind: str, today: date) -> None:
@@ -246,9 +264,9 @@ class IntegrationAdmin(TenancyService):
             pattern is not None and form_id is not None and not pattern.fullmatch(form_id)
         ):
             raise ValueError("A form source needs its form ID; other sources take none.")
-        if (kind in {"typeform", "calendly"}) != (connection_id is not None):
+        if (kind in CONNECTED_KINDS) != (connection_id is not None):
             raise ValueError(
-                "A Typeform or Calendly source needs its connection; others take none."
+                "A Typeform, Calendly or HighLevel source needs its connection; others take none."
             )
         if funnel_id is not None and (kind != "clickfunnels" or not CF_ID.fullmatch(funnel_id)):
             raise ValueError("Only a ClickFunnels source takes a funnel ID, of 1 to 19 digits.")
@@ -256,6 +274,12 @@ class IntegrationAdmin(TenancyService):
         if kind == "calendly":
             assert connection_id is not None
             self._calendly_free(connection_id, None)
+        if kind == "gohighlevel":
+            # 021-A4.2: the source receives the events of its connection's location, which no
+            # other active HighLevel source of the platform may receive.
+            assert connection_id is not None
+            form_id = self._crm_location(agency_id, client_id, connection_id)
+            self._location_free(form_id, None)
         keyring = require_token_keys(self.settings)
         source = IntegrationSource(
             id=uuid4(),
@@ -273,9 +297,11 @@ class IntegrationAdmin(TenancyService):
         self.session.add(source)
         self.session.flush()
         issued = None
-        if raw is None:
-            raw = issued = "whsec_" + new_token()
-        _store_secret(self.session, keyring, source, raw, 1)
+        # 021-A4.2: HighLevel signs with its own published key, so its source holds no secret.
+        if kind != "gohighlevel":
+            if raw is None:
+                raw = issued = "whsec_" + new_token()
+            _store_secret(self.session, keyring, source, raw, 1)
         self._audit(agency_id, "integration.created", "integration_source", source.id, client_id)
         # 021-A3.2: Connect registers the webhook itself with its own secret, which it never
         # shows; the caller registers it last (app.services.typeform_forms.register_webhook).
@@ -290,6 +316,41 @@ class IntegrationAdmin(TenancyService):
             select(IntegrationSource.id).where(
                 IntegrationSource.connection_id == connection_id,
                 IntegrationSource.kind == "calendly",
+                IntegrationSource.status == "active",
+                IntegrationSource.id != source_id if source_id is not None else true(),
+            )
+        )
+        if taken is not None:
+            raise IntegrationError("source_exists", 409)
+
+    # 021-A4.2: the location of an active CRM connection of the client; its sources receive that
+    # location's events.
+    def _crm_location(self, agency_id: UUID, client_id: UUID, connection_id: UUID) -> str:
+        from app.models.connectors import CRM_PROVIDERS
+
+        connection = self.session.scalar(
+            select(ConnectorConnection).where(
+                ConnectorConnection.agency_id == agency_id,
+                ConnectorConnection.client_id == client_id,
+                ConnectorConnection.id == connection_id,
+            )
+        )
+        if connection is None or connection.provider not in CRM_PROVIDERS:
+            raise IntegrationError("connection_not_found", 404)
+        if connection.status != "active" or not GHL_LOCATION.fullmatch(
+            connection.external_account_id or ""
+        ):
+            raise IntegrationError("connection_inactive", 409)
+        return connection.external_account_id
+
+    # 021-A4.2: one active HighLevel source per location in the whole platform, since one
+    # app-level URL receives every location's events (a partial unique index backs this check).
+    # The answer says only that the location is taken, never by whom.
+    def _location_free(self, location: str, source_id: UUID | None) -> None:
+        taken = self.session.scalar(
+            select(IntegrationSource.id).where(
+                IntegrationSource.provider_ref == location,
+                IntegrationSource.kind == "gohighlevel",
                 IntegrationSource.status == "active",
                 IntegrationSource.id != source_id if source_id is not None else true(),
             )
@@ -320,8 +381,9 @@ class IntegrationAdmin(TenancyService):
         self._manager(agency_id, write=True)
         self.get_client(agency_id, client_id)
         source = self._source(agency_id, client_id, source_id)
-        if source.kind in {"typeform", "calendly"}:
-            # The secret was registered with the webhook by Connect; it is not replaced by hand.
+        if source.kind in CONNECTED_KINDS:
+            # The secret was registered with the webhook by Connect, or (HighLevel) the provider
+            # signs with its own key; it is not replaced by hand.
             raise IntegrationError("secret_managed", 409)
         raw = _client_secret(source.kind, secret)
         keyring = require_token_keys(self.settings)
@@ -371,6 +433,15 @@ class IntegrationAdmin(TenancyService):
             if source.kind == "calendly":
                 assert source.connection_id is not None
                 self._calendly_free(source.connection_id, source.id)
+            # 021-A4.2: a HighLevel source turned on again needs its connection to be active and
+            # its location to be free of any other active source.
+            if source.kind == "gohighlevel":
+                assert source.connection_id is not None and source.provider_ref is not None
+                if self._crm_location(agency_id, client_id, source.connection_id) != (
+                    source.provider_ref
+                ):
+                    raise IntegrationError("connection_inactive", 409)
+                self._location_free(source.provider_ref, source.id)
             if source.kind in {"typeform", "calendly"}:
                 keyring = require_token_keys(self.settings)
                 versions = list(
@@ -1338,6 +1409,8 @@ def receive_typeform(
 
 
 CF_ID = re.compile(r"[0-9]{1,19}")
+# 021-A4.2: a HighLevel location ID, the provider_ref of a HighLevel source.
+GHL_LOCATION = re.compile(r"[A-Za-z0-9]{1,64}")
 CF_SIGNATURE = re.compile(r"[0-9a-fA-F]{64}")
 CF_TIMESTAMP = re.compile(r"[0-9]{1,12}")
 CF_TOLERANCE = 600

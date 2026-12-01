@@ -33,6 +33,8 @@ ROUTE_LIMITS: tuple[tuple[str, re.Pattern[str], int], ...] = (
     ("POST", re.compile(r"/integrations/clickfunnels/[^/]+"), 262144),
     # 021-A4.1 (D-122 WA-4): Calendly invitee payloads carry answers, guests and memberships.
     ("POST", re.compile(r"/integrations/calendly/[^/]+"), 262144),
+    # 021-A4.2 (D-122 WA-5): HighLevel events, the app-level route of every location.
+    ("POST", re.compile(r"/integrations/gohighlevel/webhook"), 262144),
 )
 
 

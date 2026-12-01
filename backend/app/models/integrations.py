@@ -44,15 +44,26 @@ SOURCE_FK = (
         "integration_sources.id",
     ],
 )
-KINDS = ("cal_com", "signed_webhook", "tally", "typeform", "clickfunnels", "calendly")
-# The kinds whose deliveries are bookings (015-D; Calendly from 021-A4.1, 0042).
-BOOKING_PROVIDERS = ("cal_com", "signed_webhook", "calendly")
+KINDS = (
+    "cal_com",
+    "signed_webhook",
+    "tally",
+    "typeform",
+    "clickfunnels",
+    "calendly",
+    "gohighlevel",
+)
+# The kinds whose deliveries are bookings (015-D; Calendly from 021-A4.1, 0042; HighLevel
+# appointments from 021-A4.2, 0043).
+BOOKING_PROVIDERS = ("cal_com", "signed_webhook", "calendly", "gohighlevel")
 PUBLIC_KEY = "^isk_[A-Za-z0-9_-]{43}$"
 TALLY_FORM = "^[A-Za-z0-9]{3,32}$"
 TYPEFORM_FORM = "^[A-Za-z0-9]{1,32}$"
 CF_ID = "^[0-9]{1,19}$"
 # 021-A4.1: the UUID of the Calendly webhook subscription Connect created.
 CALENDLY_RESOURCE = "^[A-Za-z0-9-]{1,64}$"
+# 021-A4.2: the HighLevel location (sub-account) a source receives the events of.
+GHL_LOCATION = "^[A-Za-z0-9]{1,64}$"
 DELIVERY_OUTCOMES = ("applied", "duplicate", "ignored", "invalid")
 DELIVERY_REASONS = (
     "unsupported_event",
@@ -69,6 +80,13 @@ DELIVERY_REASONS = (
     "reference_unknown",
     "reference_used",
     "reference_expired",
+    # 021-A4.2 (0043): the read-through of a HighLevel event found no object, read an object of
+    # another location or could not read with the location's token; an UNINSTALL turned the
+    # source off.
+    "object_missing",
+    "location_mismatch",
+    "read_failed",
+    "uninstalled",
 )
 # "merged" marks a chain whose events moved into an earlier chain; reads never show it.
 BOOKING_STATUSES = ("requested", "scheduled", "cancelled", "rejected", "completed", "merged")
@@ -101,14 +119,18 @@ class IntegrationSource(Base):
         # ID; other kinds have none.
         # 021-A4.1 (0042): a Calendly source keeps the UUID of the subscription Connect created,
         # set in the transaction that creates the source.
+        # 021-A4.2 (0043): a HighLevel source keeps its connection's location ID; only a Calendly
+        # source's value may change afterwards (a trigger, A4.1 review O-1).
         CheckConstraint(
             "(kind = 'calendly' "
-            "OR (kind IN ('tally', 'typeform', 'clickfunnels')) = (provider_ref IS NOT NULL)) "
+            "OR (kind IN ('tally', 'typeform', 'clickfunnels', 'gohighlevel')) "
+            "= (provider_ref IS NOT NULL)) "
             f"AND (kind <> 'tally' OR provider_ref ~ '{TALLY_FORM}') "
             f"AND (kind <> 'typeform' OR provider_ref ~ '{TYPEFORM_FORM}') "
             f"AND (kind <> 'clickfunnels' OR provider_ref ~ '{CF_ID}') "
             "AND (kind <> 'calendly' OR provider_ref IS NULL "
-            f"OR provider_ref ~ '{CALENDLY_RESOURCE}')",
+            f"OR provider_ref ~ '{CALENDLY_RESOURCE}') "
+            f"AND (kind <> 'gohighlevel' OR provider_ref ~ '{GHL_LOCATION}')",
             name="valid_provider_ref",
         ),
         # 021-A3.3 (0041): a ClickFunnels source may name one funnel; no other kind has one.
@@ -134,8 +156,9 @@ class IntegrationSource(Base):
         ),
         # 021-A4.1 (0042): a Calendly source belongs to the bookings connection on whose user
         # Connect created its subscription, and only one active Calendly source has a connection.
+        # 021-A4.2 (0043): a HighLevel source belongs to the CRM connection of its location.
         CheckConstraint(
-            "(kind IN ('typeform', 'calendly')) = (connection_id IS NOT NULL)",
+            "(kind IN ('typeform', 'calendly', 'gohighlevel')) = (connection_id IS NOT NULL)",
             name="valid_connection",
         ),
         Index(
@@ -143,6 +166,14 @@ class IntegrationSource(Base):
             "connection_id",
             unique=True,
             postgresql_where=text("kind = 'calendly' AND status = 'active'"),
+        ),
+        # 021-A4.2 (0043): one app-level URL receives every location's events, so a location has
+        # at most one active HighLevel source in the whole platform.
+        Index(
+            "uq_integration_sources_gohighlevel_location",
+            "provider_ref",
+            unique=True,
+            postgresql_where=text("kind = 'gohighlevel' AND status = 'active'"),
         ),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)

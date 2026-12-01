@@ -61,6 +61,9 @@ const presentations: Record<string, Presentation> = {
   // 021-A4.1 (D-122 WA-4): a Calendly user, on whose bookings Connect creates a webhook subscription.
   calendly: { name: 'provider.calendly', reads: 'provider.calendly.reads', glyph: null, family: 'bookings', synthetic: false },
   synthetic_calendly: { name: 'provider.synthetic_calendly', reads: 'provider.synthetic.reads', glyph: null, family: 'bookings', synthetic: true },
+  // 021-A4.2 (D-122 WA-5): a HighLevel sub-account, whose opportunities and appointments Connect reads when HighLevel reports a change.
+  gohighlevel: { name: 'provider.gohighlevel', reads: 'provider.gohighlevel.reads', glyph: null, family: 'crm', synthetic: false },
+  synthetic_gohighlevel: { name: 'provider.synthetic_gohighlevel', reads: 'provider.synthetic.reads', glyph: null, family: 'crm', synthetic: true },
 };
 
 const STORE = /^[a-z0-9][a-z0-9-]{0,99}\.myshopify\.com$/;
@@ -150,7 +153,7 @@ const shown = (item: ConnectionProviderItem) => syntheticProvidersEnabled || !it
 
 /** What the Connections page offers: the accounts whose data Connect reads, connectable ones first. */
 export const accountOffers = (catalog: readonly ConnectionProviderItem[]): Offer[] =>
-  ordered(catalog.filter((item) => shown(item) && item.family !== 'conversions' && item.family !== 'public' && item.family !== 'forms' && item.family !== 'bookings').map(offerOf));
+  ordered(catalog.filter((item) => shown(item) && item.family !== 'conversions' && item.family !== 'public' && item.family !== 'forms' && item.family !== 'bookings' && item.family !== 'crm').map(offerOf));
 
 /** What the Forms tab offers: the form tools whose forms Connect registers a webhook on (021-A3.2). */
 export const formsOffers = (catalog: readonly ConnectionProviderItem[]): Offer[] =>
@@ -159,6 +162,10 @@ export const formsOffers = (catalog: readonly ConnectionProviderItem[]): Offer[]
 /** What the Bookings tab offers: the booking tools on whose user Connect creates a webhook subscription (021-A4.1). */
 export const bookingsOffers = (catalog: readonly ConnectionProviderItem[]): Offer[] =>
   ordered(catalog.filter((item) => shown(item) && item.family === 'bookings').map(offerOf));
+
+/** What the HighLevel card of the Bookings tab offers: the CRM accounts whose events Connect reads through (021-A4.2). */
+export const crmOffers = (catalog: readonly ConnectionProviderItem[]): Offer[] =>
+  ordered(catalog.filter((item) => shown(item) && item.family === 'crm').map(offerOf));
 
 /** What the Public profiles section offers: the readers of public profiles (021-IG-P). */
 export const readerOffers = (catalog: readonly ConnectionProviderItem[]): Offer[] =>
@@ -189,6 +196,9 @@ export const isForms = (provider: string): boolean => presentations[provider]?.f
 
 /** True for a bookings account (021-A4.1), whose bookings the Bookings tab receives through a Calendly source. */
 export const isBookings = (provider: string): boolean => presentations[provider]?.family === 'bookings';
+
+/** True for a CRM account (021-A4.2), whose events the Bookings tab receives through a HighLevel source. */
+export const isCrm = (provider: string): boolean => presentations[provider]?.family === 'crm';
 
 /** True for a connection that conversion destinations can send to. */
 export const isDataset = (provider: string): boolean => presentations[provider]?.family === 'conversions';

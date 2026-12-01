@@ -1,4 +1,4 @@
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHash, createHmac, createPrivateKey, randomUUID, sign } from 'node:crypto';
 
 import { stack } from './stack.ts';
 
@@ -108,6 +108,37 @@ export function calendlyInvitee(invitee: string, account: string): unknown {
         event_type: 'https://api.calendly.com/event_types/TYPE000000000001',
       },
     },
+  };
+}
+
+// The stand-in HighLevel's Ed25519 key (021-A4.2): derived from the same public seed as the backend's
+// app.connectors.synthetic_gohighlevel, so its signatures are synthetic by definition. The API
+// accepts it only while the synthetic providers are configured, and only for their sources.
+const highLevelKey = createPrivateKey({
+  key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), createHash('sha256').update('connect-synthetic-gohighlevel-webhook-key-v1').digest()]),
+  format: 'der',
+  type: 'pkcs8',
+});
+
+/** Posts a body signed as HighLevel signs it, X-GHL-Signature with the base64 Ed25519 signature; a forged one signs other bytes. */
+export async function highLevelPost(address: string, body: unknown, forged = false): Promise<Response> {
+  const raw = JSON.stringify(body);
+  const signature = sign(null, Buffer.from(forged ? `${raw} ` : raw), highLevelKey).toString('base64');
+  return fetch(address, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-GHL-Signature': signature }, body: raw });
+}
+
+/** A HighLevel opportunity event: only a signal, since Connect reads the opportunity itself (021-A4.2). */
+export function highLevelOpportunity(location: string, opportunity: string): unknown {
+  return {
+    type: 'OpportunityStatusUpdate',
+    locationId: location,
+    id: opportunity,
+    status: 'open',
+    pipelineId: 'NotTrusted',
+    pipelineStageId: 'NotTrusted',
+    monetaryValue: 900,
+    name: 'Synthetic deal',
+    contactId: 'ContactSynthetic',
   };
 }
 

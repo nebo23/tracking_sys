@@ -23,6 +23,7 @@ from app.services.access import resolve_scope
 from app.services.auth import enforce_rate_limit
 from app.services.calendly_bookings import register_subscription, remove_subscription
 from app.services.collection import require_token_keys
+from app.services.gohighlevel_crm import receive_gohighlevel, signing_keys, verify_gohighlevel
 from app.services.integrations import (
     CrmRuleAdmin,
     IntegrationAdmin,
@@ -66,12 +67,15 @@ CALLBACK_RESPONSES = {
 
 
 class SourceInput(Input):
-    kind: Literal["cal_com", "signed_webhook", "tally", "typeform", "clickfunnels", "calendly"]
+    kind: Literal[
+        "cal_com", "signed_webhook", "tally", "typeform", "clickfunnels", "calendly", "gohighlevel"
+    ]
     name: Annotated[str, Field(min_length=1, max_length=200)]
     secret: ClientSecret | None = None
     # 021-A3.1 and A3.2: the Tally or Typeform form this source accepts (the ID in the form's
     # address); a Typeform form also names the forms connection whose account holds it.
-    # 021-A4.1: a Calendly source names only its bookings connection.
+    # 021-A4.1: a Calendly source names only its bookings connection; 021-A4.2: a HighLevel
+    # source names only its CRM connection, whose location it receives.
     form_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9]{1,32}$")] | None = None
     connection_id: UUID | None = None
     # 021-A3.3: a ClickFunnels source's workspace ID travels in form_id; it may name a funnel.
@@ -158,8 +162,9 @@ def _view(source) -> SourceView:
         name=source.name,
         status=source.status,
         callback_path=callback_path(source),
-        # 021-A4.1: a Calendly source's provider_ref is its subscription, not a form.
-        form_id=source.provider_ref if source.kind != "calendly" else None,
+        # 021-A4.1: a Calendly source's provider_ref is its subscription, not a form; 021-A4.2: a
+        # HighLevel source's is its location, which its connection already names.
+        form_id=source.provider_ref if source.kind not in {"calendly", "gohighlevel"} else None,
         connection_id=source.connection_id,
         funnel_id=source.provider_scope,
         created_at=source.created_at,
@@ -683,4 +688,59 @@ def calendly_callback(
     except Unverifiable as error:
         raise IntegrationError("invalid_signature", 401) from error
     receive_calendly(session, source, payload, body_digest(body))
+    return Received(status="received")
+
+
+# HighLevel events (021-A4.2, WA-5, D-133 (1)): one app-level URL for every location that
+# installed the owner's app. X-GHL-Signature must verify under HighLevel's published Ed25519 key
+# (or, in development and tests, the stand-in's key), over the raw body or its re-serialization;
+# the legacy RSA X-WH-Signature is not accepted. The event reaches its location's one active
+# source, whose connection reads the opportunity or appointment it names; an event of a location
+# without one is answered and nothing is stored. A temporary read failure answers 503 so that
+# HighLevel sends the event again.
+@callback_router.post(
+    "/gohighlevel/webhook",
+    response_model=Received,
+    responses={
+        401: {"model": ErrorResponse, "description": "Invalid signature."},
+        503: {"model": ErrorResponse, "description": "Not enabled, or HighLevel unavailable."},
+    },
+    openapi_extra={
+        "requestBody": {"required": True, "content": {"application/json": {"schema": {}}}},
+        "parameters": [
+            {
+                "name": "X-GHL-Signature",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string"},
+                "description": "base64 Ed25519 signature of the body under HighLevel's key",
+            }
+        ],
+    },
+)
+def gohighlevel_callback(request: Request, session: SessionDep, body: RawBody) -> Received:
+    settings = request.app.state.settings
+    now = now_utc()
+    require_kind(settings, "gohighlevel", now.date())
+    _limit(request, "integration-peer", request.client.host if request.client else "unknown")
+    try:
+        payload, provider, basis = verify_gohighlevel(
+            body, request.headers.get("x-ghl-signature"), signing_keys(settings, now.date())
+        )
+    except Unverifiable as error:
+        raise IntegrationError("invalid_signature", 401) from error
+    location = payload.get("locationId")
+    if isinstance(location, str):
+        _limit(request, "integration-key", ("ghl:" + location)[:100])
+    receive_gohighlevel(
+        session,
+        request.app.state.engine,
+        settings,
+        request.app.state.connector_providers,
+        payload,
+        provider,
+        basis,
+        body,
+        now,
+    )
     return Received(status="received")
