@@ -20,6 +20,7 @@ from gohighlevel_api import (
     CODE,
     COMPANY_CODE,
     LOCATION,
+    MIXED_CODE,
     OPPORTUNITY,
     FakeHighLevel,
 )
@@ -110,6 +111,9 @@ def test_an_agency_install_is_refused_without_reading_a_location(provider, fake)
     grant = provider.exchange(code=COMPANY_CODE, code_verifier=None, redirect_uri=REDIRECT)
     assert grant.refusal == "location_required" and grant.external_account_id == ""
     assert len(fake.calls) == 1
+    # The token type decides, even when the answer also names a location.
+    mixed = provider.exchange(code=MIXED_CODE, code_verifier=None, redirect_uri=REDIRECT)
+    assert mixed.refusal == "location_required" and mixed.external_account_id == ""
     with pytest.raises(ProviderError) as refused:
         provider.exchange(code="never-issued", code_verifier=None, redirect_uri=REDIRECT)
     assert refused.value.kind is ErrorKind.UNAUTHORIZED

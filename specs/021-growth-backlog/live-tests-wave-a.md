@@ -65,3 +65,12 @@ Each unit adds its entry when its pull request opens. An entry lists what to cre
   - Calendly lists no subscription after the source is turned off.
   - Record which key signed the deliveries.
 - **Remove:** disconnect Calendly in Connect; Connect revokes its tokens.
+
+## A4.2: HighLevel CRM
+
+- **Status:** deferred without spending (D-133 (3)): a HighLevel account with a sub-account is paid.
+- **Needs:** a HighLevel account with a sub-account holding a test pipeline and calendar; a Private Marketplace app installable by sub-accounts, with the redirect `https://localhost/connectors/oauth/callback`, the scopes `locations.readonly`, `opportunities.readonly` and `calendars/events.readonly`, and the app-level webhook URL `https://<tunnel>/integrations/gohighlevel/webhook` with six events; the owner's HTTPS tunnel.
+- **`.env`:** `TRACKING_CONNECTOR_GOHIGHLEVEL_ENABLED=true`, `TRACKING_GOHIGHLEVEL_CLIENT_ID` and `TRACKING_GOHIGHLEVEL_CLIENT_SECRET`; no webhook secret (HighLevel's own published key).
+- **Steps:** follow [the HighLevel live-check guide](../../docs/engineering/live-checks/gohighlevel.md): connect the sub-account, add its source, move an opportunity through stages to won with a stage rule, book, move, show and delete appointments, then uninstall the app.
+- **Expected:** one deal whose stage becomes `won` and counts as Won, payment not matched; one booking that follows the appointment; no contact, note or amount stored; after the uninstall the source is off and the connection asks to be connected again. Record the install link's parameters, the granted scopes and which signature basis matched.
+- **Remove:** uninstall the app from the sub-account and disconnect HighLevel in Connect.

@@ -8,7 +8,7 @@ Approved: GP-02 and WA-5 (D-122):
 - opportunities as CRM deals and appointments as bookings;
 - workflow webhooks are not accepted.
 
-Status: prepared while two unit pull requests are open (PR 34 and PR 36, the D-120 limit). Implementation starts when a slot frees. Nothing here called HighLevel or used a HighLevel account.
+Status: prepared while two unit pull requests are open (PR 34 and PR 36, the D-120 limit), then approved by D-133 (1) and built after both merged (section 4, [evidence](evidence-021-a4-2-gohighlevel.md)). Nothing here called HighLevel or used a HighLevel account; the live check is deferred without spending (D-133 (3)).
 
 ## 1. Facts
 
@@ -69,3 +69,21 @@ Status: prepared while two unit pull requests are open (PR 34 and PR 36, the D-1
 - **Webhook URL.** The proposal's per-source binding becomes routing by `locationId` on one app-level URL, because HighLevel configures one webhook URL per app. The location is still bound to one source, and another location's event still reaches no other client.
 - **Won status.** HighLevel states won as a status, not a stage. Recording the status as the stage keeps the approved stage-rule mechanism of 015-D, so no new rule kind is needed.
 - **Read-through.** The read-through calls are read-only, use the connection's own token, and fit HighLevel's limits.
+
+## 4. As built
+
+Built on `codex/spec-021a42-gohighlevel` after PR 36 merged, as D-133 (1) approves. No provider fact changed WA-5 or D-133.
+
+| Part | As built |
+|---|---|
+| Family | A new connector family `crm` (catalog, manifest, conformance kit `check_crm`, frontend offering). The capability is an intake one: no stream, no PKCE, refresh, `revocation_scope` `unsupported`, all three scopes required (`locations.readonly`, `opportunities.readonly`, `calendars/events.readonly`). |
+| Install link | `https://marketplace.gohighlevel.com/oauth/chooselocation` with `response_type`, `redirect_uri`, `client_id`, the space-separated `scope` and `state`. The live check records the parameters HighLevel's own link carries. |
+| Token | The code is exchanged with `user_type=Location`. An answer whose `userType` is not `Location` or that has no usable `locationId` is refused with `location_required` (the connect ends with `account_unavailable`). The label is the location's name from `GET /locations/{id}`, its spaces collapsed. |
+| Keys | `X-GHL-Signature` (base64, 64 bytes) is verified with the pinned key while the live connector may receive, and with the stand-in's key while the synthetic providers are configured. The stand-in's key comes from a public seed (`app.connectors.synthetic_gohighlevel`). A delivery reaches only a source whose connection belongs to the provider of the key that verified it, so a stand-in signature never reaches a live connection. |
+| Answers | 401 for a missing or invalid signature (the legacy `X-WH-Signature` alone is invalid); 503 while the kind is off, and for a throttled or unavailable read; 413 above 256 KiB; 200 otherwise, including an event of a location without an active source, which stores nothing. |
+| Delivery rows | One row per delivery: the digest covers the moment the read started and the body, so the same body sent again reads the current state again instead of being dropped. Reasons added in 0043: `object_missing`, `location_mismatch`, `read_failed` and `uninstalled`. |
+| Ordering | A deal's `stage_at` is the moment its read started (a database clock reading before the call); a read that started earlier never replaces the state of one that started later. `previous_stage` is the stage before the latest change. |
+| Outcomes | • Another event type, `INSTALL` included: `ignored`/`unsupported_event`.<br>• An event without a readable object ID: `invalid`/`invalid_deal` or `invalid_booking`.<br>• A read refused, or a connection that needs a reconnect: `ignored`/`read_failed`.<br>• An object of another location: `invalid`/`location_mismatch`.<br>• An opportunity that no longer exists, or a deleted appointment never seen before: `ignored`/`object_missing`.<br>• A deleted appointment that Connect had seen: its booking is cancelled.<br>• `noshow` keeps the booking scheduled, since the 015-D store has no no-show status.<br>• `UNINSTALL`: the source is turned off and the connection is marked `reconnect_required` with the reason `provider_revoked`; the row's reason is `uninstalled`. |
+| Source | `kind` `gohighlevel` with the connection; `provider_ref` is the connection's location, never an input; no secret row, and Replace secret answers 409 `secret_managed`; creating or turning on a source of a taken location answers 409 `source_exists` without naming its holder; turning on a source whose connection is no longer active answers 409 `connection_inactive`. |
+| Schema | `0043_gohighlevel_crm` as section 2 states, plus the A4.1 review's O-1: a trigger that refuses a change of `provider_ref` for every kind but `calendly`, for every role. |
+| Not done | The `appId` of an `UNINSTALL` is not compared with the app (the app-level URL is the app's own); pipeline and stage names are not read, so a stage rule names the pipeline ID; agency tokens and `POST /oauth/locationToken` are not used. |

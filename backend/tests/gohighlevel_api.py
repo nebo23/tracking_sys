@@ -16,6 +16,8 @@ CLIENT_ID = "ghl-synthetic-client-0001"
 CLIENT_SECRET = "ghl-synthetic-secret-0123456789"
 CODE = "ghl-kit-code"
 COMPANY_CODE = "ghl-kit-company-code"
+# An agency (Company) token whose answer still names a location: it is refused all the same.
+MIXED_CODE = "ghl-kit-mixed-code"
 LOCATION = "KITLOC0000000000001"
 OPPORTUNITY = "KITOPP0000000000001"
 APPOINTMENT = "KITAPT0000000000001"
@@ -60,7 +62,7 @@ class FakeHighLevel:
     def fail_next(self, status: int, body: dict[str, Any] | None = None) -> None:
         self.failures.append((status, body or {}))
 
-    def _token(self, company: bool = False) -> Reply:
+    def _token(self, company: bool = False, location: bool | None = None) -> Reply:
         self.issued += 1
         refresh = f"ghl-refresh-{self.issued}"
         self.refresh_tokens.add(refresh)
@@ -74,7 +76,7 @@ class FakeHighLevel:
             "companyId": "KITCOMPANY000000001",
             "userId": "KITUSER000000000001",
         }
-        if not company:
+        if (not company) if location is None else location:
             body["locationId"] = LOCATION
         return Reply(200, body)
 
@@ -98,6 +100,8 @@ class FakeHighLevel:
                     return self._token()
                 if form.get("code") == COMPANY_CODE:
                     return self._token(company=True)
+                if form.get("code") == MIXED_CODE:
+                    return self._token(company=True, location=True)
             if form.get("grant_type") == "refresh_token":
                 held = form.get("refresh_token")
                 if held in self.refresh_tokens:
