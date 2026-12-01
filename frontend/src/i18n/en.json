@@ -1652,6 +1652,7 @@
   "analyze.reason.refused_facts": "Some spend records could not be valued.",
   "analyze.reason.time_zone_changed": "The account changed its time zone in this range.",
   "analyze.reason.definition_changed": "The provider changed how this metric is counted in this range.",
+  "analyze.reason.definition_since": "Counted from {day}: the provider changed how this metric is counted that day, so the earlier days are left out.",
   "analyze.reason.non_additive": "This metric cannot be added up over days.",
   "analyze.reason.missing": "There are no values for this range.",
   "analyze.reason.not_synced": "These days are not synced yet.",
@@ -2078,6 +2079,7 @@
   "analyze.error.unsupported_declaration": "One of the declared entries is of a kind this report cannot read yet.",
   "analyze.range.today": "Last 30 days, up to today",
   "analyze.range.todayNotice": "Today is not over: its figures are provisional and may still change, and today is never compared.",
+  "analyze.range.publishedNotice": "{provider} publishes each day's figures a few days after the day ends, so the ranges end on {day}, the last day it has published.",
 
   "shell.nav.settings": "Agency settings",
   "shell.nav.settings.short": "Settings",

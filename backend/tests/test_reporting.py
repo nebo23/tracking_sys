@@ -306,7 +306,14 @@ def test_youtube_days_follow_pacific_dates_and_definition_changes():
     inputs = _social(records, family=YOUTUBE, streams=streams)
     result = social_report(inputs, "daily", window, None, ["views"], NOW)
     views = _total(result, "views")
-    assert views["value"] is None and views["reason"] == "definition_changed"
+    # D-132: the total covers only the days from the change inside the period (2026-11-16), as a
+    # labeled partial subtotal; the two days before it are never added to the days after it.
+    assert (views["value"], views["status"], views["reason"]) == (
+        200,
+        "partial",
+        "definition_changed",
+    )
+    assert views["definition_since"] == date(2026, 11, 16)
     rows = list(result.rows())
     assert [row["definition_since"] for row in rows] == [date(2026, 8, 27)] * 2 + [
         date(2026, 11, 16)

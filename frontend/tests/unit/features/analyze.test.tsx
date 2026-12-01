@@ -2,9 +2,9 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { presetRange, toReportRange } from '@/features/analyze/range';
+import { addDays, lastCompleteDay, presetRange, toReportRange } from '@/features/analyze/range';
 
-import { agency, asRole, client, connection, fakeApi, json, providerCatalog, refused, standInEntry, withClients } from '../support/api';
+import { agency, asRole, client, connection, coverage, fakeApi, json, providerCatalog, refused, standInEntry, withClients } from '../support/api';
 import { forgetEverything, openApp } from '../support/app';
 
 afterEach(forgetEverything);
@@ -281,6 +281,68 @@ describe('the content of a client', () => {
     expect(rows[1]).toHaveTextContent('100');
     expect(rows[2]).toHaveTextContent('Missing: the provider returned no value');
     expect(await screen.findByText('Nothing was published in this range.')).toBeInTheDocument();
+  });
+});
+
+describe('the content of a YouTube channel (D-132)', () => {
+  const youtube = connection({ id: 'e4444444-4444-4444-8444-444444444444', provider: 'synthetic_youtube', account: { external_account_id: 'UC-olive', label: 'Olive channel' } });
+  // The connector's 72-hour bound is the start of a Pacific day: 08:00 UTC is midnight in Pacific
+  // standard time and 01:00 in daylight time, the same date either way.
+  const published = addDays(lastCompleteDay(), -3);
+  const channelCoverage = () => {
+    const stream = coverage().streams[0];
+    return json(200, coverage({ connection_id: youtube.id, streams: [{ ...stream, stream: 'channel_daily', complete_through: `${addDays(published, 1)}T08:00:00Z` }] }));
+  };
+  const channelReport = () =>
+    json(
+      200,
+      socialReport({
+        connection_id: youtube.id,
+        day_zone: 'America/Los_Angeles',
+        totals: [total('views', 200, 'partial', 'definition_changed', { stream: 'channel_daily', definition_since: '2026-11-16' })],
+        rows: [],
+      }),
+    );
+  const channel = (routes: Record<string, unknown> = {}) =>
+    world([youtube], { [`GET ${base}/connections/${youtube.id}/coverage`]: channelCoverage(), [`${reports}/social`]: channelReport(), ...routes });
+
+  it('ends the range on the last day YouTube has published and says so, asking for no later day', async () => {
+    const server = fakeApi(channel() as never);
+    openApp(`${base}/content`);
+    expect(await screen.findByText(/publishes each day's figures a few days after the day ends, so the ranges end on/)).toBeInTheDocument();
+    await waitFor(() => expect(server.sent(`${reports}/social`).length).toBeGreaterThanOrEqual(2));
+    // The reports waited for the coverage: every one asks for the 30 days that end on that day.
+    const asked = server.sent(`${reports}/social`).map((request) => new URL(request.url).searchParams);
+    expect(asked.every((query) => query.get('start') === addDays(published, -29) && query.get('end') === addDays(published, 1))).toBe(true);
+    expect(screen.queryByLabelText('First day')).not.toBeInTheDocument();
+  });
+
+  it('counts views from the day YouTube changed how they count, and names that day', async () => {
+    fakeApi(channel() as never);
+    openApp(`${base}/content`);
+    const table = within(await screen.findByRole('region', { name: 'Totals of the range' }));
+    const views = within(table.getByRole('rowheader', { name: 'Views' }).closest('tr') as HTMLElement);
+    expect(views.getByText('200')).toBeInTheDocument();
+    expect(views.getByText('Partial')).toBeInTheDocument();
+    expect(views.getByText(/^Counted from .*: the provider changed how this metric is counted that day, so the earlier days are left out\.$/)).toBeInTheDocument();
+    expect(views.getByText(/2026/).closest('time')).toHaveAttribute('dateTime', '2026-11-16');
+  });
+
+  it('keeps a range of the address that ends on that day as the preset it is', async () => {
+    fakeApi(channel() as never);
+    openApp(`${base}/content?from=${addDays(published, -29)}&to=${published}`);
+    expect(await screen.findByText(/so the ranges end on/)).toBeInTheDocument();
+    // A choice drawn before the coverage arrived is drawn again with it: not a custom range.
+    await waitFor(() => expect(screen.queryByLabelText('First day')).not.toBeInTheDocument());
+  });
+
+  it('keeps ranges that end on the last complete day when the coverage cannot be read', async () => {
+    const server = fakeApi(channel({ [`GET ${base}/connections/${youtube.id}/coverage`]: refused(404, 'not_found') }) as never);
+    openApp(`${base}/content`);
+    await waitFor(() => expect(server.sent(`${reports}/social`).length).toBeGreaterThanOrEqual(2));
+    const asked = server.sent(`${reports}/social`).map((request) => new URL(request.url).searchParams);
+    expect(asked.every((query) => query.get('end') === range.end)).toBe(true);
+    expect(screen.queryByText(/so the ranges end on/)).not.toBeInTheDocument();
   });
 });
 

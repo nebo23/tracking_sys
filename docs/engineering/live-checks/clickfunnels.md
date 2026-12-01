@@ -25,10 +25,13 @@ ClickFunnels calls Connect from the internet, so the local API needs a public HT
 
 ## Steps
 
-1. In ClickFunnels: Workspace Settings, Webhooks, add a webhook endpoint with the tunnel's origin plus the path Connect will show, and the event `form_submission.created`. Copy the secret ClickFunnels shows once.
-2. In Connect (`python -m app.local_live`): a client, Collect, Integrations, Forms, Add a ClickFunnels source, with the workspace ID, optionally the funnel ID, and that secret. Correct the endpoint's address in ClickFunnels if the path differs.
-3. Submit the opt-in form once without a reference.
-4. On the client's tracked test page (tracker 0.9.0 or later), agree to attribution as a test visitor; run `await tracker.continuityReference("clickfunnels")` and bring the reference to the opt-in page so that the hidden input `ts_ref` holds it (for example through a URL parameter that the page copies into the input); submit within 60 minutes.
+ClickFunnels shows an endpoint's secret once, after the endpoint exists, and Connect shows a source's address only after the source exists; the address always carries the source's new key. Set them up in this order:
+
+1. In ClickFunnels: Workspace Settings, Webhooks, add a webhook endpoint with the event `form_submission.created` and, for now, the tunnel's origin as its address. Copy the secret ClickFunnels shows once.
+2. In Connect (`python -m app.local_live`): a client, Collect, Integrations, Forms, Add a ClickFunnels source, with the workspace ID, optionally the funnel ID, and that secret. Connect then shows the source's address.
+3. In ClickFunnels, set the endpoint's address to the tunnel's origin plus that path. If ClickFunnels does not let the address change, create a new endpoint with that address instead, and in Connect use Replace the webhook secret with the new endpoint's secret.
+4. Submit the opt-in form once without a reference.
+5. On the client's tracked test page (tracker 0.9.0 or later), agree to attribution as a test visitor; run `await tracker.continuityReference("clickfunnels")` and bring the reference to the opt-in page so that the hidden input `ts_ref` holds it (for example through a URL parameter that the page copies into the input); submit within 60 minutes.
 
 ## Expected result
 
