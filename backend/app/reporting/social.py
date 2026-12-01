@@ -18,8 +18,10 @@ Availability (available, missing, unsupported, not_synced), coverage, freshness 
 status stay independent. A value is provisional while it is inside its stream's data delay or
 before its own provisional end. Freshness is the stream's own latest successful synchronization
 against the family's freshness window; the connection-level success time is reported only
-under that label. A definition change inside a period makes its total unavailable
-(definition_changed), and inside the two compared periods it blocks the comparison.
+under that label. A definition change inside a period limits its total to the days from the
+latest change: a partial subtotal labeled definition_changed with that day as definition_since,
+or unavailable when no day since holds a value (D-132); inside the two compared periods it blocks
+the comparison.
 """
 
 import math
@@ -235,8 +237,24 @@ class _Daily:
         }
         changed = entry.changes_within(period)
         value: int | None = None
+        since = entry.definition_since(period.end - DAY)
+        counted = available
         if changed:
-            status, reason = "unavailable", "definition_changed"
+            # D-132: the provider changed the definition inside the period, so the days before
+            # the latest change are never added to the days after it. The total is the labeled
+            # subtotal from that change (definition_since), or unavailable when no day since the
+            # change holds a value; a non-additive metric stays unavailable.
+            days = zip(period.dates(), cells, strict=True)
+            counted = [
+                cell
+                for day, cell in days
+                if since is not None and day >= since and cell.availability == "available"
+            ]
+            if entry.summable and counted:
+                value = sum(int(cell.value) for cell in counted)  # type: ignore[arg-type]
+                status, reason = "partial", "definition_changed"
+            else:
+                status, reason = "unavailable", "definition_changed"
         elif not entry.summable:
             status, reason = "unavailable", "non_additive"
         elif not available:
@@ -260,8 +278,8 @@ class _Daily:
             "value": value,
             "status": status,
             "reason": reason,
-            "provisional": any(cell.provisional for cell in available),
-            "definition_since": None if changed else entry.definition_since(period.end - DAY),
+            "provisional": any(cell.provisional for cell in counted),
+            "definition_since": since,
             **counts,
         }
 

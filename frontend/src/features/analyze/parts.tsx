@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { FormattedMessage, useIntl } from 'react-intl';
+import { FormattedDate, FormattedMessage, useIntl } from 'react-intl';
 
 import { Badge } from '@/components/Badge';
 import { Icon } from '@/components/Icon';
@@ -75,16 +75,34 @@ export function Stat({ label, badge, value, rows, meta }: StatProps) {
   );
 }
 
-/** A total's status, when it is not simply complete: a labeled subtotal or no value, with the reason. */
-export function TotalState({ status, reason }: { status: string; reason: string | null | undefined }) {
+/**
+ * A total's status, when it is not simply complete: a labeled subtotal or no value, with the
+ * reason. A subtotal counted from a definition change (D-132) names the day the provider changed
+ * how the metric is counted: the days before it are left out of the total.
+ */
+export function TotalState({ status, reason, since }: { status: string; reason: string | null | undefined; since?: string | null }) {
   if (status === 'complete') return null;
+  const countedSince = status === 'partial' && reason === 'definition_changed' && since ? since : null;
   return (
     <span className="a-state">
       <Badge tone={status === 'partial' ? 'warning' : 'neutral'} icon={status === 'partial' ? 'circle-dashed' : 'circle-slash'}>
         <FormattedMessage id={status === 'partial' ? 'analyze.status.partial' : 'analyze.status.unavailable'} />
       </Badge>{' '}
       <span className="u-secondary">
-        <FormattedMessage id={totalReason(reason)} />
+        {countedSince ? (
+          <FormattedMessage
+            id="analyze.reason.definition_since"
+            values={{
+              day: (
+                <time dateTime={countedSince} className="a-nowrap">
+                  <FormattedDate value={new Date(`${countedSince}T00:00:00Z`)} day="numeric" month="short" year="numeric" timeZone="UTC" />
+                </time>
+              ),
+            }}
+          />
+        ) : (
+          <FormattedMessage id={totalReason(reason)} />
+        )}
       </span>
     </span>
   );
