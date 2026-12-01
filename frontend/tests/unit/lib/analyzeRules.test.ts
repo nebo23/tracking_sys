@@ -5,11 +5,13 @@ import { createIntl } from 'react-intl';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { clientKey } from '@/api/clients';
+import type { Coverage } from '@/api/connections';
 import { reportCsv, reportKey, socialReportQuery, spendNamesQuery, spendReportQuery, revenueReportQuery, type ReportScope } from '@/api/reports';
 import { namedRows } from '@/features/analyze/AdSpendPage';
 import { metricNames } from '@/features/analyze/parts';
-import { addDays, lastCompleteDay, presetRange, previousRange, rangeFromSearch, rangeProblem, toReportRange } from '@/features/analyze/range';
+import { addDays, lastCompleteDay, lastReportDay, presetOf, presetRange, previousRange, rangeFromSearch, rangeProblem, toReportRange } from '@/features/analyze/range';
 import { moneyParts } from '@/features/analyze/shared';
+import { dateIn, lateDayZones, publishedThrough } from '@/features/analyze/social';
 import { comparisonReasons, freshnessStates, streamNames, totalReasons, valueReasons } from '@/features/analyze/states';
 import { messages } from '@/i18n';
 
@@ -55,6 +57,49 @@ describe('the days of a report', () => {
     expect(rangeProblem({ from: '2026-11-27', to: '2026-11-28' }, now)).toBeNull();
     expect(rangeProblem({ from: '2026-11-27', to: '2026-11-29' }, now)).toBe('future');
     expect(presetRange('today', now)).toEqual({ from: '2026-10-30', to: '2026-11-28' });
+  });
+
+  it('end on the last day YouTube has published while it trails by its usual delay (D-132)', () => {
+    const daily = (stream: string, completeThrough: string | null) => ({ streams: [{ stream, complete_through: completeThrough }] }) as unknown as Coverage;
+    // At 09:30 UTC on 28 November the 72-hour bound falls on 25 November, 01:30 in Pacific time:
+    // the channel's days are complete up to that day's start, so 24 November is the last published.
+    expect(publishedThrough(daily('channel_daily', '2026-11-25T08:00:00Z'), 'youtube')).toBe('2026-11-24');
+    expect(publishedThrough(daily('channel_daily', '2026-11-25T08:00:00Z'), 'synthetic_youtube')).toBe('2026-11-24');
+    // A day is the provider's own: 04:00 UTC on 26 November is still the 25th in Pacific time.
+    expect(dateIn('2026-11-26T04:00:00Z', 'America/Los_Angeles')).toBe('2026-11-25');
+    expect(publishedThrough(daily('channel_daily', '2026-11-26T04:00:00Z'), 'youtube')).toBe('2026-11-24');
+    // Instagram, a stream never read whole and an unread coverage keep the last complete day.
+    expect(publishedThrough(daily('account', '2026-11-25T00:00:00Z'), 'instagram')).toBeNull();
+    expect(publishedThrough(daily('channel_daily', null), 'youtube')).toBeNull();
+    expect(publishedThrough(undefined, 'youtube')).toBeNull();
+
+    expect(lastReportDay(now, '2026-11-24')).toBe('2026-11-24');
+    expect(presetRange('last30', now, '2026-11-24')).toEqual({ from: '2026-10-26', to: '2026-11-24' });
+    expect(presetRange('last7', now, '2026-11-24')).toEqual({ from: '2026-11-18', to: '2026-11-24' });
+    expect(presetRange('month', now, '2026-11-24')).toEqual({ from: '2026-11-01', to: '2026-11-24' });
+    expect(presetOf({ from: '2026-10-26', to: '2026-11-24' }, now, '2026-11-24')).toBe('last30');
+    expect(rangeFromSearch({}, now, '2026-11-24')).toEqual({ from: '2026-10-26', to: '2026-11-24' });
+    // A range the address names is kept, and "up to today" stays an explicit choice of today.
+    expect(rangeFromSearch({ from: '2026-11-01', to: '2026-11-27' }, now, '2026-11-24')).toEqual({ from: '2026-11-01', to: '2026-11-27' });
+    expect(presetRange('today', now, '2026-11-24')).toEqual(presetRange('today', now));
+    // A source that is up to date keeps the last complete day, and so does one more than a week
+    // behind, as a stopped synchronization is: its missing days still show.
+    expect(lastReportDay(now, '2026-11-27')).toBe('2026-11-27');
+    expect(lastReportDay(now, '2026-11-30')).toBe('2026-11-27');
+    expect(lastReportDay(now, '2026-11-21')).toBe('2026-11-21');
+    expect(lastReportDay(now, '2026-11-20')).toBe('2026-11-27');
+    expect(lastReportDay(now, 'not-a-day')).toBe('2026-11-27');
+    expect(lastReportDay(now, null)).toBe('2026-11-27');
+  });
+
+  it('take the day zone of each late-publishing provider from the catalog', () => {
+    const zones = new Map<string, string>();
+    for (const match of reporting('catalog.py').matchAll(/providers=\(([^)]*)\),\s*day_zone="([^"]+)"/g)) {
+      for (const name of (match[1] ?? '').matchAll(/"([a-z_]+)"/g)) zones.set(name[1] as string, match[2] as string);
+    }
+    expect(zones.get('youtube')).toBe('America/Los_Angeles');
+    expect(Object.keys(lateDayZones).length).toBeGreaterThan(0);
+    for (const [provider, zone] of Object.entries(lateDayZones)) expect(zones.get(provider), provider).toBe(zone);
   });
 
   it('are asked for as the API reads them, with the end excluded, and compare with the period before', () => {
