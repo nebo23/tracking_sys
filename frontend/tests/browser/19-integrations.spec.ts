@@ -74,6 +74,10 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     const setup = page.getByRole('dialog', { name: 'Set up Lead form in Tally' });
     const address = await setup.getByRole('textbox', { name: 'Callback address' }).inputValue();
     expect(address).toMatch(new RegExp(`^${stack.apiOrigin}/integrations/tally/isk_`));
+    // D-129 (021-A3.0): the hidden field carries only the tracker's one-time reference.
+    await expect(setup.getByText('ts_ref', { exact: true })).toBeVisible();
+    await expect(setup.getByText('continuityReference("tally")', { exact: true })).toBeVisible();
+    await expect(setup.getByText('ts_subject')).toHaveCount(0);
     await setup.getByRole('button', { name: 'Done' }).click();
     await expect(rowWith(page, 'Lead form').getByText('wA8bQ2')).toBeVisible();
     expect((await tallyPost(address, tallySecret, tallySubmission(`s${Date.now()}`, 'wA8bQ2'))).status).toBe(200);

@@ -2,6 +2,8 @@
 
 Prepared: 2026-11-30, Africa/Cairo, under D-120 (3), while unit pull requests 30 and 31 wait for review. Wave C is C1 aggregate audience, C2 intent and declared offer fit, C3 observed customer value and cohorts, and C4 content tags and equal-age comparison ([slice plan](slices/021-c-audience-intelligence.md)). Only C1 reads providers; C2 to C4 are rules over data Connect already holds. Nothing here is implemented and no provider was called. Provider facts were read on 2026-11-30 from official documentation; a fact the pages do not state is marked **unverified**.
 
+Status: approved on 2026-12-01 as recommended (D-130): GP-07, GP-08 and WC-1 to WC-8. Wave C follows Wave B in the tracker's order; any AI suggestion (D1) and any spending are asked separately when reached.
+
 The audience boundary of D-112 holds throughout: aggregate audience reports stay apart from known-person intent, voluntarily declared budget and observed purchases, and nothing infers a person's income or ability to pay from views, demographics or devices. No new dependency and no machine-learning model is needed.
 
 ## 1. C1 aggregate audience

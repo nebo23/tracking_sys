@@ -24,4 +24,6 @@ Read: 2026-11-30, Africa/Cairo (the first reading for the Wave A request in [wav
 
 Limit: Tally fills hidden fields from the form's or the embed's address, so a real visitor's `ts_subject` would travel in an address; the [live-check guide](../../docs/engineering/live-checks/tally.md) uses a synthetic subject, and a token-free route (Tally as a continuity destination) is a later proposal, not part of D-122.
 
+Update (2026-12-01, D-129): the token-free route is built in unit A3.0 ([fact sheet](fact-sheet-021-a3-0-form-references.md)). The hidden field is now `ts_ref`, which carries only a one-time form reference issued by the tracker; a `ts_subject` token is no longer read.
+
 Official pages read; the owner check needs a free Tally account (the [live-check guide](../../docs/engineering/live-checks/tally.md)). Whether Tally's form editor lets the owner type the signing secret is confirmed in that check.
