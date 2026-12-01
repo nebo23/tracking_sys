@@ -40,7 +40,7 @@ export async function sendProbe(publicKey: string, site: string, capability: str
   const response = await fetch(`${stack.apiOrigin}/collect/v1/${publicKey}/installation-probe`, {
     method: 'POST',
     headers: { Origin: site, 'Content-Type': 'text/plain' },
-    body: JSON.stringify({ capability, tracker_version: '0.8.0' }),
+    body: JSON.stringify({ capability, tracker_version: '0.9.0' }),
   });
   if (response.status !== 200) throw new Error(`The probe was not received: ${response.status} ${await response.text()}`);
   return ((await response.json()) as { status: string }).status;
@@ -77,6 +77,32 @@ export function typeformResponse(token: string, formId: string): unknown {
     event_id: randomUUID(),
     event_type: 'form_response',
     form_response: { form_id: formId, token, submitted_at: new Date().toISOString(), hidden: {}, answers: [] },
+  };
+}
+
+/** Posts a body signed as ClickFunnels signs it: the hex HMAC-SHA256 of "timestamp.body" (021-A3.3). */
+export async function clickfunnelsPost(address: string, secret: string, body: unknown): Promise<Response> {
+  const raw = JSON.stringify(body);
+  const stamp = String(Math.floor(Date.now() / 1000));
+  const signature = createHmac('sha256', secret).update(`${stamp}.${raw}`).digest('hex');
+  return fetch(address, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Webhook-ClickFunnels-Signature': signature, 'X-Webhook-ClickFunnels-Timestamp': stamp },
+    body: raw,
+  });
+}
+
+/** A ClickFunnels opt-in without a reference: it is recorded without a lead. */
+export function clickfunnelsSubmission(submissionId: number, workspaceId: number): unknown {
+  const createdAt = new Date().toISOString();
+  return {
+    event_id: randomUUID(),
+    event_type: 'form_submission.created',
+    subject_id: submissionId,
+    created_at: createdAt,
+    workspace_id: workspaceId,
+    funnel_id: null,
+    data: { id: submissionId, workspace_id: workspaceId, created_at: createdAt, data: { email: 'optin@example.test' } },
   };
 }
 

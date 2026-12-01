@@ -73,7 +73,7 @@ export const integrationSourcesQuery = (agencyId: string, clientId: string) =>
 export function createIntegrationSource(
   agencyId: string,
   clientId: string,
-  input: { kind: IntegrationKind; name: string; secret?: string; form_id?: string; connection_id?: string },
+  input: { kind: IntegrationKind; name: string; secret?: string; form_id?: string; connection_id?: string; funnel_id?: string },
 ) {
   return call(api.POST('/agencies/{agency_id}/clients/{client_id}/integration-sources', { params: { path: scope(agencyId, clientId) }, body: input }));
 }

@@ -85,7 +85,7 @@ class ContinuityResponse(BaseModel):
 class ReferenceInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     subject_token: Annotated[str, Field(min_length=8, max_length=128)]
-    destination: Literal["tally", "typeform", "cal_com"]
+    destination: Literal["tally", "typeform", "cal_com", "clickfunnels"]
 
 
 class ReferenceResponse(BaseModel):

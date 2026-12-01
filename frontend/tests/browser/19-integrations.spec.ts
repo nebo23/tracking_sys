@@ -2,7 +2,17 @@ import { randomBytes } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { bookingCreated, dealStage, signedPost, tallyPost, tallySubmission, typeformPost, typeformResponse } from './support/collect.ts';
+import {
+  bookingCreated,
+  clickfunnelsPost,
+  clickfunnelsSubmission,
+  dealStage,
+  signedPost,
+  tallyPost,
+  tallySubmission,
+  typeformPost,
+  typeformResponse,
+} from './support/collect.ts';
 import { newPerson, registered, signedInBrowser, withAgency } from './support/people.ts';
 import { stack } from './support/stack.ts';
 import { answerAtProvider, defineStandInTypeformForm, standInDataset, standInTypeformWebhooks, withClient } from './support/tenants.ts';
@@ -112,6 +122,27 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     expect((await typeformPost(address, secret, typeformResponse(`t${Date.now()}`, form))).status).toBe(200);
     expect((await typeformPost(address, `${secret}x`, typeformResponse('forged', form))).status).toBe(401);
     expect(await page.content()).not.toContain(secret);
+    await page.getByRole('tab', { name: 'Bookings and CRM' }).click();
+  });
+
+  await test.step('a ClickFunnels source accepts only its workspace\'s signed opt-ins (021-A3.3)', async () => {
+    const cfSecret = randomBytes(24).toString('hex');
+    await page.getByRole('tab', { name: 'Forms' }).click();
+    await page.getByRole('region', { name: 'ClickFunnels opt-ins' }).getByRole('button', { name: 'Add a ClickFunnels source' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add a ClickFunnels source' });
+    await dialog.getByLabel('Name').fill('Webinar opt-in');
+    await dialog.getByLabel('Workspace ID').fill('42');
+    await dialog.getByLabel('Webhook secret').fill(cfSecret);
+    await dialog.getByRole('button', { name: 'Add source' }).click();
+    const setup = page.getByRole('dialog', { name: 'Set up Webinar opt-in in ClickFunnels' });
+    const address = await setup.getByRole('textbox', { name: 'Callback address' }).inputValue();
+    expect(address).toMatch(new RegExp(`^${stack.apiOrigin}/integrations/clickfunnels/isk_`));
+    await expect(setup.getByText('continuityReference("clickfunnels")', { exact: true })).toBeVisible();
+    await setup.getByRole('button', { name: 'Done' }).click();
+    await expect(rowWith(page, 'Webinar opt-in').getByText('42', { exact: true })).toBeVisible();
+    expect((await clickfunnelsPost(address, cfSecret, clickfunnelsSubmission(Date.now() % 1_000_000, 42))).status).toBe(200);
+    expect((await clickfunnelsPost(address, `${cfSecret}x`, clickfunnelsSubmission(1, 42))).status).toBe(401);
+    expect(await page.content()).not.toContain(cfSecret);
     await page.getByRole('tab', { name: 'Bookings and CRM' }).click();
   });
 

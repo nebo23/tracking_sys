@@ -600,3 +600,61 @@ describe('a Typeform form (021-A3.2)', () => {
     expect(sources.queryByText('Consultation request')).not.toBeInTheDocument();
   });
 });
+
+describe('a ClickFunnels source (021-A3.3)', () => {
+  const clickfunnels = {
+    id: 'a9999999-9999-4999-8999-999999999990',
+    kind: 'clickfunnels',
+    name: 'Webinar opt-in',
+    status: 'active',
+    form_id: '42',
+    funnel_id: '77',
+    connection_id: null,
+    callback_path: `/integrations/clickfunnels/isk_${'K'.repeat(43)}`,
+    ...stamp,
+  };
+  const secret = 'clickfunnels-webhook-secret-0123';
+
+  it('is added with its workspace, an optional funnel and the secret, then says what to set in ClickFunnels', async () => {
+    const server = fakeApi(serving({ [`POST ${base}/integration-sources`]: json(201, { source: clickfunnels, signing_secret: null }) }));
+    const user = userEvent.setup();
+    const { queryClient } = openApp(`${page}?tab=forms`);
+
+    await user.click(await (await card('ClickFunnels opt-ins')).findByRole('button', { name: 'Add a ClickFunnels source' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add a ClickFunnels source' }));
+    await enter(user, dialog.getByLabelText('Name'), 'Webinar opt-in');
+    await enter(user, dialog.getByLabelText('Workspace ID'), 'ws-42');
+    await enter(user, dialog.getByLabelText('Funnel ID (optional)'), '77');
+    await enter(user, dialog.getByLabelText('Webhook secret'), secret);
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    expect(await dialog.findByText('Enter digits only.')).toBeInTheDocument();
+    expect(server.sent(`POST ${base}/integration-sources`)).toHaveLength(0);
+    await user.clear(dialog.getByLabelText('Workspace ID'));
+    await enter(user, dialog.getByLabelText('Workspace ID'), '42');
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    await waitFor(() =>
+      expect(server.sent(`POST ${base}/integration-sources`)[0]?.body).toEqual({ kind: 'clickfunnels', name: 'Webinar opt-in', form_id: '42', funnel_id: '77', secret }),
+    );
+    const setup = within(await screen.findByRole('dialog', { name: 'Set up Webinar opt-in in ClickFunnels' }));
+    expect(setup.getByRole('textbox', { name: 'Callback address' })).toHaveValue(`http://127.0.0.1:8000${clickfunnels.callback_path}`);
+    expect(setup.getByText('form_submission.created')).toBeInTheDocument();
+    // D-129: the hidden input carries only the tracker's one-time reference, never a token.
+    expect(setup.getByText('ts_ref').closest('li')).toHaveTextContent(/^In the opt-in form, add a hidden input named ts_ref\.$/);
+    expect(setup.getByText('continuityReference("clickfunnels")').closest('li')).toHaveTextContent(/Never put a visitor's tracking token in the form or its address\./);
+    expect(cached(queryClient)).not.toContain(secret);
+  });
+
+  it('is listed with its funnel in its own card, never among bookings', async () => {
+    fakeApi(serving({ [`GET ${base}/integration-sources`]: json(200, [calcom, clickfunnels]) }));
+    const user = userEvent.setup();
+    openApp(`${page}?tab=forms`);
+    const sourcesCard = await card('ClickFunnels opt-ins');
+    expect(await sourcesCard.findByText('Webinar opt-in')).toBeInTheDocument();
+    expect(sourcesCard.getByText('42')).toBeInTheDocument();
+    expect(sourcesCard.getByText('77')).toBeInTheDocument();
+    await tab(user, 'Bookings and CRM');
+    const bookings = await card('Booking and CRM sources');
+    expect(await bookings.findByText('Bookings')).toBeInTheDocument();
+    expect(bookings.queryByText('Webinar opt-in')).not.toBeInTheDocument();
+  });
+});

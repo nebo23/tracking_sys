@@ -28,7 +28,7 @@ The tunnel forwards to the local API, because Typeform delivers from the interne
 2. Back on the Forms tab: Add a Typeform form, choose the test form, Add source. The setup dialog warns if the form has no `ts_ref`.
 3. In Typeform, check the form's Connect, Webhooks panel: a webhook to the tunnel address with a secret is listed. Record in the evidence the tag Typeform shows (`connect-<id>`) and, from the API log of the connect, whether `GET /me` answered `user_id` or `account_id`.
 4. Submit the form once without a reference.
-5. On the client's tracked test page (tracker 0.8.0), agree to attribution as a test visitor and embed the form with the Embed SDK's `hidden` option set to the result of `await tracker.continuityReference("typeform")`; submit within 60 minutes.
+5. On the client's tracked test page (tracker 0.8.0 or later), agree to attribution as a test visitor and embed the form with the Embed SDK's `hidden` option set to the result of `await tracker.continuityReference("typeform")`; submit within 60 minutes.
 6. Turn the source off in Connect; check that the webhook is gone in Typeform.
 
 ## Expected result

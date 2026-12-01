@@ -192,7 +192,7 @@ function SourcesCard() {
     onError: (failure) => setProblem(describeError(failure)),
   });
   // Tally sources are forms (021-A3.1) and live on the Forms tab.
-  const rows = (sources.data ?? []).filter((source) => source.kind !== 'tally' && source.kind !== 'typeform').sort((first, second) => first.created_at.localeCompare(second.created_at));
+  const rows = (sources.data ?? []).filter((source) => source.kind !== 'tally' && source.kind !== 'typeform' && source.kind !== 'clickfunnels').sort((first, second) => first.created_at.localeCompare(second.created_at));
   const say = (id: MessageId) => ({ label: <FormattedMessage id={id} />, text: intl.formatMessage({ id }) });
   const actionsOf = (source: IntegrationSource): RowAction[] => [
     ...(source.kind === 'cal_com' ? [{ id: 'setup', ...say('integrations.calcom.setupAction'), onAction: () => setSetup(source) }] : []),

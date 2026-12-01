@@ -34,11 +34,13 @@ from app.services.integrations import (
     live_secrets,
     live_source,
     receive_booking,
+    receive_clickfunnels,
     receive_deal,
     receive_tally,
     receive_typeform,
     require_kind,
     verify_calcom,
+    verify_clickfunnels,
     verify_signed,
     verify_tally,
     verify_typeform,
@@ -61,13 +63,15 @@ CALLBACK_RESPONSES = {
 
 
 class SourceInput(Input):
-    kind: Literal["cal_com", "signed_webhook", "tally", "typeform"]
+    kind: Literal["cal_com", "signed_webhook", "tally", "typeform", "clickfunnels"]
     name: Annotated[str, Field(min_length=1, max_length=200)]
     secret: ClientSecret | None = None
     # 021-A3.1 and A3.2: the Tally or Typeform form this source accepts (the ID in the form's
     # address); a Typeform form also names the forms connection whose account holds it.
     form_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9]{1,32}$")] | None = None
     connection_id: UUID | None = None
+    # 021-A3.3: a ClickFunnels source's workspace ID travels in form_id; it may name a funnel.
+    funnel_id: Annotated[str, Field(pattern=r"^[0-9]{1,19}$")] | None = None
 
 
 class SourceUpdate(Input):
@@ -87,6 +91,7 @@ class SourceView(Output):
     callback_path: str
     form_id: str | None = None
     connection_id: UUID | None = None
+    funnel_id: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -151,6 +156,7 @@ def _view(source) -> SourceView:
         callback_path=callback_path(source),
         form_id=source.provider_ref,
         connection_id=source.connection_id,
+        funnel_id=source.provider_scope,
         created_at=source.created_at,
         updated_at=source.updated_at,
     )
@@ -176,6 +182,7 @@ def create_integration_source(
         secret=data.secret,
         form_id=data.form_id,
         connection_id=data.connection_id,
+        funnel_id=data.funnel_id,
     )
     warnings: list[Literal["hidden_field_missing"]] = []
     if admin.registered_secret is not None:
@@ -430,6 +437,46 @@ def typeform_callback(
     except Unverifiable as error:
         raise IntegrationError("invalid_signature", 401) from error
     receive_typeform(session, request.app.state.settings, source, payload, body_digest(body))
+    return Received(status="received")
+
+
+# ClickFunnels opt-in form submissions (021-A3.3, WA-3): X-Webhook-ClickFunnels-Signature, the hex
+# HMAC-SHA256 of "timestamp.raw body" under the endpoint's secret, with its timestamp within 600
+# seconds. Another event, another workspace or funnel and an unlinked submission are recorded and
+# answered 200, so ClickFunnels does not retry them.
+@callback_router.post(
+    "/clickfunnels/{public_key}",
+    response_model=Received,
+    responses=CALLBACK_RESPONSES,
+    openapi_extra={
+        "requestBody": {"required": True, "content": {"application/json": {"schema": {}}}},
+        "parameters": [
+            {
+                "name": "X-Webhook-ClickFunnels-Signature",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string"},
+                "description": "hex HMAC-SHA256 of '<timestamp>.<raw body>'",
+            },
+            {
+                "name": "X-Webhook-ClickFunnels-Timestamp",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string"},
+                "description": "Unix seconds, within 600 seconds of Connect's clock",
+            },
+        ],
+    },
+)
+def clickfunnels_callback(
+    public_key: str, request: Request, session: SessionDep, body: RawBody
+) -> Received:
+    source, secrets, now = _source(request, session, "clickfunnels", public_key)
+    try:
+        payload = verify_clickfunnels(body, request.headers, secrets, now)
+    except Unverifiable as error:
+        raise IntegrationError("invalid_signature", 401) from error
+    receive_clickfunnels(session, request.app.state.settings, source, payload, body_digest(body))
     return Received(status="received")
 
 
