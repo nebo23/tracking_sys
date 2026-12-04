@@ -451,3 +451,136 @@ Notes, none of which blocks the merge:
 - **Checks before syncs.** The scheduling step makes its token calls before the pass's sync runs: at most 100, each bounded by the adapter's 20-second timeout. Production scheduling (020) should account for it.
 
 The owner then decided to merge PR 11 before Phase 4 (D-062). The F8 next-day probe and Phase 4 are follow-ups after the merge, recorded on a fresh branch from the merged `main`. The access rule stays in force until F3 is recorded.
+
+## Phase 4 (2026-11-25)
+
+Scope: D-062, under the [Phase 4 handoff](phase4-prompt.md), on `codex/spec-011-youtube-phase4`, created from the merged `main` at `81977a3` in a fresh worktree. Only redacted facts are recorded: outcomes, counts, states, day offsets and error codes, with no token, code, channel or video ID, title or metric value. Nothing ran against native `tracking_sys`, and no call was made to Meta, Instagram or any provider other than Google.
+
+### Step 0: preconditions
+
+| Check | Result |
+|---|---|
+| Time | 2026-11-25 11:53 UTC, after 2026-11-24 23:57 UTC, when the slot a refresh token of 2026-11-17 23:57 UTC should have expired. Slot b, last stored at 2026-11-18 11:45 UTC, should have expired at about 11:45 UTC the same day. |
+| `python -m pytest -q tests/test_youtube_feasibility.py` (offline; from `backend/` with the project `.venv`, on Windows 11 with Python 3.12.4) | **25 passed** |
+| Owner confirmations | Since 2026-11-17, nothing has revoked a token, removed the app's access or run `authorize` on slot a. `connectapp` is still in Testing. The test channel's Google account is not the Gmail sender's. |
+
+### Step 1: F3, the 7-day refresh check
+
+At 12:04 UTC the owner ran `refresh` on slot a, then `refresh --slot b`. The token age counts from the start of the `authorize` command that stored the token, so it slightly exceeds the age since Google issued it.
+
+| Slot | Consent | Token age | Status | Error | Description |
+|---|---|---|---|---|---|
+| a | 2026-11-17 23:57 UTC | 180.1 hours | 400 | `invalid_grant` | Google's fixed text for an expired or revoked token |
+| b | 2026-11-18 11:45 UTC (the PKCE consent) | 168.3 hours | 400 | `invalid_grant` | The same |
+
+- **Answer to F3.** A refresh works within the token's lifetime (the refresh two minutes after the first consent succeeded). Once the 7-day lifetime that the code exchange reported in `refresh_token_expires_in` (604,799 seconds, about 168.0 hours) has passed, the refresh is refused with `invalid_grant`: slot b about 0.3 hours after that lifetime ended, slot a about 12 hours after.
+- **Expiry, not revocation.** Google's description does not tell an expiry from a revocation. The owner confirmed in step 0 that nothing revoked a token or removed access since 2026-11-17, so both refusals are expiries.
+- **Not measured.** The exact moment of expiry: no refresh was made between 2 minutes and 168.3 hours after a consent.
+- **Consequence for D4: none.** The grant keeps the reported `refresh_token_expires_in` as its expiry (`grant_expires_at`), and Google refuses the token once that time has passed. A connection made while `connectapp` is in Testing therefore needs a new consent within 7 days. The runtime already makes it `reconnect_required` (`credential_expired`) on `invalid_grant`, and the 14-day grace purge follows.
+- **Access rule.** With F3 recorded, the access rule of the [completion prompt](completion-prompt.md#access-rule-for-the-test-account) ends (D-060, D-062).
+
+### Step 2: F8, the stability probe
+
+At 12:20 UTC (04:20 Pacific) the owner gave a fresh consent on slot a (`authorize`, both scopes), which the tool's probe followed. The probe made 27 calls (8 Data API, 17 Analytics and 2 with an invalid token) and was not throttled.
+
+- **Consent.** Both scopes were granted, with a refresh token, `refresh_token_expires_in` 604,799 (`connectapp` is still in Testing) and `expires_in` 3,599. The answer had the same fields as on 2026-11-17.
+- **Day report.** The whole catalog for the 31 requested days returned 28 rows. The first day returned was 30 days before today and the last 3 days before (2026-11-22). No day was missing between them, and 4 of the 28 rows had zero views. The 3 most recent days were not returned.
+- **Comparison.** The latest earlier probe was that of 2026-11-18 11:11 UTC (03:11 Pacific). 21 days were compared, 2026-10-26 to 2026-11-15 (offsets 10 to 30), and no digest changed.
+- **Gap.** The two probes are 7 days and about one hour (169 hours) apart, not one day as planned. The next-day question is covered by the earlier comparison, 11 hours apart, in which 28 days were unchanged. This comparison adds what happens over 7 days.
+
+Relation to D9:
+- **72-hour bound.** At this read, the last day returned had ended 52 hours earlier, and the day after it (ended 28 hours earlier) was not returned. In the probes of 2026-11-17 and 2026-11-18, the last day returned had ended 40 and 51 hours before the read, and the day after it (16 and 27 hours) was not returned. At these reads, the 72-hour bound sets `complete_through` one or two days before the last day that Google returned.
+- **4-day re-read and provisional marking.** Five of the compared days (2026-11-11 to 2026-11-15) were inside the 193-hour provisional period at the earlier probe, 75 to 171 hours after their start. They were unchanged 7 days later. The 16 older days were already past that period (at least 195 hours) and did not change in the following 169 hours either. The last compared day, 2026-11-15, still has the values first read 40 hours after it ended (the 2026-11-17 probe and the 11-hour comparison).
+- **Consequence for D9: none.** No day changed, inside or after the re-read window, so D9 stays as amended by D-060. This is one low-activity channel and cannot show that larger channels never revise days, so the re-read window remains the safeguard.
+
+The rest of the probe repeated the 2026-11-18 answers unchanged:
+- 26 uploads (22 private, 1 unlisted, 3 public), read in one batch, with the public items equal to `videoCount` and no title returned;
+- 50 IDs accepted and 51 refused, by `videos.list` (`invalidFilters`) and by `batchGetStats` (`badRequest`);
+- the filtered video reports with 24 rows, and the same content-type values;
+- 220 months since 2008-07, 52 of them with views, the earliest 82 months back;
+- 401 `authError` for an invalid token on both APIs.
+
+The slot a token of this consent is kept for the cross-check of step 3.
+
+### Step 3: the 011-C live disconnect check
+
+The setup reproduced that of the [live check of 2026-11-18](#live-check-with-the-owners-test-channel-2026-11-18):
+- **Database.** A separate disposable database: Compose project `tracking-system-youtube-live`, `tracking_youtube_live` on 127.0.0.1:55434, migrated to the head of `main` (`0025_whatsapp`). Never `tracking_sys`.
+- **API.** In process, with the adapter enabled only for this check, the connector's Web client from the main `.env`, and a synthetic Owner, agency and client.
+- **Callback.** The loopback receiver on 127.0.0.1:8000 passed Google's code and state to the API's callback, with the session and binding cookies of the client that started the connect.
+- **Worker.** `python -m app.connector_worker`, run as a separate process with the same settings.
+- **No revoke guard.** The teardown's revocation reached Google.
+- **Harness.** A temporary script outside the repository, deleted after the check (D-010).
+
+| Stage | Result |
+|---|---|
+| Connect (12:29 UTC) | The owner chose the test channel's account and granted both scopes, and the callback answered `connected`. The connection is `active` with both scopes and a label. Its grant expiry is 7.0 days ahead, and the D13 approval is stored with `dev-agent-approval-1`. |
+| Sync | One worker pass: 4 runs `succeeded`, one per stream, storing 143 records:<br>- the `channel` snapshot (3 values);<br>- 90 `channel_daily` days (1,170 values, 4 days provisional);<br>- 26 `videos` (78 values, 26 with attributes);<br>- 26 `video_totals`: 312 values for 24 videos, 2 videos `not_returned`; 21 `SHORTS` and 3 `VIDEO_ON_DEMAND`.<br><br>Every stream was `complete`, `channel_daily` and `video_totals` through 3 days before the read, and all 32 metrics were `available`. Usage: 6 Data units and 5 Analytics requests. |
+| Disconnect | `POST .../disconnect` as the Owner: 202, `disconnecting`. |
+| Teardown | One worker pass: `{"teardown": {"disconnected": 1}}`. The connection is `disconnected` (`user_requested`), with revocation `done`, `secret_destruction` `done`, `data_purge` `done`, `completed_at` set and `deadline_met` true. The teardown completed 1.8 seconds after the request, against a deadline of 72 hours. |
+| Database after the teardown (counts only) | **Connection:** 0 records (0 with attributes) and 0 checkpoints. Both token versions (access and refresh) are `destroyed` with revocation `done` and no sealed material. The account reference, the label with its refresh time, and the account kind are cleared.<br>**Whole database:** 0 records, 0 checkpoints, 0 token versions not destroyed and 0 connections with an account reference.<br>**API:** coverage shows every stream and all 32 metrics `not_synced`, and the records API returns nothing.<br>**Kept as designed:** the 4 runs and the 11 usage units, which hold no provider data. |
+| Cross-check at Google (G-1), 12:32 UTC | `refresh` on slot a, the step 2 consent issued 12 minutes earlier (token age 0.2 hours): 400 `invalid_grant`, with the description for an expired or revoked token. At that age the token had not expired, and a new consent does not end earlier tokens (slot a kept working after the slot b consent of 2026-11-18 00:04 UTC). The product's revocation therefore ended the account's separate consent. |
+| Log scan | The 7,439 characters of the API output and of both worker passes contain none of the following:<br>- the code or the state;<br>- the client secret or the client ID;<br>- the channel ID, the label or any of the 26 video IDs;<br>- the Google token prefixes `ya29.` and `1//`, the code prefix `4/0` or the client-secret prefix;<br>- a channel-ID shape, or a token field with a value. |
+| Clean-up | The disposable database was removed (`down -v`), and the harness was deleted. |
+
+- **Consequence for D5: none.** A disconnect's revocation ends every grant of the account in `connectapp` (G-1), as D5 assumes. It is the reason for the shared-revocation rule: a disconnect revokes only when no other active connection holds the account.
+- **Compared with 2026-11-18.** `video_totals` succeeded at the first run with the corrected two-report reads. The usage matches the capacity table: 1 + 3 + 2 Data units and 3 + 2 Analytics requests (90 days in 31-day windows).
+
+### Step 4: F12, the shared grant
+
+At the owner's request, Claude ran the tool's commands for this step while the owner gave the consents in the browser. Two fresh full consents were stored: `authorize --no-probe` (slot a, 12:42:58 UTC) and `authorize --slot b --no-probe` (12:43:08 UTC). Each granted both scopes and returned a refresh token with `refresh_token_expires_in` 604,799. `revoke-test --confirm` then ran from 12:43:21 to 12:43:32 UTC.
+
+| Record | Result |
+|---|---|
+| `b_before` | 200: the slot b refresh worked with both scopes, returned no new refresh token and reported `refresh_token_expires_in` 604,786 |
+| `revoke_a` | 200 |
+| `wait_seconds` | 10 |
+| `a_after` | 400 `invalid_grant`, with the description for an expired or revoked token |
+| `b_after` | 400 `invalid_grant`, with the same description |
+| Conclusion | `final`: slot b did not survive the revocation of slot a |
+
+- **Answer to F12.** Revoking one consent's refresh token ended the other consent of the same account for the same client within 10 seconds. The conclusion is final, so no `check-access --slot b` 30 minutes later was needed. The tool removed both tokens from `.env`.
+- **Comparison with step 3.5.** The same effect appeared in the other direction. There, the product's revocation had ended the tool's slot a consent when it was checked, about 3 minutes later. Both show that one revocation ends every consent of the account for the client at once (G-1).
+- **Consequence for D5 and D6: none.** The shared-revocation rule of D5 is needed, as assumed: a revocation for one connection would end every other connection of the same channel. Under D6, such a connection's next refresh gets `invalid_grant` and makes it `reconnect_required`.
+
+### Step 5: F13, access removal in the Google Account
+
+- **Consent.** Claude ran `authorize --no-probe` (slot a) while the owner consented, at 12:44:37 UTC. It returned both scopes and a refresh token.
+- **Removal.** The owner then removed the app's access in the test channel's Google Account (myaccount.google.com/connections).
+- **Check.** `check-access` at 12:47:47 UTC, 0.1 hours after the consent: 400 `invalid_grant`, with the description for an expired or revoked token. The refusal was immediate, so no second check 30 minutes later was needed.
+- **Answer to F13.** After access is removed in the Google Account, the next refresh is refused with `invalid_grant`. It is the same answer as for an expiry (F3) or a revocation (F12): the product cannot tell these cases apart, and it does not need to.
+- **Consequence for D6: none.** A connection whose access was removed gets `invalid_grant` at its next refresh: before its next run, or at the latest at the 7-day authorization check. It then becomes `reconnect_required` (`credential_expired`), and the grace purge removes its data 14 days later. That is within the 30 calendar days that the YouTube API Services Developer Policies (P-1) allow after a revocation in the Google security settings.
+
+### Step 6: the rest of F1, a first consent with one scope cleared
+
+After F13 the account held no grant in `connectapp`.
+
+- **Consent.** Claude ran `authorize --slot b --no-probe` while the owner consented, at 12:49:06 UTC. As asked, the owner cleared the YouTube Analytics scope on the consent screen and kept `youtube.readonly`.
+- **The screen.** The owner did not describe it separately. Clearing one scope while keeping the other needs a choice per scope, and the repeated consent of 2026-11-18 showed a checkbox for each scope (Phase 1, F1).
+- **Granted scopes.** The `scope` field of the answer listed `youtube.readonly` only, with a refresh token and `refresh_token_expires_in` 604,799.
+- **Answer to F1, completed.** On a first consent, clearing a scope narrows the grant to the scopes left ticked. On a repeated consent, the answer reported the account's whole earlier grant, whatever was ticked (2026-11-18). Either way, the `scope` field states what was granted.
+- **Consequence for D2: none.** D2 installs a connection only when the `scope` field holds both scopes. This consent is the case that D2 refuses as `scopes_missing`, which the fixtures test, so no product run was needed.
+- **Removal.** The owner removed the app's access again. `check-access --slot b` at 12:52:37 UTC (token age 0.1 hours) was refused with 400 `invalid_grant`, so no grant of the test account remains in `connectapp`.
+
+### Step 7: clean-up
+
+- **`forget`.** It removed the four `TRACKING_YOUTUBE_FEASIBILITY_*` keys from `.env`. A script that prints key names only found 4 such keys before and 0 after. The connector's `TRACKING_YOUTUBE_CLIENT_ID` and `TRACKING_YOUTUBE_CLIENT_SECRET` stay.
+- **Summary.** This Phase 4 section summarizes the redacted evidence files of 2026-11-25, with the earlier sections for 2026-11-17 and 2026-11-18.
+- **Folder.** The owner's deletion of `C:\Code\Tracking-system\local-data\youtube-feasibility` with its `digest-key` (R011-08, D-010) follows this summary.
+
+### Step 8: the client secret rotation
+
+On 2026-11-25 the owner deferred the rotation and will do it alone: add a new secret to the connector's Web client in `connectapp`, replace `TRACKING_YOUTUBE_CLIENT_SECRET` in `.env`, and disable or delete the old secret. It stays an open follow-up, required before any use beyond the owner's test channels (D-058, D-062). Neither secret is recorded. After a rotation, `.env` must match the console. Otherwise Google rejects the client, and connections keep their data without a working authorization check (`connector_client_rejected`; see the [operator obligations](../../docs/engineering/connectors.md#operator-obligations-q1-and-q2-d-061)).
+
+### Phase 4 summary
+
+| Question | Result on 2026-11-25 | Decision |
+|---|---|---|
+| F1, a first consent with a scope cleared | Narrowed to the scope left ticked | D2 unchanged |
+| F3, refresh after 7 days in Testing | Refused with `invalid_grant` at 168.3 and 180.1 hours | D4 unchanged |
+| F8, stability over 7 days | 21 days compared, none changed; the last day returned had ended 52 hours before the read | D9 unchanged |
+| 011-C live disconnect | Revoked, destroyed and purged in 1.8 seconds, with nothing left and nothing logged; the revocation also ended the account's other consent | D5 unchanged |
+| F12, revoking one consent | Ended the other consent within 10 seconds (`final`) | D5 and D6 unchanged |
+| F13, access removed in the Google Account | The next refresh was refused at once with `invalid_grant` | D6 unchanged |
+
+No result contradicts D1-D14, so no amendment is proposed. With these, every question F1-F14 of the [feasibility checklist](feasibility-checklist.md) is answered. The client secret rotation and the owner decisions on D10 and D11 stay open, as do 011-D, customer channels, native migration and deployment.
