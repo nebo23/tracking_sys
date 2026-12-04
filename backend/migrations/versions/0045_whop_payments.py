@@ -56,9 +56,11 @@ NEW_INTEGRATIONS = (
     f"(provider = 'paymob' AND {M0044.PAYMOB_INTEGRATIONS}) "
     "OR (provider IN ('stripe', 'whop') AND cardinality(live_integration_ids) = 0)"
 )
+# The IS NOT NULL terms keep a null value from making the check unknown, which PostgreSQL
+# accepts.
 BINDING = (
-    "(provider = 'whop' AND account_ref ~ '^biz_[A-Za-z0-9]{1,60}$' "
-    "AND environment IN ('live', 'sandbox')) "
+    "(provider = 'whop' AND account_ref IS NOT NULL AND environment IS NOT NULL "
+    "AND account_ref ~ '^biz_[A-Za-z0-9]{1,60}$' AND environment IN ('live', 'sandbox')) "
     "OR (provider <> 'whop' AND account_ref IS NULL AND environment IS NULL)"
 )
 OLD_REASONS = M0044.NEW_REASONS

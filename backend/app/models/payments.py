@@ -80,11 +80,12 @@ REGION_CHECK = (
     "OR (provider IN ('stripe', 'whop') AND region = 'global')"
 )
 # 021-A6.2 (0045, WA-8): a Whop source is bound to its receiving business (biz_) and to one
-# environment; no other source has either.
+# environment; no other source has either. The IS NOT NULL terms keep a null value from making
+# the whole check unknown, which a CHECK constraint would accept.
 BUSINESS = "^biz_[A-Za-z0-9]{1,60}$"
 BINDING_CHECK = (
-    f"(provider = 'whop' AND account_ref ~ '{BUSINESS}' "
-    "AND environment IN ('live', 'sandbox')) "
+    "(provider = 'whop' AND account_ref IS NOT NULL AND environment IS NOT NULL "
+    f"AND account_ref ~ '{BUSINESS}' AND environment IN ('live', 'sandbox')) "
     "OR (provider <> 'whop' AND account_ref IS NULL AND environment IS NULL)"
 )
 

@@ -133,7 +133,7 @@ def test_a_paid_payment_is_one_sale_of_its_exact_total() -> None:
         (money("-1.00"), "invalid_amount"),
         (money("0.00"), "invalid_amount"),
         ({**money("12.50"), "amount": 12.5}, "invalid_amount"),  # a number, not the string
-        (money("12.500", "kwd", 3), "unsupported_currency"),  # three decimals
+        (money("12.500", "bhd", 3), "unsupported_currency"),  # three decimals, allow-listed
         (money("12.50", "USD"), "unsupported_currency"),  # Whop's codes are lowercase
         (money("12.50", "xxx"), "unsupported_currency"),
         (None, "invalid_amount"),
@@ -255,7 +255,7 @@ def test_a_dispute_is_held_and_only_a_lost_one_is_a_chargeback() -> None:
     for amount in (49.999, 0, -5, "49.99", True):
         refused = _mapped(event("dispute.updated", dispute(5, 16, "lost", amount=amount)))
         assert (refused.outcome, refused.reason) == ("unmapped", "invalid_amount"), amount
-    currency = _mapped(event("dispute.updated", dispute(6, 16, "lost", currency="kwd")))
+    currency = _mapped(event("dispute.updated", dispute(6, 16, "lost", currency="bhd")))
     assert currency.reason == "unsupported_currency"
     orphan = _mapped(event("dispute.updated", dispute(7, 16, "lost", payment=None)))
     assert orphan.reason == "invalid_parent"
