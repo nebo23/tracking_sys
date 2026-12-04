@@ -24,7 +24,7 @@ from app.models import AttributionModelVersion, AuditEvent, RevenueEvidence
 
 pytestmark = pytest.mark.integration
 CONFIG = Config(str(BACKEND_ROOT / "alembic.ini"))
-HEAD = "0043_gohighlevel_crm"
+HEAD = "0044_stripe_payments"
 TABLES = (
     "attribution_model_versions",
     "attribution_conversions",

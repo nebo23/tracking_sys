@@ -59,6 +59,8 @@ class SecretContext:
         "webhook_signing",
         "conversion_payload",
         "paymob_hmac",
+        "stripe_signing",
+        "stripe_read_key",
         "integration_signing",
         "identity_matching_key",
         "report_export",

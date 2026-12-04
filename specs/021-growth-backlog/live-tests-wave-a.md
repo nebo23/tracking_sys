@@ -74,3 +74,11 @@ Each unit adds its entry when its pull request opens. An entry lists what to cre
 - **Steps:** follow [the HighLevel live-check guide](../../docs/engineering/live-checks/gohighlevel.md): connect the sub-account, add its source, move an opportunity through stages to won with a stage rule, book, move, show and delete appointments, then uninstall the app.
 - **Expected:** one deal whose stage becomes `won` and counts as Won, payment not matched; one booking that follows the appointment; no contact, note or amount stored; after the uninstall the source is off and the connection asks to be connected again. Record the install link's parameters, the granted scopes and which signature basis matched.
 - **Remove:** uninstall the app from the sub-account and disconnect HighLevel in Connect.
+
+## A6.1: Stripe payments
+
+- **Needs:** the owner's Stripe account in a **sandbox** (test keys only, no spending); a webhook endpoint pinned to `2026-11-18.endive` with seven events; a restricted key with Read on Charges, Refunds and Disputes; the owner's HTTPS tunnel. `.env`: `TRACKING_PAYMENTS_STRIPE_ENABLED=true` (the keys are entered in Connect and sealed).
+- **Steps:** follow [the Stripe live-check guide](../../docs/engineering/live-checks/stripe.md): add the source, take a test payment, refund part of it, make a disputed test payment, read back 30 days, then roll the signing secret.
+- **Expected:** every delivery answers 200 and is recorded as test mode (nothing posts in a sandbox, GP-04); a wrong secret answers 401; the read-back counts the sandbox objects as test mode; no customer, card or billing detail is stored. Record the delivered shapes and whether refund events carry `livemode`.
+- **Remove:** delete the endpoint and the restricted key in Stripe and turn the source off.
+

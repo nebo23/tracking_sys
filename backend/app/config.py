@@ -265,6 +265,11 @@ class Settings(DatabaseSettings):
     # the API and sealed under the token keyring; none belongs in .env. Spec 015 makes no call
     # to Paymob.
     payments_paymob_enabled: bool = False
+    # Stripe payments (specification 021-A6.1, D-122 WA-7): off unless enabled, and usable only
+    # while the payments.processor_records and stripe.payments rules are current. Each source's
+    # endpoint signing secret and read-only restricted key are entered through the API and
+    # sealed under the token keyring; none belongs in .env.
+    payments_stripe_enabled: bool = False
     # Bookings and CRM (specification 015-D, D-068 E2, E5 and E11). The Cal.com source kind
     # stays off unless enabled and usable only while the calcom.webhooks rule is current; the
     # provider-neutral signed webhook kind stays off unless enabled. Signing secrets are

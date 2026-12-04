@@ -856,3 +856,116 @@ describe('HighLevel CRM (021-A4.2)', () => {
     await waitFor(() => expect(server.sent(`PATCH ${base}/integration-sources/${highlevel.id}`)[0]?.body).toEqual({ status: 'disabled' }));
   });
 });
+
+describe('Stripe payments (021-A6.1)', () => {
+  const signing = 'whsec_synthetic-signing-0001';
+  const restricted = `rk_test_${'K'.repeat(16)}`;
+  const stripe = {
+    id: 'a8888888-8888-4888-8888-888888888888',
+    provider: 'stripe',
+    region: 'global',
+    name: 'Online store',
+    status: 'active',
+    callback_path: `/payments/stripe/callback/ppk_${'S'.repeat(43)}`,
+    live_integration_ids: [],
+    ...stamp,
+  };
+
+  it('adds a source with both keys, keeps neither, and shows how to set up Stripe', async () => {
+    const server = fakeApi(serving({ [`POST ${base}/payment-sources/stripe`]: json(201, stripe) }));
+    const user = userEvent.setup();
+    const { queryClient } = openApp(page);
+
+    const stripeCard = await card('Stripe payments');
+    expect(await stripeCard.findByText('No Stripe source yet')).toBeInTheDocument();
+    await user.click(stripeCard.getByRole('button', { name: 'Add Stripe source' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add Stripe source' }));
+    await enter(user, dialog.getByLabelText('Name'), 'Online store');
+    await enter(user, dialog.getByLabelText('Endpoint signing secret'), 'sk_live_wrong_kind_of_key');
+    await enter(user, dialog.getByLabelText('Restricted key'), restricted);
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    expect(await dialog.findByText('Paste the secret that starts with whsec_.')).toBeInTheDocument();
+    expect(server.sent(`POST ${base}/payment-sources/stripe`)).toHaveLength(0);
+    await user.clear(dialog.getByLabelText('Endpoint signing secret'));
+    await enter(user, dialog.getByLabelText('Endpoint signing secret'), signing);
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    await waitFor(() =>
+      expect(server.sent(`POST ${base}/payment-sources/stripe`)[0]?.body).toEqual({ name: 'Online store', webhook_secret: signing, restricted_key: restricted, confirm_no_overlap: false }),
+    );
+    const setup = within(await screen.findByRole('dialog', { name: 'Set up Online store in Stripe' }));
+    expect(setup.getByRole('textbox', { name: 'Callback address' })).toHaveValue(`http://127.0.0.1:8000${stripe.callback_path}`);
+    expect(setup.getByText('2026-11-18.endive')).toBeInTheDocument();
+    expect(setup.getByText(/charge\.succeeded, charge\.captured, refund\.created, refund\.updated, refund\.failed, charge\.dispute\.created, charge\.dispute\.closed/)).toBeInTheDocument();
+    expect(setup.getByText(/Read on Charges, Refunds and Disputes and None on everything else/)).toBeInTheDocument();
+    expect(cached(queryClient)).not.toContain(signing);
+    expect(cached(queryClient)).not.toContain(restricted);
+    expect(everythingStored()).not.toContain(restricted);
+  });
+
+  it('asks to confirm that a store does not record the same payments when the API asks', async () => {
+    let answers = 0;
+    const route = `POST ${base}/payment-sources/stripe`;
+    const server = fakeApi(serving({ [route]: () => (answers++ === 0 ? refused(409, 'overlap_confirmation_required') : json(201, stripe)) }));
+    const user = userEvent.setup();
+    openApp(page);
+    await user.click(await (await card('Stripe payments')).findByRole('button', { name: 'Add Stripe source' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add Stripe source' }));
+    await enter(user, dialog.getByLabelText('Name'), 'Online store');
+    await enter(user, dialog.getByLabelText('Endpoint signing secret'), signing);
+    await enter(user, dialog.getByLabelText('Restricted key'), restricted);
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    const confirm = await dialog.findByRole('checkbox');
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    expect(server.sent(route)).toHaveLength(1);
+    await user.click(confirm);
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    await waitFor(() => expect(server.sent(route)[1]?.body).toMatchObject({ confirm_no_overlap: true }));
+  });
+
+  it('lists the source in its own card, reads back 30 days and says what it found', async () => {
+    const reconcile = `POST ${base}/payment-sources/${stripe.id}/reconcile`;
+    const server = fakeApi(
+      serving({
+        [`GET ${base}/payment-sources`]: json(200, [paymob, stripe]),
+        [reconcile]: json(200, { charges: 4, refunds: 1, disputes: 2, outcomes: { stored: 4, duplicate: 1, not_posted: 2, unmapped: 0, test_mode: 0 }, truncated: false, deferred: false }),
+      }),
+    );
+    const user = userEvent.setup();
+    openApp(page);
+    const paymobCard = await card('Paymob payments');
+    expect(await paymobCard.findByText('Online shop')).toBeInTheDocument();
+    expect(paymobCard.queryByText('Online store')).toBeNull();
+    const source = within((await screen.findByRole('heading', { name: 'Online store', level: 3 })).closest('article') as HTMLElement);
+    expect(source.getByRole('textbox', { name: 'Callback address' })).toHaveValue(`http://127.0.0.1:8000${stripe.callback_path}`);
+    const menu = await menuOf(user, source, 'Online store');
+    expect(menu.queryByRole('menuitem', { name: 'Replace secret' })).toBeNull();
+    await user.click(menu.getByRole('menuitem', { name: 'Read the last 30 days' }));
+    await waitFor(() => expect(server.sent(reconcile)[0]?.body).toEqual({ days: 30 }));
+    expect(await source.findByText('4 charges, 1 refund and 2 disputes read: 4 new, 1 already recorded, 0 in test mode.')).toBeInTheDocument();
+  });
+
+  it('says when Stripe refuses the restricted key', async () => {
+    fakeApi(serving({ [`GET ${base}/payment-sources`]: json(200, [stripe]), [`POST ${base}/payment-sources/${stripe.id}/reconcile`]: refused(409, 'read_key_rejected') }));
+    const user = userEvent.setup();
+    openApp(page);
+    const source = within((await screen.findByRole('heading', { name: 'Online store', level: 3 })).closest('article') as HTMLElement);
+    await user.click((await menuOf(user, source, 'Online store')).getByRole('menuitem', { name: 'Read the last 30 days' }));
+    expect(await source.findByText(/Stripe refused the restricted key/)).toBeInTheDocument();
+  });
+
+  it('replaces only the keys that changed', async () => {
+    const route = `PUT ${base}/payment-sources/${stripe.id}/stripe-keys`;
+    const server = fakeApi(serving({ [`GET ${base}/payment-sources`]: json(200, [stripe]), [route]: json(200, stripe) }));
+    const user = userEvent.setup();
+    const { queryClient } = openApp(page);
+    const source = within((await screen.findByRole('heading', { name: 'Online store', level: 3 })).closest('article') as HTMLElement);
+    await user.click((await menuOf(user, source, 'Online store')).getByRole('menuitem', { name: 'Replace keys' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Replace the keys of Online store' }));
+    await user.click(dialog.getByRole('button', { name: 'Replace' }));
+    expect(await dialog.findByText('Give a new signing secret, a new restricted key or both.')).toBeInTheDocument();
+    await enter(user, dialog.getByLabelText('Restricted key'), restricted);
+    await user.click(dialog.getByRole('button', { name: 'Replace' }));
+    await waitFor(() => expect(server.sent(route)[0]?.body).toEqual({ restricted_key: restricted }));
+    expect(cached(queryClient)).not.toContain(restricted);
+  });
+});

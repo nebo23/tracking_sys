@@ -8,6 +8,11 @@ TRACKING_PAYMENTS_PAYMOB_ENABLED is set and both provider rules are current (gat
 
 receive_callback records one verified callback: it maps the minimized transaction (app.payments
 .paymob), appends the evidence under the client's revenue lock, and leaves one diagnostic row.
+
+021-A6.1 (D-122 GP-04, WA-7): a Stripe source holds the endpoint's signing secret and a read-only
+restricted key, sealed apart by purpose; receive_stripe records one verified Stripe event the same
+way (app.payments.stripe), and reconcile reads back the charges, refunds and disputes of a bounded
+window with the restricted key and maps them exactly as their events.
 Each source names the merchant's live integration IDs (D-070), and only a callback whose signed
 integration_id is among them can post. A refund or void whose parent sale is already stored
 posts only when both carry the same signed order ID; otherwise it is unmapped (invalid_parent)
@@ -16,11 +21,12 @@ and stores nothing. Nothing here calls Paymob.
 
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Literal
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
@@ -34,6 +40,7 @@ from app.models import (
     RevenueEvidence,
 )
 from app.models.payments import MAX_LIVE_INTEGRATIONS
+from app.payments import stripe
 from app.payments.paymob import REGIONS, Mapped, Posting, Verified, map_transaction, same_order
 from app.privacy.providers import feature_allowed, rule
 from app.privacy.token_secrets import LocalKeyring, SealedSecret, SecretContext, open_secret, seal
@@ -45,9 +52,14 @@ from app.services.tenancy import AccessDenied, TenancyService
 SECRET_OVERLAP = timedelta(hours=24)
 # Provider rules that must be current before Paymob sources are created or callbacks accepted.
 RULES = ("payments.processor_records", "paymob.accept")
+STRIPE_RULES = ("payments.processor_records", "stripe.payments")
 HMAC_SECRET = re.compile(r"[!-~]{16,256}")
 PUBLIC_KEY = re.compile(r"ppk_[A-Za-z0-9_-]{43}")
 CALLBACK_PATH = "/payments/paymob/callback/{public_key}"
+STRIPE_CALLBACK_PATH = "/payments/stripe/callback/{public_key}"
+# 021-A6.1: the reconciliation window and how often one source may be read back.
+RECONCILE_DAYS = 30
+RECONCILE_EVERY_SECONDS = 600
 
 
 class PaymentError(Exception):
@@ -71,13 +83,45 @@ def require_paymob(settings: Settings, today: date) -> None:
         raise PaymentError("payments_unavailable", 503)
 
 
+# 021-A6.1: whether Stripe sources may be used today, as for Paymob.
+def stripe_allowed(settings: Settings, today: date) -> bool:
+    return settings.payments_stripe_enabled and all(
+        feature_allowed(rule(name), today).allowed for name in STRIPE_RULES
+    )
+
+
+def require_stripe(settings: Settings, today: date) -> None:
+    if not stripe_allowed(settings, today):
+        raise PaymentError("payments_unavailable", 503)
+
+
+def require_provider(settings: Settings, provider: str, today: date) -> None:
+    (require_stripe if provider == "stripe" else require_paymob)(settings, today)
+
+
 def callback_path(source: PaymentSource) -> str:
-    return CALLBACK_PATH.format(public_key=source.public_key)
+    template = STRIPE_CALLBACK_PATH if source.provider == "stripe" else CALLBACK_PATH
+    return template.format(public_key=source.public_key)
 
 
-def _context(source: PaymentSource, secret_id: UUID, version: int) -> SecretContext:
+# The sealed context of one secret version: Paymob's HMAC secret, or a Stripe source's signing
+# secret or read key (021-A6.1).
+def _kind(source: PaymentSource, purpose: str) -> str:
+    if source.provider != "stripe":
+        return "paymob_hmac"
+    return "stripe_read_key" if purpose == "read" else "stripe_signing"
+
+
+def _context(
+    source: PaymentSource, secret_id: UUID, version: int, purpose: str = "signing"
+) -> SecretContext:
     return SecretContext(
-        source.agency_id, source.client_id, source.id, secret_id, "paymob_hmac", version
+        source.agency_id,
+        source.client_id,
+        source.id,
+        secret_id,
+        _kind(source, purpose),  # type: ignore[arg-type]
+        version,
     )
 
 
@@ -105,10 +149,15 @@ def _live_integrations(values: Sequence[int]) -> list[int]:
 
 
 def _store_secret(
-    session: Session, keyring: LocalKeyring, source: PaymentSource, raw: str, version: int
+    session: Session,
+    keyring: LocalKeyring,
+    source: PaymentSource,
+    raw: str,
+    version: int,
+    purpose: str = "signing",
 ) -> None:
     secret_id = uuid4()
-    sealed = seal(keyring, raw, _context(source, secret_id, version))
+    sealed = seal(keyring, raw, _context(source, secret_id, version, purpose))
     session.add(
         PaymentSourceSecret(
             id=secret_id,
@@ -116,6 +165,7 @@ def _store_secret(
             client_id=source.client_id,
             source_id=source.id,
             version=version,
+            purpose=purpose,
             kek_id=sealed.kek_id,
             wrap_nonce=sealed.wrap_nonce,
             wrapped_dek=sealed.wrapped_dek,
@@ -123,6 +173,19 @@ def _store_secret(
             ciphertext=sealed.ciphertext,
         )
     )
+
+
+# 021-A6.1: the endpoint's signing secret and the read-only restricted key, as Stripe shows them.
+def _stripe_secret(value: str) -> str:
+    if not isinstance(value, str) or not stripe.SIGNING_SECRET.fullmatch(value):
+        raise ValueError("The signing secret starts with whsec_.")
+    return value
+
+
+def _stripe_key(value: str) -> str:
+    if not isinstance(value, str) or not stripe.READ_KEY.fullmatch(value):
+        raise ValueError("The restricted key starts with rk_test_ or rk_live_.")
+    return value
 
 
 # Owner/Admin administration of payment sources (D3, D10); audited in the caller's transaction.
@@ -227,19 +290,114 @@ class PaymentSourceAdmin(TenancyService):
         self._manager(agency_id, write=True)
         self.get_client(agency_id, client_id)
         source = self._source(agency_id, client_id, source_id)
+        if source.provider != "paymob":
+            # 021-A6.1: a Stripe source's keys are replaced through replace_stripe_keys.
+            raise PaymentError("provider_mismatch", 409)
         secret = _hmac_secret(hmac_secret)
         keyring = require_token_keys(self.settings)
         now = self.session.scalar(select(func.clock_timestamp()))
+        self._next_secret(keyring, source, secret, "signing", now + SECRET_OVERLAP)
+        source.updated_at = now
+        self._audit(
+            agency_id, "payment_source.secret_replaced", "payment_source", source.id, client_id
+        )
+        return source
+
+    # The next version of one purpose's secret; earlier versions of that purpose retire at
+    # retires_at (the signing overlap, or at once for a replaced read key).
+    def _next_secret(
+        self,
+        keyring: LocalKeyring,
+        source: PaymentSource,
+        raw: str,
+        purpose: str,
+        retires_at: datetime,
+    ) -> None:
         versions = list(
             self.session.scalars(
-                select(PaymentSourceSecret).where(PaymentSourceSecret.source_id == source.id)
+                select(PaymentSourceSecret).where(
+                    PaymentSourceSecret.source_id == source.id,
+                    PaymentSourceSecret.purpose == purpose,
+                )
             )
         )
         for item in versions:
-            if item.retires_at is None:
-                item.retires_at = now + SECRET_OVERLAP
+            if item.retires_at is None or item.retires_at > retires_at:
+                item.retires_at = retires_at
         latest = max((item.version for item in versions), default=0)
-        _store_secret(self.session, keyring, source, secret, latest + 1)
+        _store_secret(self.session, keyring, source, raw, latest + 1, purpose)
+
+    # 021-A6.1 (WA-7): a Stripe source with the endpoint's signing secret and a read-only
+    # restricted key, both sealed at once and never returned.
+    def create_stripe(
+        self,
+        agency_id: UUID,
+        client_id: UUID,
+        *,
+        name: str,
+        webhook_secret: str,
+        restricted_key: str,
+        confirm_no_overlap: bool = False,
+    ) -> PaymentSource:
+        actor = self._manager(agency_id, write=True)
+        self.get_client(agency_id, client_id)
+        overlap = self._overlap(agency_id, client_id, confirm_no_overlap)
+        signing, read = _stripe_secret(webhook_secret), _stripe_key(restricted_key)
+        require_stripe(self.settings, self._today())
+        keyring = require_token_keys(self.settings)
+        source = PaymentSource(
+            id=uuid4(),
+            agency_id=agency_id,
+            client_id=client_id,
+            provider="stripe",
+            region="global",
+            name=self._name(name),
+            status="active",
+            public_key="ppk_" + new_token(),
+            live_integration_ids=[],
+            created_by_membership_id=actor.id,
+        )
+        self.session.add(source)
+        self.session.flush()
+        _store_secret(self.session, keyring, source, signing, 1, "signing")
+        _store_secret(self.session, keyring, source, read, 1, "read")
+        self._audit(agency_id, "payment_source.created", "payment_source", source.id, client_id)
+        if overlap:
+            self._audit(
+                agency_id,
+                "payment_source.overlap_confirmed",
+                "payment_source",
+                source.id,
+                client_id,
+            )
+        return source
+
+    # 021-A6.1: replace a Stripe source's signing secret (the previous one stays valid for
+    # SECRET_OVERLAP while Stripe rolls it), its read key (retired at once), or both.
+    def replace_stripe_keys(
+        self,
+        agency_id: UUID,
+        client_id: UUID,
+        source_id: UUID,
+        *,
+        webhook_secret: str | None,
+        restricted_key: str | None,
+    ) -> PaymentSource:
+        self._manager(agency_id, write=True)
+        self.get_client(agency_id, client_id)
+        source = self._source(agency_id, client_id, source_id)
+        if source.provider != "stripe":
+            raise PaymentError("provider_mismatch", 409)
+        if webhook_secret is None and restricted_key is None:
+            raise ValueError("Give a new signing secret, a new restricted key or both.")
+        signing = None if webhook_secret is None else _stripe_secret(webhook_secret)
+        read = None if restricted_key is None else _stripe_key(restricted_key)
+        keyring = require_token_keys(self.settings)
+        now = self.session.scalar(select(func.clock_timestamp()))
+        if signing is not None:
+            self._next_secret(keyring, source, signing, "signing", now + SECRET_OVERLAP)
+        if read is not None:
+            self._next_secret(keyring, source, read, "read", now)
         source.updated_at = now
         self._audit(
             agency_id, "payment_source.secret_replaced", "payment_source", source.id, client_id
@@ -262,10 +420,12 @@ class PaymentSourceAdmin(TenancyService):
         source = self._source(agency_id, client_id, source_id)
         if status is not None and status not in {"active", "disabled"}:
             raise ValueError("Invalid source status.")
+        if live_integration_ids is not None and source.provider != "paymob":
+            raise ValueError("Only a Paymob source declares live integration IDs.")
         live = None if live_integration_ids is None else _live_integrations(live_integration_ids)
         overlap = False
         if status == "active" and source.status != "active":
-            require_paymob(self.settings, self._today())
+            require_provider(self.settings, source.provider, self._today())
             # 021-B1.1 (D-118 A1): reactivating a source starts posting again.
             overlap = self._overlap(agency_id, client_id, confirm_no_overlap)
         elif (
@@ -298,7 +458,9 @@ class PaymentSourceAdmin(TenancyService):
 
 # The active source of an active client and agency behind a public key, or None. A malformed key
 # is looked up by nobody.
-def live_source(session: Session, public_key: str) -> PaymentSource | None:
+def live_source(
+    session: Session, public_key: str, provider: str = "paymob"
+) -> PaymentSource | None:
     if not PUBLIC_KEY.fullmatch(public_key):
         return None
     return session.scalar(
@@ -311,6 +473,7 @@ def live_source(session: Session, public_key: str) -> PaymentSource | None:
         .join(Agency, Agency.id == PaymentSource.agency_id)
         .where(
             PaymentSource.public_key == public_key,
+            PaymentSource.provider == provider,
             PaymentSource.status == "active",
             ClientWorkspace.status == "active",
             Agency.status == "active",
@@ -322,13 +485,18 @@ def live_source(session: Session, public_key: str) -> PaymentSource | None:
 # Every secret version of a source still valid at now: the current one and those replaced less
 # than SECRET_OVERLAP ago. No version is dropped by a count limit.
 def live_secrets(
-    session: Session, settings: Settings, source: PaymentSource, now: datetime
+    session: Session,
+    settings: Settings,
+    source: PaymentSource,
+    now: datetime,
+    purpose: str = "signing",
 ) -> list[str]:
     keyring = require_token_keys(settings)
     rows = session.scalars(
         select(PaymentSourceSecret)
         .where(
             PaymentSourceSecret.source_id == source.id,
+            PaymentSourceSecret.purpose == purpose,
             (PaymentSourceSecret.retires_at.is_(None)) | (PaymentSourceSecret.retires_at > now),
         )
         .order_by(PaymentSourceSecret.version.desc())
@@ -337,7 +505,7 @@ def live_secrets(
         open_secret(
             keyring,
             SealedSecret(row.kek_id, row.wrap_nonce, row.wrapped_dek, row.nonce, row.ciphertext),
-            _context(source, row.id, row.version),
+            _context(source, row.id, row.version, purpose),
         )
         for row in rows
     ]
@@ -416,3 +584,154 @@ def receive_callback(session: Session, source: PaymentSource, verified: Verified
     )
     session.flush()
     return mapped
+
+
+def _post(
+    session: Session, source: PaymentSource, mapped: Mapped, received: datetime, project: bool
+) -> Mapped:
+    if mapped.posting is None:
+        return mapped
+    posting = mapped.posting
+    outcome = append_evidence(
+        session,
+        Evidence(
+            delivery_id=posting.delivery_id,
+            agency_id=source.agency_id,
+            client_id=source.client_id,
+            source_account_id=posting.source_account_id,
+            operation_id=posting.operation_id,
+            kind=posting.kind,
+            classification=posting.classification,
+            amount=posting.amount,
+            effective_at=posting.effective_at,
+            received_at=received,
+            parent_operation_id=posting.parent_operation_id,
+            reason=posting.reason,
+            source_reference=posting.source_reference,
+        ),
+        "stripe",
+        source.id,
+        project=project,
+    )
+    return Mapped(outcome, None, posting)
+
+
+# 021-A6.1: record one verified Stripe event of a source: map it (app.payments.stripe), append the
+# evidence under the client's revenue lock, and add one diagnostic row keyed by the event ID.
+def receive_stripe(session: Session, source: PaymentSource, event: stripe.StripeEvent) -> Mapped:
+    received = lock_revenue(session, source.client_id)
+    mapped = _post(session, source, stripe.map_event(event), received, True)
+    session.add(
+        PaymentCallbackDiagnostic(
+            id=uuid4(),
+            agency_id=source.agency_id,
+            client_id=source.client_id,
+            source_id=source.id,
+            delivery_digest=event.delivery_digest,
+            received_at=received,
+            outcome=mapped.outcome,
+            reason=mapped.reason,
+        )
+    )
+    session.flush()
+    return mapped
+
+
+@dataclass(frozen=True)
+class Reconciled:
+    charges: int
+    refunds: int
+    disputes: int
+    counts: dict[str, int]
+    truncated: bool
+    deferred: bool
+
+
+# 021-A6.1 (WA-7): read back the charges, refunds and disputes created in the last `days` days
+# with the source's sealed restricted key and map each exactly as its event. The reads happen
+# before any lock; then every posting is appended under the client's revenue lock. A large read
+# leaves the ledger projection to catch up after the commit, as a CSV import does.
+class StripeReconciler(TenancyService):
+    def __init__(
+        self,
+        session: Session,
+        actor_user_id: UUID,
+        settings: Settings,
+        security_engine: Engine,
+        transport: stripe.Transport | None = None,
+    ) -> None:
+        super().__init__(session, actor_user_id)
+        self.settings, self.security_engine, self.transport = settings, security_engine, transport
+
+    def run(self, agency_id: UUID, client_id: UUID, source_id: UUID, days: int) -> Reconciled:
+        from app.services.auth import enforce_rate_limit
+        from app.services.declarations import INLINE_RECEIPT_WORK
+
+        self._manager(agency_id, write=True)
+        self.get_client(agency_id, client_id)
+        if not 1 <= days <= RECONCILE_DAYS:
+            raise ValueError("Read 1 to 30 days.")
+        source = self.session.scalar(
+            select(PaymentSource).where(
+                PaymentSource.agency_id == agency_id,
+                PaymentSource.client_id == client_id,
+                PaymentSource.id == source_id,
+            )
+        )
+        if source is None:
+            raise AccessDenied()
+        if source.provider != "stripe":
+            raise PaymentError("provider_mismatch", 409)
+        if source.status != "active":
+            raise PaymentError("source_inactive", 409)
+        now = self.session.scalar(select(func.clock_timestamp()))
+        require_stripe(self.settings, now.date())
+        keys = live_secrets(self.session, self.settings, source, now, "read")
+        if not keys:
+            raise PaymentError("read_key_rejected", 409)
+        enforce_rate_limit(
+            self.security_engine,
+            self.settings,
+            "stripe-reconcile",
+            str(source.id),
+            limit=1,
+            period=RECONCILE_EVERY_SECONDS,
+        )
+        key = keys[0]
+        live = key.startswith("rk_live_")
+        reader = stripe.StripeReader(key, transport=self.transport)
+        since = now - timedelta(days=days)
+        pages: dict[str, stripe.Page] = {}
+        try:
+            for resource, page in stripe.objects(reader, since):
+                pages[resource] = page
+        except stripe.ReadRefused:
+            raise PaymentError("read_key_rejected", 409) from None
+        except stripe.ReadUnavailable:
+            raise PaymentError("provider_unavailable", 503) from None
+        mapped = [
+            stripe.MAPPERS[resource]({**item, "livemode": live})  # type: ignore[index]
+            for resource, page in pages.items()
+            for item in page.items
+        ]
+        received = lock_revenue(self.session, client_id)
+        history = self.session.scalar(
+            select(func.count())
+            .select_from(RevenueEvidence)
+            .where(RevenueEvidence.client_id == client_id)
+        )
+        postings = sum(item.posting is not None for item in mapped)
+        project = postings * ((history or 0) + postings) <= INLINE_RECEIPT_WORK
+        counts = dict.fromkeys(("stored", "duplicate", "not_posted", "unmapped", "test_mode"), 0)
+        for item in mapped:
+            counts[_post(self.session, source, item, received, project).outcome] += 1
+        self._audit(agency_id, "payment_source.reconciled", "payment_source", source.id, client_id)
+        self.session.flush()
+        return Reconciled(
+            len(pages["charges"].items),
+            len(pages["refunds"].items),
+            len(pages["disputes"].items),
+            counts,
+            any(page.truncated for page in pages.values()),
+            not project,
+        )

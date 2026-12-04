@@ -93,6 +93,9 @@ REVIEW_021A41 = date(2027, 12, 1)
 # 021-A4.2 (D-122 WA-5, D-133 (1)): HighLevel, read on 2026-12-01.
 VERIFIED_021A42 = date(2026, 12, 1)
 REVIEW_021A42 = date(2027, 12, 1)
+# 021-A6.1 (D-122 WA-7): Stripe, read on 2026-12-01.
+VERIFIED_021A61 = date(2026, 12, 1)
+REVIEW_021A61 = date(2027, 12, 1)
 
 RULES: tuple[ProviderRule, ...] = (
     ProviderRule(
@@ -485,6 +488,27 @@ RULES: tuple[ProviderRule, ...] = (
         VERIFIED_021A42,
         RuleStatus.CURRENT,
         REVIEW_021A42,
+    ),
+    ProviderRule(
+        "stripe",
+        "stripe.payments",
+        "commerce.transaction_fact",
+        "Sales of captured charges, refunds of their own charge and chargebacks of lost "
+        "disputes as revenue evidence (007); diagnostic rows 30 days; the sealed endpoint "
+        "signing secret and read-only restricted key while the source exists; no raw body, "
+        "customer, payment method, billing detail, metadata or description (021-A6.1)",
+        "Workspace deletion (017); the source is disabled to stop intake; replaced secrets retire",
+        "Stripe-Signature: t within 300 seconds and v1, the hex HMAC-SHA256 of t and the raw "
+        "body under the endpoint's whsec_ secret, over HTTPS (020); a restricted key with Read "
+        "on charges, refunds and disputes for bounded reads of at most 30 days",
+        "The client's own Stripe account and endpoint pinned to 2026-11-18.endive; test-mode "
+        "objects post nothing; disputes are held until they close (GP-04); only the owner's "
+        "sandbox is used for live checks",
+        ("fact-sheet-021-a6-1-stripe sections 1 and 2",),
+        "021-A6.1, 020",
+        VERIFIED_021A61,
+        RuleStatus.CURRENT,
+        REVIEW_021A61,
     ),
     ProviderRule(
         "whatsapp",
