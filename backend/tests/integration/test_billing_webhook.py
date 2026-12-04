@@ -78,18 +78,24 @@ def _ignored(subscription_id: str | None = None) -> dict:
     return event("transaction.created", {"id": paddle_id("txn"), "status": "draft"})
 
 
-def test_bl06_webhook_signature_bound_and_rate(authenticated_world, api):
+def test_bl06_webhook_signature_bound_and_rate(authenticated_world, api, monkeypatch):
     w = authenticated_world
+    # The route and the per-peer rate bucket read one frozen instant, and every signed delivery
+    # names its timestamp, so the edges of the 300-second window and of the one-minute bucket
+    # stay where this test puts them however slowly the run goes (T.F).
+    now = int(time.time())
+    frozen = datetime.fromtimestamp(now, UTC)
+    monkeypatch.setattr("app.api.billing.now_utc", lambda: frozen)
+    monkeypatch.setattr("app.services.auth.now_utc", lambda: frozen)
     lab = make_billing_lab(w, api)
-    accepted = lab.deliver(_ignored())
+    accepted = lab.deliver(_ignored(), ts=now)
     assert accepted.status_code == 200 and accepted.json() == {"status": "received"}
     assert _count(w.db, BillingEvent) == 1
-    now = int(time.time())
     other_secret = "_".join(("pdl", "ntfset", "01" + "c" * 24, "X" * 32))
     payload = _ignored()
-    body, header = signed(payload)
+    body, header = signed(payload, ts=now)
     refused = (
-        lab.deliver(_ignored(), secret=other_secret),
+        lab.deliver(_ignored(), secret=other_secret, ts=now),
         lab.hook().post(
             "/billing/paddle/webhook",
             content=body.replace(b"draft", b"ready"),
@@ -108,7 +114,7 @@ def test_bl06_webhook_signature_bound_and_rate(authenticated_world, api):
     assert _count(w.db, BillingEvent) == 1
     # Within the 300-second window, and with a second h1 of a rotation, it is accepted.
     assert lab.deliver(_ignored(), ts=now - 299).status_code == 200
-    body, header = signed(_ignored())
+    body, header = signed(_ignored(), ts=now)
     rotated = f"{header};h1={'0' * 64}"
     response = lab.hook().post(
         "/billing/paddle/webhook",
@@ -117,14 +123,15 @@ def test_bl06_webhook_signature_bound_and_rate(authenticated_world, api):
     )
     assert response.status_code == 200
     # A verified body that is not an event is refused without being stored.
-    assert lab.deliver(b"[]").status_code == 400
-    assert lab.deliver({"event_id": "evt_bad", "event_type": "x.y", "data": {}}).status_code == 400
+    assert lab.deliver(b"[]", ts=now).status_code == 400
+    bad = {"event_id": "evt_bad", "event_type": "x.y", "data": {}}
+    assert lab.deliver(bad, ts=now).status_code == 400
     # The body bound is 256 KiB, before anything else.
-    large = lab.deliver(event("transaction.created", {"pad": "x" * 262144}))
+    large = lab.deliver(event("transaction.created", {"pad": "x" * 262144}), ts=now)
     assert large.status_code == 413 and large.json() == {"error": "request_too_large"}
     assert _count(w.db, BillingEvent) == 3
     # The per-peer rate applies before the signature check (the bucket of this peer already
-    # counts the deliveries above, within the same minute).
+    # counts the deliveries above, within the same frozen minute).
     tight = make_billing_lab(w, api, ingest_trusted_per_minute=2)
     limited = tight.deliver(_ignored(), header=False)
     assert limited.status_code == 429 and limited.json() == {"error": "rate_limited"}
