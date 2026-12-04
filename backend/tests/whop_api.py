@@ -147,10 +147,16 @@ class FakeWhop:
         if self.failures:
             return Reply(self.failures.pop(0), {"error": {"message": "synthetic failure"}})
         parts = urllib.parse.urlsplit(url)
-        if parts.netloc != self.host or method != "GET" or parts.path != "/api/v1/payments":
+        if parts.netloc != self.host or method != "GET":
             return Reply(404, {})
         if headers.get("Authorization") != f"Bearer {self.key}":
             return Reply(401, {"error": {"message": "unauthorized"}})
+        if parts.path.startswith("/api/v1/payments/"):
+            payment_id = parts.path.rsplit("/", 1)[-1]
+            found = next((item for item in self.payments if item["id"] == payment_id), None)
+            return Reply(200, found) if found else Reply(404, {})
+        if parts.path != "/api/v1/payments":
+            return Reply(404, {})
         query = dict(urllib.parse.parse_qsl(parts.query))
         first = int(query.get("first", "20"))
         if self.endless:

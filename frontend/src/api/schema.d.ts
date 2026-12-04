@@ -8728,7 +8728,7 @@ export interface components {
              */
             environment: "live" | "sandbox";
             /** Webhook Secret */
-            webhook_secret: string;
+            webhook_secret?: string | null;
             /** Api Key */
             api_key: string;
             /**

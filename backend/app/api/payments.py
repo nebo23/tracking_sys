@@ -112,7 +112,7 @@ class WhopSourceInput(Input):
     name: Annotated[str, Field(min_length=1, max_length=200)]
     business_id: BusinessId
     environment: Literal["live", "sandbox"]
-    webhook_secret: WhopSecret
+    webhook_secret: WhopSecret | None = None
     api_key: WhopKey
     confirm_no_overlap: bool = False
 
@@ -601,7 +601,9 @@ def whop_callback(
         )
     except whop.Unverifiable as error:
         raise PaymentError("invalid_signature", 401) from error
-    receive_whop(session, source, event)
+    receive_whop(
+        session, source, event, settings, now, getattr(request.app.state, "whop_transport", None)
+    )
     if is_behind(session, source.agency_id, source.client_id):
         background.add_task(
             run_catch_up, request.app.state.engine, source.agency_id, source.client_id

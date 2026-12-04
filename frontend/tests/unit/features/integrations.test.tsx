@@ -1003,7 +1003,7 @@ describe('Whop payments (021-A6.2)', () => {
     expect(await whopCard.findByText('No Whop source yet')).toBeInTheDocument();
     await user.click(whopCard.getByRole('button', { name: 'Add Whop source' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Add Whop source' }));
-    expect(dialog.getByRole('radio', { name: /^Live/ })).toBeChecked();
+    expect(dialog.getByRole('radio', { name: /^Sandbox/ })).toBeChecked();
     await enter(user, dialog.getByLabelText('Name'), 'Course tests');
     await enter(user, dialog.getByLabelText('Business ID'), 'company_1');
     await enter(user, dialog.getByLabelText('Webhook secret'), 'whsec_wrong_kind_0001');
@@ -1015,11 +1015,9 @@ describe('Whop payments (021-A6.2)', () => {
     await user.clear(dialog.getByLabelText('Business ID'));
     await enter(user, dialog.getByLabelText('Business ID'), 'biz_SYNTHETIC1');
     await user.clear(dialog.getByLabelText('Webhook secret'));
-    await enter(user, dialog.getByLabelText('Webhook secret'), secret);
-    await user.click(dialog.getByRole('radio', { name: /^Sandbox: tests only/ }));
     await user.click(dialog.getByRole('button', { name: 'Add source' }));
     await waitFor(() =>
-      expect(server.sent(route)[0]?.body).toEqual({ name: 'Course tests', business_id: 'biz_SYNTHETIC1', environment: 'sandbox', webhook_secret: secret, api_key: key, confirm_no_overlap: false }),
+      expect(server.sent(route)[0]?.body).toEqual({ name: 'Course tests', business_id: 'biz_SYNTHETIC1', environment: 'sandbox', api_key: key, confirm_no_overlap: false }),
     );
     const setup = within(await screen.findByRole('dialog', { name: 'Set up Course tests in Whop' }));
     expect(setup.getByRole('textbox', { name: 'Callback address' })).toHaveValue(`http://127.0.0.1:8000${sandbox.callback_path}`);
@@ -1050,7 +1048,7 @@ describe('Whop payments (021-A6.2)', () => {
     expect(server.sent(route)).toHaveLength(1);
     await user.click(confirm);
     await user.click(dialog.getByRole('button', { name: 'Add source' }));
-    await waitFor(() => expect(server.sent(route)[1]?.body).toMatchObject({ environment: 'live', confirm_no_overlap: true }));
+    await waitFor(() => expect(server.sent(route)[1]?.body).toMatchObject({ environment: 'sandbox', confirm_no_overlap: true }));
   });
 
   it('lists live and sandbox sources in their own card, reads back 30 days and says what it found', async () => {

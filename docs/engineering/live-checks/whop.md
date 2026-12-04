@@ -7,11 +7,7 @@ Connect only receives and reads. The owner creates the webhook and the API key i
 ## What the owner creates (in Whop's sandbox)
 
 1. **A business.** Note its ID (`biz_...`), shown in the business's settings.
-2. **A webhook** for that business:
-   - URL: the source's callback address from Connect (step 2 below), served through the owner's HTTPS tunnel: `https://<tunnel host>/payments/whop/callback/ppk_...`. Whop does not follow redirects.
-   - Events: `payment.succeeded`, `refund.created`, `refund.updated`, `dispute.created` and `dispute.updated`.
-   - Note the webhook's secret (`ws_...`), as Whop shows it.
-3. **An API key** of the business with the permission `payment:basic:read` only. Note it; Whop shows it once.
+2. **An API key** for that business with the permission `payment:basic:read`. Save it for the source setup.
 
 ## `.env` (ignored file, main checkout)
 
@@ -28,10 +24,9 @@ The secret and the key are never put in `.env`: they are entered in Connect and 
    - a name;
    - the business ID;
    - the environment **Sandbox: tests only**;
-   - the webhook secret;
-   - the API key.
+   - the API key. Leave the webhook secret empty.
 
-   Copy the callback address from the setup dialog into the webhook of step 2 above.
+   Connect creates a disabled source and shows its callback address. Create a v1 webhook on the sandbox business using that HTTPS address. Pin the payload date to `2026-08-14` and select `payment.succeeded`, `refund.created`, `refund.updated`, `dispute.created` and `dispute.updated`. Use **Replace keys** to save its `ws_` secret, then **Turn on** the source.
 3. In the sandbox, buy a product of the business with a test card, refund part of it, and open a dispute if the sandbox allows it.
 4. In Connect, choose Read the last 30 days on the source.
 5. Replace the webhook secret in Whop and in Connect (Replace keys), then make another test payment.

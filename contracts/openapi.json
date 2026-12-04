@@ -51854,10 +51854,17 @@
             "title": "Environment"
           },
           "webhook_secret": {
-            "type": "string",
-            "maxLength": 253,
-            "minLength": 11,
-            "pattern": "^ws_[!-~]+$",
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 253,
+                "minLength": 11,
+                "pattern": "^ws_[!-~]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Webhook Secret"
           },
           "api_key": {
@@ -51879,7 +51886,6 @@
           "name",
           "business_id",
           "environment",
-          "webhook_secret",
           "api_key"
         ],
         "title": "WhopSourceInput"

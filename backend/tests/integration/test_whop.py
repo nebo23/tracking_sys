@@ -100,6 +100,9 @@ def pay(authenticated_world, api):
         return browser(user).post(sources(client_id) + "/whop", json=body)
 
     public = api.new_client(config)
+    live_reader = FakeWhop()
+    live_reader.payments = [payment(n) for n in range(1, 51)]
+    public.app.state.whop_transport = live_reader
 
     def deliver(source, body, secret=SECRET, at=None, headers=None, settings=None, message=None):
         raw = json.dumps(body).encode()
@@ -165,6 +168,7 @@ def pay(authenticated_world, api):
         add=add,
         deliver=deliver,
         reconcile=reconcile,
+        live_reader=live_reader,
         evidence=evidence,
         diagnostics=diagnostics,
         ledger=ledger,
@@ -468,6 +472,7 @@ def test_a62_08_replaced_keys_overlap_or_retire(pay):
     replaced = pay.browser().put(path, json={"webhook_secret": NEW_SECRET, "api_key": NEW_KEY})
     assert replaced.status_code == 200, replaced.text
     assert NEW_SECRET not in replaced.text and NEW_KEY not in replaced.text
+    pay.live_reader.key = NEW_KEY
     # The previous webhook secret stays valid for 24 hours; the new one works at once.
     assert pay.deliver(source, event("payment.succeeded", payment(9))).status_code == 200
     assert (
@@ -627,3 +632,21 @@ def test_a62_12_the_downgrade_refuses_stored_whop_state(pay):
         assert db.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == (
             "0045_whop_payments"
         )
+
+
+def test_setup_from_an_empty_secret_and_reject_mislabelled_live_credentials(pay):
+    source = _source(pay, webhook_secret=None, api_key=SANDBOX_KEY)
+    assert source["status"] == "disabled"
+    target = pay.sources() + "/" + source["id"]
+    body = event("payment.succeeded", payment(1))
+    assert pay.deliver(source, body).status_code == 401
+    assert pay.browser().patch(target, json={"status": "active"}).status_code == 409
+    assert (
+        pay.browser().put(target + "/whop-keys", json={"webhook_secret": SECRET}).status_code == 200
+    )
+    assert pay.browser().patch(target, json={"status": "active"}).status_code == 200
+    assert pay.deliver(source, body).status_code == 503
+    assert pay.evidence() == []
+    assert pay.browser().put(target + "/whop-keys", json={"api_key": KEY}).status_code == 200
+    assert pay.deliver(source, body).status_code == 200
+    assert len(pay.evidence()) == 1

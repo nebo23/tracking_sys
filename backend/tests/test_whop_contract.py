@@ -330,3 +330,39 @@ def test_the_reader_stops_at_its_page_bound_and_reports_failures() -> None:
     with pytest.raises(stripe.ReadRefused):
         whop.WhopReader(KEY, "live", transport=wrong).payments(NOW)
     assert repr(whop.WhopReader(KEY, "live")) == "WhopReader()"
+
+
+def test_subminor_digits_survive_long_coefficients():
+    assert (
+        whop.map_read(
+            payment(1, total="123456789012345.120000000000000000000001"), BUSINESS, "live"
+        ).reason
+        == "invalid_amount"
+    )
+    assert (
+        whop.map_read(
+            payment(1, total="123456789012345.120000000000000000000000"), BUSINESS, "live"
+        ).posting.amount.minor
+        == 12345678901234512
+    )
+
+
+def test_incomplete_pagination_is_reported():
+    from app.payments.stripe import Reply
+
+    def transport(method, url, headers, body):
+        assert headers["Api-Version-Date"] == "2026-08-14"
+        return Reply(
+            200, {"data": [payment(1)], "page_info": {"has_next_page": True, "end_cursor": None}}
+        )
+
+    assert whop.WhopReader(KEY, "live", transport=transport).payments(NOW).truncated
+
+
+def test_live_payment_lookup_requires_matching_payment_and_business():
+    fake = FakeWhop()
+    fake.payments = [payment(1)]
+    reader = whop.WhopReader(KEY, "live", transport=fake)
+    assert reader.confirms_payment(payment(1)["id"], BUSINESS)
+    assert not reader.confirms_payment(payment(1)["id"], OTHER_BUSINESS)
+    assert not reader.confirms_payment(payment(2)["id"], BUSINESS)

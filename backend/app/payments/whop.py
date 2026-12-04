@@ -191,10 +191,17 @@ def _minor(value: Any, currency: Currency, *, number: bool) -> int | None:
         amount = Decimal(value)
     if not amount.is_finite():
         return None
-    scaled = amount.scaleb(currency.exponent)
-    if scaled != scaled.to_integral_value():
+    if amount <= 0 or amount.adjusted() + currency.exponent > 18:
         return None
-    minor = int(scaled)
+    # Decimal arithmetic rounds to the active context. Inspect the coefficient directly
+    # so sub-minor digits cannot disappear, even on a long input.
+    digits = amount.as_tuple().digits
+    shift = int(amount.as_tuple().exponent) + currency.exponent
+    if shift < 0:
+        if -shift >= len(digits) or any(digits[shift:]):
+            return None
+        digits = digits[:shift]
+    minor = int("".join(map(str, digits))) * 10 ** max(shift, 0)
     return minor if 0 < minor < 2**63 else None
 
 
@@ -387,9 +394,21 @@ class WhopReader:
         return "WhopReader()"
 
     def _get(self, path: str, query: Mapping[str, str]) -> Reply:
-        headers = {"Authorization": f"Bearer {self._key}", "Accept": "application/json"}
+        headers = {
+            "Authorization": f"Bearer {self._key}",
+            "Accept": "application/json",
+            "Api-Version-Date": "2026-08-14",
+        }
         url = f"{self._host}{path}?{urllib.parse.urlencode(query)}"
         return (self._transport or http_send)("GET", url, headers, None)
+
+    def confirms_payment(self, payment: str, business: str) -> bool:
+        reply = self._get(f"/payments/{payment}", {})
+        if reply.status == 404:
+            return False
+        if reply.status != 200 or not isinstance(reply.body, dict):
+            raise ReadUnavailable()
+        return reply.body.get("id") == payment and reply.body.get("account_id") == business
 
     def payments(self, since: datetime) -> Page:
         items: list[Mapping[str, Any]] = []
@@ -412,11 +431,11 @@ class WhopReader:
             info = body.get("page_info")
             info = info if isinstance(info, dict) else {}
             cursor = info.get("end_cursor")
-            if (
-                info.get("has_next_page") is not True
-                or not isinstance(cursor, str)
-                or not 0 < len(cursor) <= MAX_CURSOR
-            ):
+            if info.get("has_next_page") is False:
                 return Page(items, False)
+            if info.get("has_next_page") is not True or not isinstance(cursor, str):
+                return Page(items, True)
+            if not 0 < len(cursor) <= MAX_CURSOR or cursor == after:
+                return Page(items, True)
             after = cursor
         return Page(items, True)
