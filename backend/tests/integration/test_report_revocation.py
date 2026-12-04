@@ -79,20 +79,29 @@ def subject_erasure(reader, w, token, client=None):
     return response.json()
 
 
-def waiting(w, locktype: str) -> bool:
+# Whether another backend waits for a lock of this kind that the holder's backend holds:
+# pg_blocking_pids names the holder only while the waiter is queued behind it.
+def blocked_by(w, holder: int, locktype: str) -> bool:
     with w.db.migration.connect() as connection:
         return bool(
             connection.execute(
-                text("SELECT count(*) FROM pg_locks WHERE NOT granted AND locktype = :kind"),
-                {"kind": locktype},
+                text(
+                    "SELECT count(*) FROM pg_locks WHERE NOT granted AND locktype = :kind "
+                    "AND CAST(:holder AS integer) = ANY(pg_blocking_pids(pid))"
+                ),
+                {"kind": locktype, "holder": holder},
             ).scalar_one()
         )
 
 
-def wait_for(predicate, seconds: float = 1.5) -> bool:
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        if predicate():
+# Waits until the erasure running in `thread` is queued behind the holder, or has ended without
+# waiting. However long the request takes to reach the lock, the wait is seen within one poll;
+# the bound only stops a broken run from hanging (T.F). The holder then releases the lock well
+# within the engines' 3-second lock_timeout.
+def waits_behind(w, thread: threading.Thread, holder: int, locktype: str) -> bool:
+    deadline = time.monotonic() + 120
+    while thread.is_alive() and time.monotonic() < deadline:
+        if blocked_by(w, holder, locktype):
             return True
         time.sleep(0.02)
     return False
@@ -212,16 +221,18 @@ def test_rv06_erasure_waits_for_reservation(idw):
         transaction = holder.begin()
         # A reservation of this client holds the export lock at this moment.
         holder.execute(select(func.pg_advisory_xact_lock(LOCK_NAMESPACE, client_lock_key(w.a1))))
+        pid = holder.execute(select(func.pg_backend_pid())).scalar_one()
         thread = threading.Thread(
             target=lambda: result.update(request=subject_erasure(admin, w, token))
         )
         thread.start()
         try:
-            assert wait_for(lambda: waiting(w, "advisory"))
+            assert waits_behind(w, thread, pid, "advisory")
             assert thread.is_alive() and row(w, item["id"]).status == "ready"
         finally:
             transaction.commit()
-            thread.join(30)
+            thread.join(120)
+    assert not thread.is_alive()
     assert result["request"]["target_outcomes"]["report_exports"] == "done"
     assert row(w, item["id"]).status == "revoked"
 
@@ -233,26 +244,32 @@ def test_rv06_erasure_waits_for_store_and_revokes(idw, api):
     admin = w.signed_in("admin")
     query = ReportQuery("revenue", date(2026, 11, 1), date(2026, 11, 3), False)
     result = {}
-    with Session(w.db.runtime, expire_on_commit=False) as session, session.begin():
-        access = resolve_scope(
-            session, Principal("user", w.users.owner_a), w.a, w.a1, "finance:read"
-        )
-        export_id = create_export(
-            w.db.runtime,
-            session,
-            api.config,
-            {},
-            ExportRequest(access, query, True, w.owner_a),
-            audit_actor=None,
-        )
-        # The store holds the ready row; the erasure's revocation must wait for it.
-        thread = threading.Thread(
-            target=lambda: result.update(request=subject_erasure(admin, w, token))
-        )
-        thread.start()
-        assert wait_for(lambda: waiting(w, "transactionid"))
-        assert thread.is_alive()
-    thread.join(30)
+    thread = threading.Thread(
+        target=lambda: result.update(request=subject_erasure(admin, w, token))
+    )
+    try:
+        with Session(w.db.runtime, expire_on_commit=False) as session, session.begin():
+            access = resolve_scope(
+                session, Principal("user", w.users.owner_a), w.a, w.a1, "finance:read"
+            )
+            export_id = create_export(
+                w.db.runtime,
+                session,
+                api.config,
+                {},
+                ExportRequest(access, query, True, w.owner_a),
+                audit_actor=None,
+            )
+            # The store holds the ready row; the erasure's revocation must wait for it.
+            pid = session.execute(select(func.pg_backend_pid())).scalar_one()
+            thread.start()
+            assert waits_behind(w, thread, pid, "transactionid")
+            assert thread.is_alive()
+    finally:
+        # A failure above must not leave the erasure running into the fixture's cleanup.
+        if thread.ident is not None:
+            thread.join(120)
+    assert not thread.is_alive()
     assert result["request"]["target_outcomes"]["report_exports"] == "done"
     stored = row(w, export_id)
     assert (stored.status, stored.revoked_reason) == ("revoked", "erasure")
