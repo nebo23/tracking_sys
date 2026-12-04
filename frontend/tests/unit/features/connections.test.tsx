@@ -1086,7 +1086,9 @@ describe('requesting a sync of one stream', () => {
     await screen.findByRole('dialog');
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(button).toHaveFocus();
+    // React Aria gives focus back in the animation frame after the dialog unmounts (FocusScope),
+    // so the check waits for that frame instead of racing it (T.F).
+    await waitFor(() => expect(button).toHaveFocus());
 
     await user.click(button);
     const dialog = within(await screen.findByRole('dialog'));
