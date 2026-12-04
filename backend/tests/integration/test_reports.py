@@ -132,6 +132,21 @@ def _social(client, w, cid, view="daily", **extra):
     return client.get(report_url(w, "social", **query))
 
 
+# Every number of a parsed answer, at any depth. Identifiers, digests and times are text, so a
+# random identifier that happens to hold a foreign value's digits never counts (T.F).
+def _numbers(value):
+    if isinstance(value, bool):
+        return
+    if isinstance(value, int | float):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _numbers(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _numbers(item)
+
+
 def _parse(response):
     assert response.headers["content-type"].startswith("text/csv")
     return list(csv.DictReader(io.StringIO(response.content.decode("utf-8"), newline="")))
@@ -153,7 +168,11 @@ def test_v01_foreign_scopes_reveal_nothing(authenticated_world, api):
     assert good.status_code == 200, good.text
     body = good.json()
     assert body["client_id"] == str(w.a1) and body["connection_id"] == str(mine)
-    assert "777" not in good.text and "555" not in good.text
+    views = [row["value"] for row in body["rows"] if row["metric"] == "views"]
+    assert views[:2] == [10, 12] and all(value is None for value in views[2:])
+    current = {t["metric"]: t["value"] for t in body["totals"] if t["period"] == "current"}
+    assert current["views"] == 22
+    assert not {777, 888, 555, 666, 777 + 888, 555 + 666} & set(_numbers(body))
     denials = [
         _social(owner, w, theirs),
         _social(owner, w, foreign),
