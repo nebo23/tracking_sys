@@ -96,6 +96,9 @@ REVIEW_021A42 = date(2027, 12, 1)
 # 021-A6.1 (D-122 WA-7): Stripe, read on 2026-12-01.
 VERIFIED_021A61 = date(2026, 12, 1)
 REVIEW_021A61 = date(2027, 12, 1)
+# 021-A6.2 (D-122 WA-8): Whop, read on 2026-12-01 and again on 2026-12-04.
+VERIFIED_021A62 = date(2026, 12, 4)
+REVIEW_021A62 = date(2027, 12, 4)
 
 RULES: tuple[ProviderRule, ...] = (
     ProviderRule(
@@ -509,6 +512,28 @@ RULES: tuple[ProviderRule, ...] = (
         VERIFIED_021A61,
         RuleStatus.CURRENT,
         REVIEW_021A61,
+    ),
+    ProviderRule(
+        "whop",
+        "whop.payments",
+        "commerce.transaction_fact",
+        "Sales of paid payments, refunds of their own payment and chargebacks of lost disputes "
+        "as revenue evidence (007); diagnostic rows 30 days; the sealed webhook secret and "
+        "Account API key while the source exists; no raw body, buyer, email, membership, "
+        "product, plan, shipping address, payment method, fee or metadata (021-A6.2)",
+        "Workspace deletion (017); the source is disabled to stop intake; replaced secrets retire",
+        "Standard Webhooks: webhook-timestamp within 300 seconds and a v1 entry, the base64 "
+        "HMAC-SHA256 of webhook-id, timestamp and raw body under the ws_ secret as given, over "
+        "HTTPS (020); an Account API key with payment:basic:read for bounded reads of at most "
+        "30 days",
+        "The client's own Whop business, bound by its biz_ ID; every event of a sandbox source "
+        "posts nothing; disputes are held until they close (GP-04); only the owner's sandbox is "
+        "used for live checks",
+        ("fact-sheet-021-a6-2-whop sections 1 and 2",),
+        "021-A6.2, 020",
+        VERIFIED_021A62,
+        RuleStatus.CURRENT,
+        REVIEW_021A62,
     ),
     ProviderRule(
         "whatsapp",

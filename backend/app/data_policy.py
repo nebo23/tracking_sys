@@ -2210,6 +2210,8 @@ TABLES: dict[str, TablePolicy] = {
                 "status",
                 "public_key",
                 "live_integration_ids",
+                "account_ref",
+                "environment",
                 "created_at",
                 "updated_at",
             ),

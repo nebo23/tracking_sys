@@ -13,6 +13,11 @@ callbacks are answered 503. The browser response redirect (GET) is never accepte
 021-A6.1 (D-122 GP-04, WA-7): Owners and Admins add Stripe sources with the endpoint's
 signing secret and a read-only restricted key, replace either, and read back the last 30 days
 with the restricted key; Stripe's signed events arrive on their own callback route.
+
+021-A6.2 (D-122 GP-04, WA-8): Owners and Admins add Whop sources bound to one business and one
+environment, with the webhook's ws_ secret and an Account API key, replace either, and read back
+the payments of the last 30 days with the key; Whop's Standard Webhooks events arrive on their
+own callback route, and every event of a sandbox source posts nothing.
 """
 
 from datetime import datetime
@@ -24,7 +29,7 @@ from pydantic import Field
 
 from app.api.dependencies import BrowserDep, RawBody, SessionDep
 from app.api.schemas import ErrorResponse, Input, Output
-from app.payments import stripe
+from app.payments import stripe, whop
 from app.payments.paymob import Unverifiable, verify
 from app.security import now_utc
 from app.services.auth import enforce_rate_limit
@@ -32,15 +37,17 @@ from app.services.collection import require_token_keys
 from app.services.ledger_store import is_behind, run_catch_up
 from app.services.payments import (
     PaymentError,
+    PaymentReconciler,
     PaymentSourceAdmin,
-    StripeReconciler,
     callback_path,
     live_secrets,
     live_source,
     receive_callback,
     receive_stripe,
+    receive_whop,
     require_paymob,
     require_stripe,
+    require_whop,
 )
 
 router = APIRouter(tags=["Payments"])
@@ -94,6 +101,27 @@ class StripeKeysInput(Input):
     restricted_key: StripeKey | None = None
 
 
+# 021-A6.2: the webhook's ws_ secret as Whop shows it, an Account API key with
+# payment:basic:read, the receiving business and the environment.
+WhopSecret = Annotated[str, Field(min_length=11, max_length=253, pattern=r"^ws_[!-~]+$")]
+WhopKey = Annotated[str, Field(min_length=16, max_length=512, pattern=r"^[!-~]+$")]
+BusinessId = Annotated[str, Field(min_length=5, max_length=64, pattern=r"^biz_[A-Za-z0-9]+$")]
+
+
+class WhopSourceInput(Input):
+    name: Annotated[str, Field(min_length=1, max_length=200)]
+    business_id: BusinessId
+    environment: Literal["live", "sandbox"]
+    webhook_secret: WhopSecret
+    api_key: WhopKey
+    confirm_no_overlap: bool = False
+
+
+class WhopKeysInput(Input):
+    webhook_secret: WhopSecret | None = None
+    api_key: WhopKey | None = None
+
+
 class ReconcileInput(Input):
     days: Annotated[int, Field(ge=1, le=30, strict=True)] = 30
 
@@ -107,6 +135,7 @@ class ReconcileCounts(Output):
 
 
 class ReconcileResult(Output):
+    # Stripe sources: the charges, refunds and disputes read (0 for a Whop source).
     charges: int
     refunds: int
     disputes: int
@@ -115,6 +144,8 @@ class ReconcileResult(Output):
     truncated: bool
     # The ledger projection catches up after this answer.
     deferred: bool
+    # 021-A6.2: the payments a Whop source read; null for a Stripe source.
+    payments: int | None = None
 
 
 class PaymentSourceResponse(Output):
@@ -125,6 +156,9 @@ class PaymentSourceResponse(Output):
     status: str
     callback_path: str
     live_integration_ids: list[int]
+    # 021-A6.2: a Whop source's business (biz_) and environment; null for other sources.
+    account_ref: str | None
+    environment: Literal["live", "sandbox"] | None
     created_at: datetime
     updated_at: datetime
 
@@ -146,6 +180,8 @@ def _view(source) -> PaymentSourceResponse:
         status=source.status,
         callback_path=callback_path(source),
         live_integration_ids=list(source.live_integration_ids),
+        account_ref=source.account_ref,
+        environment=source.environment,
         created_at=source.created_at,
         updated_at=source.updated_at,
     )
@@ -341,18 +377,66 @@ def replace_stripe_keys(
     return _view(source)
 
 
-# 021-A6.1 (WA-7): read back the charges, refunds and disputes of the last `days` days with the
-# source's restricted key, at most once per source every 10 minutes.
+# 021-A6.2 (WA-8): create a Whop source bound to its business and environment; the webhook
+# secret and the API key are sealed at once and never returned.
+@router.post(SOURCES + "/whop", status_code=201, response_model=PaymentSourceResponse)
+def create_whop_source(
+    agency_id: UUID,
+    client_id: UUID,
+    data: WhopSourceInput,
+    request: Request,
+    session: SessionDep,
+    browser: BrowserDep,
+) -> PaymentSourceResponse:
+    source = _admin(request, session, browser).create_whop(
+        agency_id,
+        client_id,
+        name=data.name,
+        business_id=data.business_id,
+        environment=data.environment,
+        webhook_secret=data.webhook_secret,
+        api_key=data.api_key,
+        confirm_no_overlap=data.confirm_no_overlap,
+    )
+    session.refresh(source)
+    return _view(source)
+
+
+# 021-A6.2: replace a Whop source's webhook secret (the previous stays valid 24 hours), its API
+# key (the previous is retired at once), or both.
+@router.put(SOURCES + "/{source_id}/whop-keys", response_model=PaymentSourceResponse)
+def replace_whop_keys(
+    agency_id: UUID,
+    client_id: UUID,
+    source_id: UUID,
+    data: WhopKeysInput,
+    request: Request,
+    session: SessionDep,
+    browser: BrowserDep,
+) -> PaymentSourceResponse:
+    source = _admin(request, session, browser).replace_whop_keys(
+        agency_id,
+        client_id,
+        source_id,
+        webhook_secret=data.webhook_secret,
+        api_key=data.api_key,
+    )
+    return _view(source)
+
+
+# 021-A6.1 (WA-7): read back the charges, refunds and disputes of the last `days` days with a
+# Stripe source's restricted key; 021-A6.2 (WA-8): read back a Whop source's payments with its
+# API key. At most once per source every 10 minutes.
 @router.post(
     SOURCES + "/{source_id}/reconcile",
     response_model=ReconcileResult,
     responses={
         409: {
             "model": ErrorResponse,
-            "description": "Not an active Stripe source, or key refused.",
+            "description": "Not an active Stripe or Whop source, or key refused.",
         },
         429: {"model": ErrorResponse, "description": "Read back less than 10 minutes ago."},
-        503: {"model": ErrorResponse, "description": "Stripe is off or did not answer."},
+        503: {"model": ErrorResponse, "description": "The provider is off or did not answer."},
     },
 )
 def reconcile_stripe_source(
@@ -366,12 +450,13 @@ def reconcile_stripe_source(
     browser: BrowserDep,
 ) -> ReconcileResult:
     state = request.app.state
-    result = StripeReconciler(
+    result = PaymentReconciler(
         session,
         browser.user.id,
         state.settings,
         state.security_engine,
         getattr(state, "stripe_transport", None),
+        getattr(state, "whop_transport", None),
     ).run(agency_id, client_id, source_id, data.days)
     if result.deferred or is_behind(session, agency_id, client_id):
         background.add_task(run_catch_up, state.engine, agency_id, client_id)
@@ -382,6 +467,7 @@ def reconcile_stripe_source(
         outcomes=ReconcileCounts(**result.counts),
         truncated=result.truncated,
         deferred=result.deferred,
+        payments=result.payments,
     )
 
 
@@ -439,6 +525,83 @@ def stripe_callback(
     except stripe.Unverifiable as error:
         raise PaymentError("invalid_signature", 401) from error
     receive_stripe(session, source, event)
+    if is_behind(session, source.agency_id, source.client_id):
+        background.add_task(
+            run_catch_up, request.app.state.engine, source.agency_id, source.client_id
+        )
+    return CallbackReceived(status="received")
+
+
+# Whop events (021-A6.2, WA-8): Standard Webhooks headers, with a webhook-timestamp within 300
+# seconds and a v1 entry that is the base64 HMAC-SHA256 of "webhook-id.timestamp.raw body" under
+# one of the source's ws_ secrets. Every verified event is recorded and answered 200 at once (Whop
+# allows 5 seconds); an invalid signature or an unknown, disabled or malformed key gets the same
+# 401 and stores nothing.
+@callback_router.post(
+    "/whop/callback/{public_key}",
+    response_model=CallbackReceived,
+    responses={
+        401: {"model": ErrorResponse, "description": "Invalid signature or unknown source."},
+        503: {"model": ErrorResponse, "description": "Whop sources are not enabled."},
+    },
+    openapi_extra={
+        "parameters": [
+            {
+                "name": "webhook-id",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string"},
+                "description": "The delivery's ID, the same on every retry.",
+            },
+            {
+                "name": "webhook-timestamp",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string"},
+                "description": "Unix seconds; within 300 seconds of Connect's clock.",
+            },
+            {
+                "name": "webhook-signature",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string"},
+                "description": "Space-separated v1,<base64 HMAC-SHA256 of "
+                "'<webhook-id>.<webhook-timestamp>.<raw body>'> entries.",
+            },
+        ],
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": {"type": "object"}}},
+        },
+    },
+)
+def whop_callback(
+    public_key: str,
+    request: Request,
+    background: BackgroundTasks,
+    session: SessionDep,
+    body: RawBody,
+) -> CallbackReceived:
+    settings = request.app.state.settings
+    now = now_utc()
+    require_whop(settings, now.date())
+    peer = request.client.host if request.client else "unknown"
+    _limit(request, "whop-peer", peer)
+    _limit(request, "whop-key", public_key[:100])
+    require_token_keys(settings)
+    source = live_source(session, public_key, "whop")
+    if source is None:
+        raise PaymentError("invalid_signature", 401)
+    try:
+        event = whop.verify(
+            body,
+            {name: request.headers.get(name) for name in whop.HEADERS},
+            live_secrets(session, settings, source, now),
+            now,
+        )
+    except whop.Unverifiable as error:
+        raise PaymentError("invalid_signature", 401) from error
+    receive_whop(session, source, event)
     if is_behind(session, source.agency_id, source.client_id):
         background.add_task(
             run_catch_up, request.app.state.engine, source.agency_id, source.client_id

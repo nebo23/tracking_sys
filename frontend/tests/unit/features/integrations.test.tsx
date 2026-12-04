@@ -969,3 +969,136 @@ describe('Stripe payments (021-A6.1)', () => {
     expect(cached(queryClient)).not.toContain(restricted);
   });
 });
+
+describe('Whop payments (021-A6.2)', () => {
+  const secret = 'ws_synthetic-signing-0001';
+  const key = 'whop-synthetic-api-key-0001';
+  const whop = {
+    id: 'a9999999-9999-4999-8999-999999999999',
+    provider: 'whop',
+    region: 'global',
+    name: 'Course sales',
+    status: 'active',
+    callback_path: `/payments/whop/callback/ppk_${'W'.repeat(43)}`,
+    live_integration_ids: [],
+    account_ref: 'biz_SYNTHETIC1',
+    environment: 'live',
+    ...stamp,
+  };
+  const sandbox = {
+    ...whop,
+    id: 'a9999999-9999-4999-8999-99999999999a',
+    name: 'Course tests',
+    environment: 'sandbox',
+    callback_path: `/payments/whop/callback/ppk_${'X'.repeat(43)}`,
+  };
+  const article = async (name: string) => within((await screen.findByRole('heading', { name, level: 3 })).closest('article') as HTMLElement);
+
+  it('adds a source bound to a business and an environment, keeps neither key, and shows how to set up Whop', async () => {
+    const route = `POST ${base}/payment-sources/whop`;
+    const server = fakeApi(serving({ [route]: json(201, sandbox) }));
+    const user = userEvent.setup();
+    const { queryClient } = openApp(page);
+    const whopCard = await card('Whop payments');
+    expect(await whopCard.findByText('No Whop source yet')).toBeInTheDocument();
+    await user.click(whopCard.getByRole('button', { name: 'Add Whop source' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add Whop source' }));
+    expect(dialog.getByRole('radio', { name: /^Live/ })).toBeChecked();
+    await enter(user, dialog.getByLabelText('Name'), 'Course tests');
+    await enter(user, dialog.getByLabelText('Business ID'), 'company_1');
+    await enter(user, dialog.getByLabelText('Webhook secret'), 'whsec_wrong_kind_0001');
+    await enter(user, dialog.getByLabelText('API key'), key);
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    expect(await dialog.findByText('Paste the business ID that starts with biz_.')).toBeInTheDocument();
+    expect(dialog.getByText('Paste the secret that starts with ws_.')).toBeInTheDocument();
+    expect(server.sent(route)).toHaveLength(0);
+    await user.clear(dialog.getByLabelText('Business ID'));
+    await enter(user, dialog.getByLabelText('Business ID'), 'biz_SYNTHETIC1');
+    await user.clear(dialog.getByLabelText('Webhook secret'));
+    await enter(user, dialog.getByLabelText('Webhook secret'), secret);
+    await user.click(dialog.getByRole('radio', { name: /^Sandbox: tests only/ }));
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    await waitFor(() =>
+      expect(server.sent(route)[0]?.body).toEqual({ name: 'Course tests', business_id: 'biz_SYNTHETIC1', environment: 'sandbox', webhook_secret: secret, api_key: key, confirm_no_overlap: false }),
+    );
+    const setup = within(await screen.findByRole('dialog', { name: 'Set up Course tests in Whop' }));
+    expect(setup.getByRole('textbox', { name: 'Callback address' })).toHaveValue(`http://127.0.0.1:8000${sandbox.callback_path}`);
+    expect(setup.getByText('sandbox.whop.com')).toBeInTheDocument();
+    expect(setup.getByText('biz_SYNTHETIC1')).toBeInTheDocument();
+    expect(setup.getByText(/payment\.succeeded, refund\.created, refund\.updated, dispute\.created, dispute\.updated/)).toBeInTheDocument();
+    expect(setup.getByText(/payment:basic:read and nothing else/)).toBeInTheDocument();
+    expect(cached(queryClient)).not.toContain(secret);
+    expect(cached(queryClient)).not.toContain(key);
+    expect(everythingStored()).not.toContain(key);
+  });
+
+  it('asks to confirm that a store does not record the same payments when the API asks', async () => {
+    let answers = 0;
+    const route = `POST ${base}/payment-sources/whop`;
+    const server = fakeApi(serving({ [route]: () => (answers++ === 0 ? refused(409, 'overlap_confirmation_required') : json(201, whop)) }));
+    const user = userEvent.setup();
+    openApp(page);
+    await user.click(await (await card('Whop payments')).findByRole('button', { name: 'Add Whop source' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add Whop source' }));
+    await enter(user, dialog.getByLabelText('Name'), 'Course sales');
+    await enter(user, dialog.getByLabelText('Business ID'), 'biz_SYNTHETIC1');
+    await enter(user, dialog.getByLabelText('Webhook secret'), secret);
+    await enter(user, dialog.getByLabelText('API key'), key);
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    const confirm = await dialog.findByRole('checkbox');
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    expect(server.sent(route)).toHaveLength(1);
+    await user.click(confirm);
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    await waitFor(() => expect(server.sent(route)[1]?.body).toMatchObject({ environment: 'live', confirm_no_overlap: true }));
+  });
+
+  it('lists live and sandbox sources in their own card, reads back 30 days and says what it found', async () => {
+    const reconcile = `POST ${base}/payment-sources/${whop.id}/reconcile`;
+    const server = fakeApi(
+      serving({
+        [`GET ${base}/payment-sources`]: json(200, [paymob, whop, sandbox]),
+        [reconcile]: json(200, { charges: 0, refunds: 0, disputes: 0, payments: 3, outcomes: { stored: 2, duplicate: 1, not_posted: 0, unmapped: 0, test_mode: 0 }, truncated: false, deferred: false }),
+      }),
+    );
+    const user = userEvent.setup();
+    openApp(page);
+    const source = await article('Course sales');
+    expect(source.getByText('biz_SYNTHETIC1')).toBeInTheDocument();
+    expect(source.getByText('Live')).toBeInTheDocument();
+    expect(source.getByRole('textbox', { name: 'Callback address' })).toHaveValue(`http://127.0.0.1:8000${whop.callback_path}`);
+    expect((await article('Course tests')).getByText('Sandbox: tests only')).toBeInTheDocument();
+    expect((await card('Stripe payments')).queryByText('Course sales')).toBeNull();
+    expect((await card('Paymob payments')).queryByText('Course sales')).toBeNull();
+    const menu = await menuOf(user, source, 'Course sales');
+    expect(menu.queryByRole('menuitem', { name: 'Replace secret' })).toBeNull();
+    await user.click(menu.getByRole('menuitem', { name: 'Read the last 30 days' }));
+    await waitFor(() => expect(server.sent(reconcile)[0]?.body).toEqual({ days: 30 }));
+    expect(await source.findByText('3 payments read: 2 new, 1 already recorded, 0 from the sandbox.')).toBeInTheDocument();
+  });
+
+  it('says when Whop refuses the API key', async () => {
+    fakeApi(serving({ [`GET ${base}/payment-sources`]: json(200, [whop]), [`POST ${base}/payment-sources/${whop.id}/reconcile`]: refused(409, 'read_key_rejected') }));
+    const user = userEvent.setup();
+    openApp(page);
+    const source = await article('Course sales');
+    await user.click((await menuOf(user, source, 'Course sales')).getByRole('menuitem', { name: 'Read the last 30 days' }));
+    expect(await source.findByText(/Whop refused the API key/)).toBeInTheDocument();
+  });
+
+  it('replaces only the keys that changed', async () => {
+    const route = `PUT ${base}/payment-sources/${whop.id}/whop-keys`;
+    const server = fakeApi(serving({ [`GET ${base}/payment-sources`]: json(200, [whop]), [route]: json(200, whop) }));
+    const user = userEvent.setup();
+    const { queryClient } = openApp(page);
+    const source = await article('Course sales');
+    await user.click((await menuOf(user, source, 'Course sales')).getByRole('menuitem', { name: 'Replace keys' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Replace the keys of Course sales' }));
+    await user.click(dialog.getByRole('button', { name: 'Replace' }));
+    expect(await dialog.findByText('Give a new webhook secret, a new API key or both.')).toBeInTheDocument();
+    await enter(user, dialog.getByLabelText('API key'), key);
+    await user.click(dialog.getByRole('button', { name: 'Replace' }));
+    await waitFor(() => expect(server.sent(route)[0]?.body).toEqual({ api_key: key }));
+    expect(cached(queryClient)).not.toContain(key);
+  });
+});

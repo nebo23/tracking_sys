@@ -11,6 +11,8 @@ import {
   dealStage,
   stripeCharge,
   stripePost,
+  whopPayment,
+  whopPost,
   highLevelOpportunity,
   highLevelPost,
   signedPost,
@@ -82,6 +84,36 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     const content = await page.content();
     expect(content).not.toContain(signing);
     expect(content).not.toContain(restricted);
+  });
+
+  await test.step('a Whop source is bound to its business and accepts only signed events (021-A6.2)', async () => {
+    const secret = `ws_synthetic-${randomBytes(12).toString('hex')}`;
+    const key = `whop-synthetic-${randomBytes(12).toString('hex')}`;
+    const business = 'biz_JOURNEY19';
+    await page.getByRole('region', { name: 'Whop payments' }).getByRole('button', { name: 'Add Whop source' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add Whop source' });
+    await dialog.getByLabel('Name').fill('Course sales');
+    await dialog.getByLabel('Business ID').fill(business);
+    await expect(dialog.getByRole('radio', { name: /^Live/ })).toBeChecked();
+    await dialog.getByLabel('Webhook secret').fill(secret);
+    await dialog.getByLabel('API key').fill(key);
+    await dialog.getByRole('button', { name: 'Add source' }).click();
+    const setup = page.getByRole('dialog', { name: 'Set up Course sales in Whop' });
+    await expect(setup.getByText('whop.com', { exact: true })).toBeVisible();
+    const address = await setup.getByRole('textbox', { name: 'Callback address' }).inputValue();
+    expect(address).toMatch(new RegExp(`^${stack.apiOrigin}/payments/whop/callback/ppk_`));
+    await setup.getByRole('button', { name: 'Done' }).click();
+    const source = page.getByRole('article', { name: 'Course sales' });
+    await expect(source.getByText(business)).toBeVisible();
+    await expect(source.getByText('Live', { exact: true })).toBeVisible();
+    const sale = whopPayment(Date.now(), business);
+    expect((await whopPost(address, secret, sale)).status).toBe(200);
+    // Whop's retry of the same delivery is answered, and stores nothing new.
+    expect((await whopPost(address, secret, sale)).status).toBe(200);
+    expect((await whopPost(address, `${secret}x`, whopPayment(Date.now() + 1, business))).status).toBe(401);
+    const content = await page.content();
+    expect(content).not.toContain(secret);
+    expect(content).not.toContain(key);
   });
 
   let secret = '';

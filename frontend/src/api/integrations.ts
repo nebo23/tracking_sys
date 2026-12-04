@@ -91,6 +91,28 @@ export function reconcileStripeSource(agencyId: string, clientId: string, source
   );
 }
 
+// 021-A6.2 (D-122 WA-8): Whop sources bound to a business and an environment, their keys and the read-back.
+export type WhopSourceInput = components['schemas']['WhopSourceInput'];
+export type WhopEnvironment = WhopSourceInput['environment'];
+
+/** Adds a Whop source; the webhook secret and the API key are sealed and never shown again. */
+export function createWhopSource(agencyId: string, clientId: string, input: WhopSourceInput) {
+  return call(api.POST('/agencies/{agency_id}/clients/{client_id}/payment-sources/whop', { params: { path: scope(agencyId, clientId) }, body: input }));
+}
+
+/** Replaces the webhook secret (the previous one works 24 hours more), the API key, or both. */
+export function replaceWhopKeys(agencyId: string, clientId: string, sourceId: string, keys: { webhook_secret?: string; api_key?: string }) {
+  return call(
+    api.PUT('/agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}/whop-keys', {
+      params: { path: { ...scope(agencyId, clientId), source_id: sourceId } },
+      body: keys,
+    }),
+  );
+}
+
+/** Reads back the payments of the last days with the source's API key (the same route as Stripe's). */
+export const reconcileWhopSource = reconcileStripeSource;
+
 // ------------------------------------------------------ Bookings and the CRM --
 export const integrationSourcesQuery = (agencyId: string, clientId: string) =>
   queryOptions({

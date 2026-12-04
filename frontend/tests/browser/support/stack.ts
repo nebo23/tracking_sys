@@ -140,6 +140,7 @@ function newBackendEnvironment(options: StackOptions): BackendEnvironment {
     // Cal.com or Meta: the journeys sign their own synthetic callbacks with secrets of this run.
     TRACKING_PAYMENTS_PAYMOB_ENABLED: 'true',
     TRACKING_PAYMENTS_STRIPE_ENABLED: 'true',
+    TRACKING_PAYMENTS_WHOP_ENABLED: 'true',
     TRACKING_INTEGRATIONS_CALCOM_ENABLED: 'true',
     TRACKING_INTEGRATIONS_WEBHOOK_ENABLED: 'true',
     TRACKING_INTEGRATIONS_TALLY_ENABLED: 'true',

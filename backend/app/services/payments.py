@@ -13,6 +13,12 @@ receive_callback records one verified callback: it maps the minimized transactio
 restricted key, sealed apart by purpose; receive_stripe records one verified Stripe event the same
 way (app.payments.stripe), and reconcile reads back the charges, refunds and disputes of a bounded
 window with the restricted key and maps them exactly as their events.
+
+021-A6.2 (D-122 GP-04, WA-8): a Whop source is bound to one business (biz_) and one environment
+(live or sandbox) and holds the webhook's ws_ secret and an Account API key, sealed apart by
+purpose; receive_whop records one verified Whop event (app.payments.whop), and the read-back of a
+Whop source lists its payments of a bounded window with the key and maps each as
+payment.succeeded. Every event of a sandbox source is test_mode and posts nothing.
 Each source names the merchant's live integration IDs (D-070), and only a callback whose signed
 integration_id is among them can post. A refund or void whose parent sale is already stored
 posts only when both carry the same signed order ID; otherwise it is unmapped (invalid_parent)
@@ -40,7 +46,7 @@ from app.models import (
     RevenueEvidence,
 )
 from app.models.payments import MAX_LIVE_INTEGRATIONS
-from app.payments import stripe
+from app.payments import stripe, whop
 from app.payments.paymob import REGIONS, Mapped, Posting, Verified, map_transaction, same_order
 from app.privacy.providers import feature_allowed, rule
 from app.privacy.token_secrets import LocalKeyring, SealedSecret, SecretContext, open_secret, seal
@@ -53,10 +59,12 @@ SECRET_OVERLAP = timedelta(hours=24)
 # Provider rules that must be current before Paymob sources are created or callbacks accepted.
 RULES = ("payments.processor_records", "paymob.accept")
 STRIPE_RULES = ("payments.processor_records", "stripe.payments")
+WHOP_RULES = ("payments.processor_records", "whop.payments")
 HMAC_SECRET = re.compile(r"[!-~]{16,256}")
 PUBLIC_KEY = re.compile(r"ppk_[A-Za-z0-9_-]{43}")
 CALLBACK_PATH = "/payments/paymob/callback/{public_key}"
 STRIPE_CALLBACK_PATH = "/payments/stripe/callback/{public_key}"
+WHOP_CALLBACK_PATH = "/payments/whop/callback/{public_key}"
 # 021-A6.1: the reconciliation window and how often one source may be read back.
 RECONCILE_DAYS = 30
 RECONCILE_EVERY_SECONDS = 600
@@ -95,21 +103,34 @@ def require_stripe(settings: Settings, today: date) -> None:
         raise PaymentError("payments_unavailable", 503)
 
 
+# 021-A6.2: whether Whop sources may be used today, as for Stripe.
+def whop_allowed(settings: Settings, today: date) -> bool:
+    return settings.payments_whop_enabled and all(
+        feature_allowed(rule(name), today).allowed for name in WHOP_RULES
+    )
+
+
+def require_whop(settings: Settings, today: date) -> None:
+    if not whop_allowed(settings, today):
+        raise PaymentError("payments_unavailable", 503)
+
+
 def require_provider(settings: Settings, provider: str, today: date) -> None:
-    (require_stripe if provider == "stripe" else require_paymob)(settings, today)
+    gates = {"stripe": require_stripe, "whop": require_whop}
+    gates.get(provider, require_paymob)(settings, today)
 
 
 def callback_path(source: PaymentSource) -> str:
-    template = STRIPE_CALLBACK_PATH if source.provider == "stripe" else CALLBACK_PATH
-    return template.format(public_key=source.public_key)
+    templates = {"stripe": STRIPE_CALLBACK_PATH, "whop": WHOP_CALLBACK_PATH}
+    return templates.get(source.provider, CALLBACK_PATH).format(public_key=source.public_key)
 
 
-# The sealed context of one secret version: Paymob's HMAC secret, or a Stripe source's signing
-# secret or read key (021-A6.1).
+# The sealed context of one secret version: Paymob's HMAC secret, a Stripe source's signing
+# secret or read key (021-A6.1), or a Whop source's webhook secret or API key (021-A6.2).
 def _kind(source: PaymentSource, purpose: str) -> str:
-    if source.provider != "stripe":
+    if source.provider not in ("stripe", "whop"):
         return "paymob_hmac"
-    return "stripe_read_key" if purpose == "read" else "stripe_signing"
+    return f"{source.provider}_read_key" if purpose == "read" else f"{source.provider}_signing"
 
 
 def _context(
@@ -186,6 +207,28 @@ def _stripe_key(value: str) -> str:
     if not isinstance(value, str) or not stripe.READ_KEY.fullmatch(value):
         raise ValueError("The restricted key starts with rk_test_ or rk_live_.")
     return value
+
+
+# 021-A6.2: the webhook's ws_ secret as Whop shows it, an Account API key, the receiving business
+# and the environment the source is bound to.
+def _whop_secret(value: str) -> str:
+    if not isinstance(value, str) or not whop.SIGNING_SECRET.fullmatch(value):
+        raise ValueError("The webhook secret starts with ws_.")
+    return value
+
+
+def _whop_key(value: str) -> str:
+    if not isinstance(value, str) or not whop.API_KEY.fullmatch(value):
+        raise ValueError("The API key must be 16-512 printable characters without spaces.")
+    return value
+
+
+def _whop_binding(business_id: str, environment: str) -> tuple[str, str]:
+    if not isinstance(business_id, str) or not whop.BUSINESS.fullmatch(business_id):
+        raise ValueError("The business ID starts with biz_.")
+    if environment not in whop.ENVIRONMENTS:
+        raise ValueError("The environment is live or sandbox.")
+    return business_id, environment
 
 
 # Owner/Admin administration of payment sources (D3, D10); audited in the caller's transaction.
@@ -291,7 +334,8 @@ class PaymentSourceAdmin(TenancyService):
         self.get_client(agency_id, client_id)
         source = self._source(agency_id, client_id, source_id)
         if source.provider != "paymob":
-            # 021-A6.1: a Stripe source's keys are replaced through replace_stripe_keys.
+            # 021-A6.1 and 021-A6.2: a Stripe or Whop source's keys are replaced through
+            # replace_stripe_keys or replace_whop_keys.
             raise PaymentError("provider_mismatch", 409)
         secret = _hmac_secret(hmac_secret)
         keyring = require_token_keys(self.settings)
@@ -372,6 +416,56 @@ class PaymentSourceAdmin(TenancyService):
             )
         return source
 
+    # 021-A6.2 (WA-8): a Whop source bound to its business and environment, with the
+    # webhook's ws_ secret and an Account API key, both sealed at once and never returned.
+    def create_whop(
+        self,
+        agency_id: UUID,
+        client_id: UUID,
+        *,
+        name: str,
+        business_id: str,
+        environment: str,
+        webhook_secret: str,
+        api_key: str,
+        confirm_no_overlap: bool = False,
+    ) -> PaymentSource:
+        actor = self._manager(agency_id, write=True)
+        self.get_client(agency_id, client_id)
+        overlap = self._overlap(agency_id, client_id, confirm_no_overlap)
+        business, bound = _whop_binding(business_id, environment)
+        signing, read = _whop_secret(webhook_secret), _whop_key(api_key)
+        require_whop(self.settings, self._today())
+        keyring = require_token_keys(self.settings)
+        source = PaymentSource(
+            id=uuid4(),
+            agency_id=agency_id,
+            client_id=client_id,
+            provider="whop",
+            region="global",
+            name=self._name(name),
+            status="active",
+            public_key="ppk_" + new_token(),
+            live_integration_ids=[],
+            account_ref=business,
+            environment=bound,
+            created_by_membership_id=actor.id,
+        )
+        self.session.add(source)
+        self.session.flush()
+        _store_secret(self.session, keyring, source, signing, 1, "signing")
+        _store_secret(self.session, keyring, source, read, 1, "read")
+        self._audit(agency_id, "payment_source.created", "payment_source", source.id, client_id)
+        if overlap:
+            self._audit(
+                agency_id,
+                "payment_source.overlap_confirmed",
+                "payment_source",
+                source.id,
+                client_id,
+            )
+        return source
+
     # 021-A6.1: replace a Stripe source's signing secret (the previous one stays valid for
     # SECRET_OVERLAP while Stripe rolls it), its read key (retired at once), or both.
     def replace_stripe_keys(
@@ -392,6 +486,38 @@ class PaymentSourceAdmin(TenancyService):
             raise ValueError("Give a new signing secret, a new restricted key or both.")
         signing = None if webhook_secret is None else _stripe_secret(webhook_secret)
         read = None if restricted_key is None else _stripe_key(restricted_key)
+        return self._replace_keys(agency_id, client_id, source, signing, read)
+
+    # 021-A6.2: replace a Whop source's webhook secret (the previous one stays valid for
+    # SECRET_OVERLAP), its API key (retired at once), or both, as for Stripe.
+    def replace_whop_keys(
+        self,
+        agency_id: UUID,
+        client_id: UUID,
+        source_id: UUID,
+        *,
+        webhook_secret: str | None,
+        api_key: str | None,
+    ) -> PaymentSource:
+        self._manager(agency_id, write=True)
+        self.get_client(agency_id, client_id)
+        source = self._source(agency_id, client_id, source_id)
+        if source.provider != "whop":
+            raise PaymentError("provider_mismatch", 409)
+        if webhook_secret is None and api_key is None:
+            raise ValueError("Give a new webhook secret, a new API key or both.")
+        signing = None if webhook_secret is None else _whop_secret(webhook_secret)
+        read = None if api_key is None else _whop_key(api_key)
+        return self._replace_keys(agency_id, client_id, source, signing, read)
+
+    def _replace_keys(
+        self,
+        agency_id: UUID,
+        client_id: UUID,
+        source: PaymentSource,
+        signing: str | None,
+        read: str | None,
+    ) -> PaymentSource:
         keyring = require_token_keys(self.settings)
         now = self.session.scalar(select(func.clock_timestamp()))
         if signing is not None:
@@ -586,6 +712,7 @@ def receive_callback(session: Session, source: PaymentSource, verified: Verified
     return mapped
 
 
+# The intake of a posting is the source's provider (stripe or whop).
 def _post(
     session: Session, source: PaymentSource, mapped: Mapped, received: datetime, project: bool
 ) -> Mapped:
@@ -609,7 +736,7 @@ def _post(
             reason=posting.reason,
             source_reference=posting.source_reference,
         ),
-        "stripe",
+        source.provider,  # type: ignore[arg-type]
         source.id,
         project=project,
     )
@@ -619,15 +746,28 @@ def _post(
 # 021-A6.1: record one verified Stripe event of a source: map it (app.payments.stripe), append the
 # evidence under the client's revenue lock, and add one diagnostic row keyed by the event ID.
 def receive_stripe(session: Session, source: PaymentSource, event: stripe.StripeEvent) -> Mapped:
+    return _receive(session, source, stripe.map_event(event), event.delivery_digest)
+
+
+# 021-A6.2 (WA-8): record one verified Whop event of a source, mapped with the source's business
+# and environment (app.payments.whop), with one diagnostic row keyed by the webhook-id.
+def receive_whop(session: Session, source: PaymentSource, event: whop.WhopEvent) -> Mapped:
+    business, environment = source.account_ref or "", source.environment or ""
+    return _receive(
+        session, source, whop.map_event(event, business, environment), event.delivery_digest
+    )
+
+
+def _receive(session: Session, source: PaymentSource, mapped: Mapped, digest: str) -> Mapped:
     received = lock_revenue(session, source.client_id)
-    mapped = _post(session, source, stripe.map_event(event), received, True)
+    mapped = _post(session, source, mapped, received, True)
     session.add(
         PaymentCallbackDiagnostic(
             id=uuid4(),
             agency_id=source.agency_id,
             client_id=source.client_id,
             source_id=source.id,
-            delivery_digest=event.delivery_digest,
+            delivery_digest=digest,
             received_at=received,
             outcome=mapped.outcome,
             reason=mapped.reason,
@@ -645,13 +785,17 @@ class Reconciled:
     counts: dict[str, int]
     truncated: bool
     deferred: bool
+    # 021-A6.2: the payments a Whop source read back; None for a Stripe source.
+    payments: int | None = None
 
 
 # 021-A6.1 (WA-7): read back the charges, refunds and disputes created in the last `days` days
-# with the source's sealed restricted key and map each exactly as its event. The reads happen
-# before any lock; then every posting is appended under the client's revenue lock. A large read
-# leaves the ledger projection to catch up after the commit, as a CSV import does.
-class StripeReconciler(TenancyService):
+# with a Stripe source's sealed restricted key and map each exactly as its event; 021-A6.2 (WA-8):
+# read back a Whop source's payments with its sealed API key and map each as payment.succeeded.
+# The reads happen before any lock; then every posting is appended under the client's revenue
+# lock. A large read leaves the ledger projection to catch up after the commit, as a CSV import
+# does.
+class PaymentReconciler(TenancyService):
     def __init__(
         self,
         session: Session,
@@ -659,14 +803,13 @@ class StripeReconciler(TenancyService):
         settings: Settings,
         security_engine: Engine,
         transport: stripe.Transport | None = None,
+        whop_transport: stripe.Transport | None = None,
     ) -> None:
         super().__init__(session, actor_user_id)
         self.settings, self.security_engine, self.transport = settings, security_engine, transport
+        self.whop_transport = whop_transport
 
     def run(self, agency_id: UUID, client_id: UUID, source_id: UUID, days: int) -> Reconciled:
-        from app.services.auth import enforce_rate_limit
-        from app.services.declarations import INLINE_RECEIPT_WORK
-
         self._manager(agency_id, write=True)
         self.get_client(agency_id, client_id)
         if not 1 <= days <= RECONCILE_DAYS:
@@ -680,27 +823,38 @@ class StripeReconciler(TenancyService):
         )
         if source is None:
             raise AccessDenied()
-        if source.provider != "stripe":
+        if source.provider not in ("stripe", "whop"):
             raise PaymentError("provider_mismatch", 409)
         if source.status != "active":
             raise PaymentError("source_inactive", 409)
         now = self.session.scalar(select(func.clock_timestamp()))
-        require_stripe(self.settings, now.date())
+        require_provider(self.settings, source.provider, now.date())
         keys = live_secrets(self.session, self.settings, source, now, "read")
         if not keys:
             raise PaymentError("read_key_rejected", 409)
+        self._limit(source)
+        if source.provider == "whop":
+            return self._whop(agency_id, client_id, source, keys[0], now - timedelta(days=days))
+        return self._stripe(agency_id, client_id, source, keys[0], now - timedelta(days=days))
+
+    # Once per source every RECONCILE_EVERY_SECONDS, whatever the provider.
+    def _limit(self, source: PaymentSource) -> None:
+        from app.services.auth import enforce_rate_limit
+
         enforce_rate_limit(
             self.security_engine,
             self.settings,
-            "stripe-reconcile",
+            f"{source.provider}-reconcile",
             str(source.id),
             limit=1,
             period=RECONCILE_EVERY_SECONDS,
         )
-        key = keys[0]
+
+    def _stripe(
+        self, agency_id: UUID, client_id: UUID, source: PaymentSource, key: str, since: datetime
+    ) -> Reconciled:
         live = key.startswith("rk_live_")
         reader = stripe.StripeReader(key, transport=self.transport)
-        since = now - timedelta(days=days)
         pages: dict[str, stripe.Page] = {}
         try:
             for resource, page in stripe.objects(reader, since):
@@ -714,6 +868,39 @@ class StripeReconciler(TenancyService):
             for resource, page in pages.items()
             for item in page.items
         ]
+        counts, project = self._append(agency_id, client_id, source, mapped)
+        return Reconciled(
+            len(pages["charges"].items),
+            len(pages["refunds"].items),
+            len(pages["disputes"].items),
+            counts,
+            any(page.truncated for page in pages.values()),
+            not project,
+        )
+
+    # 021-A6.2 (WA-8): the payments created in the window, on the source's environment's host;
+    # refunds and disputes come from the webhook only.
+    def _whop(
+        self, agency_id: UUID, client_id: UUID, source: PaymentSource, key: str, since: datetime
+    ) -> Reconciled:
+        business, environment = source.account_ref or "", source.environment or ""
+        reader = whop.WhopReader(key, environment, transport=self.whop_transport)
+        try:
+            page = reader.payments(since)
+        except stripe.ReadRefused:
+            raise PaymentError("read_key_rejected", 409) from None
+        except stripe.ReadUnavailable:
+            raise PaymentError("provider_unavailable", 503) from None
+        mapped = [whop.map_read(item, business, environment) for item in page.items]
+        counts, project = self._append(agency_id, client_id, source, mapped)
+        return Reconciled(0, 0, 0, counts, page.truncated, not project, len(page.items))
+
+    # Append every mapped object under the client's revenue lock and audit the read.
+    def _append(
+        self, agency_id: UUID, client_id: UUID, source: PaymentSource, mapped: list[Mapped]
+    ) -> tuple[dict[str, int], bool]:
+        from app.services.declarations import INLINE_RECEIPT_WORK
+
         received = lock_revenue(self.session, client_id)
         history = self.session.scalar(
             select(func.count())
@@ -727,11 +914,4 @@ class StripeReconciler(TenancyService):
             counts[_post(self.session, source, item, received, project).outcome] += 1
         self._audit(agency_id, "payment_source.reconciled", "payment_source", source.id, client_id)
         self.session.flush()
-        return Reconciled(
-            len(pages["charges"].items),
-            len(pages["refunds"].items),
-            len(pages["disputes"].items),
-            counts,
-            any(page.truncated for page in pages.values()),
-            not project,
-        )
+        return counts, project

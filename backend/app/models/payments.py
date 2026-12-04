@@ -55,8 +55,10 @@ REASONS = (
     "unsupported_event",
     "dispute_held",
     "dispute_closed",
+    # 021-A6.2 (0045): a Whop event or payment of another business than the source's.
+    "account_mismatch",
 )
-PROVIDERS = ("paymob", "stripe")
+PROVIDERS = ("paymob", "stripe", "whop")
 # 021-A6.1 (0044): a sealed secret signs callbacks (signing) or reads the provider (read).
 SECRET_PURPOSES = ("signing", "read")
 PUBLIC_KEY = "^ppk_[A-Za-z0-9_-]{43}$"
@@ -68,12 +70,23 @@ PAYMOB_INTEGRATIONS = (
     "AND array_position(live_integration_ids, NULL) IS NULL "
     "AND 0 < ALL (live_integration_ids)"
 )
+# 021-A6.2 (0045): a Whop source declares none either.
 LIVE_INTEGRATIONS_CHECK = (
     f"(provider = 'paymob' AND {PAYMOB_INTEGRATIONS}) "
-    "OR (provider = 'stripe' AND cardinality(live_integration_ids) = 0)"
+    "OR (provider IN ('stripe', 'whop') AND cardinality(live_integration_ids) = 0)"
 )
 REGION_CHECK = (
-    "(provider = 'paymob' AND region = 'egypt') OR (provider = 'stripe' AND region = 'global')"
+    "(provider = 'paymob' AND region = 'egypt') "
+    "OR (provider IN ('stripe', 'whop') AND region = 'global')"
+)
+# 021-A6.2 (0045, WA-8): a Whop source is bound to its receiving business (biz_) and to one
+# environment; no other source has either. The IS NOT NULL terms keep a null value from making
+# the whole check unknown, which a CHECK constraint would accept.
+BUSINESS = "^biz_[A-Za-z0-9]{1,60}$"
+BINDING_CHECK = (
+    "(provider = 'whop' AND account_ref IS NOT NULL AND environment IS NOT NULL "
+    f"AND account_ref ~ '{BUSINESS}' AND environment IN ('live', 'sandbox')) "
+    "OR (provider <> 'whop' AND account_ref IS NULL AND environment IS NULL)"
 )
 
 
@@ -83,7 +96,8 @@ def _values(items: tuple[str, ...]) -> str:
 
 # One client's Paymob payment source (D3): provider, region, name, status, the public key of its
 # callback URL (POST /payments/paymob/callback/{public_key}) and the live integration IDs the
-# merchant declared (D-070).
+# merchant declared (D-070). A Stripe source (021-A6.1) declares none; a Whop source (021-A6.2)
+# also names its business and environment, fixed when it is created.
 # SELECT id, provider, region, name, status, created_at, updated_at
 # FROM public.payment_sources
 # WHERE agency_id = '00000000-0000-0000-0000-000000000002'::uuid
@@ -106,6 +120,7 @@ class PaymentSource(Base):
         CheckConstraint("length(btrim(name)) BETWEEN 1 AND 200", name="valid_name"),
         CheckConstraint(f"public_key ~ '{PUBLIC_KEY}'", name="valid_public_key"),
         CheckConstraint(LIVE_INTEGRATIONS_CHECK, name="valid_live_integrations"),
+        CheckConstraint(BINDING_CHECK, name="valid_account_binding"),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     agency_id: Mapped[UUID] = mapped_column(Uuid)
@@ -116,6 +131,8 @@ class PaymentSource(Base):
     status: Mapped[str] = mapped_column(String(16), server_default="active")
     public_key: Mapped[str] = mapped_column(String(64))
     live_integration_ids: Mapped[list[int]] = mapped_column(ARRAY(BigInteger))
+    account_ref: Mapped[str | None] = mapped_column(String(64))
+    environment: Mapped[str | None] = mapped_column(String(16))
     created_by_membership_id: Mapped[UUID] = mapped_column(Uuid)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
