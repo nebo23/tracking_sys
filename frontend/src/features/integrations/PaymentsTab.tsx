@@ -27,6 +27,7 @@ import { focusFirstInvalid } from '@/lib/focusFirstInvalid';
 
 import { callbackAddress, IntegrationCard, NAME_MAX, NameDialog, nameError, OnOff, SecretDialog, secretError } from './shared';
 import { StripeCard } from './StripeCard';
+import { WhopCard } from './WhopCard';
 
 /** Paymob integration identifiers: 1 to 20 positive whole numbers (PaymentSourceInput). */
 export function integrationIds(text: string): { ids: number[]; error: MessageId | null } {
@@ -369,7 +370,7 @@ function PaymobCard() {
   const { agencyId, clientId } = useClient();
   const sources = useQuery(paymentSourcesQuery(agencyId, clientId));
   const [adding, setAdding] = useState(false);
-  // Stripe sources have their own card (021-A6.1).
+  // Stripe and Whop sources have their own cards (021-A6.1, 021-A6.2).
   const rows = (sources.data ?? []).filter((source) => source.provider === 'paymob').sort((first, second) => first.created_at.localeCompare(second.created_at));
   return (
     <IntegrationCard
@@ -410,12 +411,13 @@ function PaymobCard() {
   );
 }
 
-/** The client's payment processors: Paymob and Stripe (021-A6.1). */
+/** The client's payment processors: Paymob, Stripe (021-A6.1) and Whop (021-A6.2). */
 export function PaymentsTab() {
   return (
     <div className="l-stack l-stack--loose">
       <PaymobCard />
       <StripeCard />
+      <WhopCard />
     </div>
   );
 }

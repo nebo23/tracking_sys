@@ -165,6 +165,44 @@ export function stripeCharge(number: number): unknown {
   };
 }
 
+/**
+ * Posts a body signed as Whop signs it (Standard Webhooks, 021-A6.2): webhook-id, webhook-timestamp and
+ * webhook-signature "v1,<base64 HMAC-SHA256 of 'id.timestamp.body'>", with the ws_ secret's text as the key.
+ * A repeated body keeps its webhook-id, as Whop's retries do.
+ */
+export async function whopPost(address: string, secret: string, body: unknown): Promise<Response> {
+  const raw = JSON.stringify(body);
+  const id = `msg_${createHash('sha256').update(raw).digest('hex').slice(0, 24)}`;
+  const stamp = String(Math.floor(Date.now() / 1000));
+  const signature = `v1,${createHmac('sha256', secret).update(`${id}.${stamp}.${raw}`).digest('base64')}`;
+  return fetch(address, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'webhook-id': id, 'webhook-timestamp': stamp, 'webhook-signature': signature },
+    body: raw,
+  });
+}
+
+/** A payment.succeeded event of a paid payment of 125.00 US dollars to one business (021-A6.2). */
+export function whopPayment(number: number, business: string): unknown {
+  const created = new Date(Date.now() - 60_000).toISOString();
+  return {
+    id: `evt_${String(number).padStart(16, '0')}`,
+    type: 'payment.succeeded',
+    api_version: 'v1',
+    timestamp: new Date().toISOString(),
+    account_id: business,
+    data: {
+      id: `pay_${String(number).padStart(16, '0')}`,
+      status: 'paid',
+      substatus: 'succeeded',
+      account_id: business,
+      total: { amount: '125.00', currency: 'usd', decimals: 2, display_decimals: 2 },
+      created_at: created,
+      paid_at: created,
+    },
+  };
+}
+
 /** Posts a body signed as ClickFunnels signs it: the hex HMAC-SHA256 of "timestamp.body" (021-A3.3). */
 export async function clickfunnelsPost(address: string, secret: string, body: unknown): Promise<Response> {
   const raw = JSON.stringify(body);
