@@ -82,3 +82,20 @@ Each unit adds its entry when its pull request opens. An entry lists what to cre
 - **Expected:** every delivery answers 200 and is recorded as test mode (nothing posts in a sandbox, GP-04); a wrong secret answers 401; the read-back counts the sandbox objects as test mode; no customer, card or billing detail is stored. Record the delivered shapes and whether refund events carry `livemode`.
 - **Remove:** delete the endpoint and the restricted key in Stripe and turn the source off.
 
+## A6.2: Whop payments
+
+- **Needs:**
+  - the owner's Whop account in the **sandbox** (`sandbox.whop.com`; no spending), with a business (`biz_...`);
+  - a webhook with five events;
+  - an API key with `payment:basic:read`;
+  - the owner's HTTPS tunnel;
+  - in `.env`: `TRACKING_PAYMENTS_WHOP_ENABLED=true` (the secret and the key are entered in Connect and sealed).
+- **Steps:** follow [the Whop live-check guide](../../docs/engineering/live-checks/whop.md). Add a sandbox source, make a test payment and refund part of it, open a dispute if the sandbox allows it, read back 30 days, then replace the webhook secret.
+- **Expected:**
+  - every delivery answers 200 and is recorded as a test (a sandbox source posts nothing, WA-8);
+  - a wrong secret answers 401;
+  - the read-back calls `sandbox-api.whop.com` and counts the payments as tests;
+  - no buyer, email, membership or product is stored.
+  - Record the envelope's account field (`account_id` or `company_id`) and the shapes of the payment, refund and dispute.
+- **Remove:** delete the webhook and the API key in Whop and turn the source off.
+

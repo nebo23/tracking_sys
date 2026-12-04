@@ -1,12 +1,12 @@
 # Spec 021-A6.2: Whop fact sheet and contract
 
-Read: 2026-12-01, Africa/Cairo. The first reading was for the Wave A request ([wave-a-preparation.md](wave-a-preparation.md), section 9); this is the second reading, made before any code, with the pages' own sentences checked.
+Read: 2026-12-01, Africa/Cairo. The first reading was for the Wave A request ([wave-a-preparation.md](wave-a-preparation.md), section 9); this is the second reading, made before any code, with the pages' own sentences checked. A third reading on 2026-12-04, before the implementation, found nothing that changes sections 1 and 2 (section 4).
 
 Approved: GP-04 and WA-8 (D-122):
 - one financial authority per payment rail, with the B1.1 overlap confirmation in both orders; disputes held, never counted as refunds; test or sandbox sources post nothing;
 - an Account API key and a Standard Webhooks secret per source; a sandbox source is flagged test and posts nothing.
 
-Status: prepared while two unit pull requests are open (PR 37 and PR 38, the D-120 limit), on `codex/spec-021a62-whop`, stacked on A6.1 (PR 38, head `ceaa0c8`) because its migration `0045` follows `0044`. Implementation starts when a slot frees. Nothing here called Whop or used a Whop account.
+Status: prepared on `codex/spec-021a62-whop` while PR 37 and PR 38 were open (the D-120 limit). Implemented on the same branch after both merged, with `main` at `e60f5fa` merged in (section 4 and the [evidence](evidence-021-a6-2-whop.md)). Nothing called Whop or used a Whop account.
 
 ## 1. Facts
 
@@ -53,3 +53,25 @@ Status: prepared while two unit pull requests are open (PR 37 and PR 38, the D-1
 - **Signature key.** Whop's text says to use the `ws_` secret as given; the owner's sandbox check confirms that the key is the secret's text, before any live source.
 - **Dispute amounts.** A number "in whole units" is converted exactly; only a lost dispute posts, as for Stripe, and the live check records a dispute's shape.
 - **Rate limits.** Not stated; the read-back stays at 10 pages and once per 10 minutes.
+
+## 4. As built (2026-12-04)
+
+**The third reading.** Whop's webhooks, payment, refund, dispute, list-payments and sandbox pages were read again on 2026-12-04. Sections 1 and 2 hold. Four details were added:
+- the webhook page also lists `shipping_address.changed` and `dispute_alert.created`. Connect does not read them: they are `unsupported_event`;
+- a dispute's `payment` is a nested object with `id`;
+- the list's `page_info` has `has_next_page` and `end_cursor`;
+- the list takes an optional `account_id` filter. Connect does not send it: the key belongs to one account, and each payment's `account_id` is checked.
+
+**The contract, as implemented** (`backend/app/payments/whop.py`, `backend/app/services/payments.py`, `backend/app/api/payments.py`, migration `0045_whop_payments`):
+
+| Point | As built |
+|---|---|
+| Inputs | `business_id` is `biz_` and 1 to 60 letters or digits. `environment` is `live` or `sandbox`. The webhook secret is `ws_` and 8 to 250 printable characters. Whop does not document the shape of an API key, so the key is accepted as 16 to 512 printable characters without spaces. The business and the environment cannot be changed after creation. |
+| Answers | `PaymentSourceResponse` gains `account_ref` and `environment`, both null for Paymob and Stripe sources. `ReconcileResult` gains `payments`, null for a Stripe source. For a Whop source, `charges`, `refunds` and `disputes` are 0. |
+| Signature | The timestamp is checked after a signature has matched, as for Stripe. Entries other than `v1` (for example `v1a`) are ignored. The ID and the timestamp are both part of the signed text, so changing either breaks the signature. |
+| Binding | The envelope's account is `account_id`, or `company_id` when `account_id` is absent. A payment without `account_id` is `account_mismatch`: no money posts unless its business is proven. |
+| Payment states | `authorized` is `authorization`. `draft`, `open` and `pending` are `pending`. `void`, `uncollectible` and `unresolved` are `failed`. Any other state but `paid` is `unsupported_state`. The other payment events post nothing, whatever the state: `created`, `pending` and `requires_action` are `pending`, `authorized` is `authorization`, and `failed` and `canceled` are `failed`. |
+| Amounts | A total of 0 is `invalid_amount`, as for Stripe. A JSON number is parsed as an exact decimal, so a dispute of `49.99` is 4,999 minor units. A value with more decimals than its currency allows is refused. |
+| Times | A sale takes effect at `paid_at`, or at `created_at` when `paid_at` is absent. A `paid_at` that is present but unreadable is `invalid_time`. A refund and a dispute take effect at their `created_at`. |
+| Read-back | The rate scope is per provider (`whop-reconcile`), once per source every 10 minutes. The read sends `first=100` and `created_after`, and follows `after=end_cursor` while `has_next_page` is true, for at most 10 pages. |
+| Schema | `payment_sources.account_ref` (varchar 64) and `environment` (varchar 16), with the check `valid_account_binding`: both are set, never null, for `whop`, and empty for every other provider. The `IS NOT NULL` terms matter, because PostgreSQL accepts a check whose expression is unknown. The reason `account_mismatch` and the intake `whop` are added. No grant changes, because the two columns are never updated. |
