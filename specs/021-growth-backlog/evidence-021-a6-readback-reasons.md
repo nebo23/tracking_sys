@@ -7,7 +7,7 @@ Date: 2026-12-05, Africa/Cairo.
 - D-136 (3): within these scopes the implementing model corrects defects within approved contracts, verifies, commits, pushes, and opens or updates pull requests after successful checks. It does not merge.
 - O-4 of the [A6.2 merge review](merge-review-021-a6-2-whop.md).
 
-**Branch:** `codex/spec-021a6-readback-reasons`, started from the A7 head `1ac01a7` ([PR 44](https://github.com/nebo23/tracking_sys/pull/44)), because both edit the state table of the [execution tracker](execution-tracker.md). PR 44 merged at `4b898e4`, and the branch took `main` after it.
+**Branch:** `codex/spec-021a6-readback-reasons`, started from the A7 head `1ac01a7` ([PR 44](https://github.com/nebo23/tracking_sys/pull/44)), because both edit the state table of the [execution tracker](execution-tracker.md). PR 44 merged at `4b898e4`, and the branch took `main` after it. Its pull request is [PR 45](https://github.com/nebo23/tracking_sys/pull/45).
 
 | Commit | Content |
 |---|---|
@@ -16,7 +16,8 @@ Date: 2026-12-05, Africa/Cairo.
 | `6405caa` | Journey 19: a CRM deal ID that the card-number rule cannot refuse (N-1) |
 | `253c1a3` | The documents that describe the read-back, two corrections to the contract, this evidence and the tracker rows |
 | `9a29122` | The merge of `main` after PR 44 merged. Only the execution tracker conflicted, and both records are kept |
-| The commit that adds this row | The branch's description after PR 44 merged |
+| `b26657e` | The branch's description after PR 44 merged |
+| The commit that adds this row | Pull request 45 named here and in the tracker |
 
 ## 1. What changed
 
