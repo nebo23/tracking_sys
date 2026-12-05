@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
 import { tallyPost, tallySubmission } from './support/collect.ts';
@@ -26,6 +27,16 @@ const preferred: Record<string, string> = { views: 'Views', reach: 'Reach', like
 
 const utcDay = (moment: number) => new Date(moment).toISOString().slice(0, 10);
 const card = (page: Page, title: string) => page.locator('article').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
+// axe-core on the populated tab (D12: WCAG 2.2 AA). The accessibility journey's client has no
+// post, no warning and no check for Owners and Admins only; this one has all three.
+const rules = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
+
+async function axe(page: Page, screen: string): Promise<string[]> {
+  const { violations } = await new AxeBuilder({ page: page as unknown as AxePage }).withTags(rules).analyze();
+  return violations.map((violation) => `${screen}: ${violation.impact ?? 'unknown'} ${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(' | ')}`);
+}
+
 // One check of the Tracking checks card; a locator inside filter({ has }) starts from the page.
 const check = (page: Page, title: string, name: string) => card(page, title).locator('.a-checks > li').filter({ has: page.getByText(name, { exact: true }) });
 
@@ -185,6 +196,19 @@ test('021-A7: an owner follows a post to the lead it brought, and an analyst see
     await expect(card(page, title).getByText('Owners and Admins only')).toHaveCount(0);
   });
 
+  await test.step('the tab with a post, its figures and the warnings has no accessibility finding, light and dark', async () => {
+    const found: string[] = [];
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((chosen) => window.localStorage.setItem('connect.theme', chosen), theme);
+      await page.goto(address);
+      await expect(page.locator('main .a-items').first()).toBeVisible();
+      await expect(check(page, 'Tracking checks', 'Tracking sources that received no event').locator('.c-badge')).toHaveText('1');
+      found.push(...(await axe(page, `owner, English, ${theme}`)));
+    }
+    await page.evaluate(() => window.localStorage.setItem('connect.theme', 'light'));
+    expect(found).toEqual([]);
+  });
+
   await test.step('content to sale is downloaded as a CSV, never compared and never kept as an export', async () => {
     await expect(page.getByRole('checkbox', { name: 'Compare with the previous period' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Save as export' })).toHaveCount(0);
@@ -216,6 +240,8 @@ test('021-A7: an owner follows a post to the lead it brought, and an analyst see
     // Nothing spills past the edge of the page in the right-to-left layout.
     const overflow = await other.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
+    // The checks for Owners and Admins only and the sale values that need financial access.
+    expect(await axe(other, 'analyst, Arabic, light')).toEqual([]);
     await theirs.close();
   });
 });

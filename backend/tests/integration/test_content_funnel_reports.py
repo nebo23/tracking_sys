@@ -22,7 +22,7 @@ from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
-from attribution_support import make_attribution_world
+from attribution_support import EGP, USD, make_attribution_world
 from credit_support import (
     campaign,
     content,
@@ -571,6 +571,8 @@ def test_a7_05_rows_match_the_funnel_by_content_and_other_routes_refuse_it(aw):
     # The cell rules of the social report: the latest definition change on or before the
     # record's day, and the provider's provisional mark.
     assert (views["definition_since"], views["provisional"]) == ("2026-11-16", True)
+    # Social values are each item's latest lifetime values, never a sum over the period.
+    assert ours["bases"]["social"] == "latest_lifetime"
     # Credit of the campaign touch without content is not content credit.
     [item] = ours["revenue"]["items"]
     assert {
@@ -580,6 +582,15 @@ def test_a7_05_rows_match_the_funnel_by_content_and_other_routes_refuse_it(aw):
     window = span(today())
     for name in ("owner_b", "outsider"):
         assert get(w.signed_in(name), w, FAMILY, **window).status_code == 403
+    # Agency B's own path with agency A's client is refused, and B's own client shows
+    # nothing of A.
+    other = w.signed_in("owner_b")
+    crossed = get(other, w, FAMILY, agency=w.b, **window)
+    assert (crossed.status_code, crossed.json()) == (403, {"error": "access_denied"})
+    theirs = get(other, w, FAMILY, client=w.b1, agency=w.b, **window)
+    assert theirs.status_code == 200, theirs.text
+    assert [row["group_ref"] for row in theirs.json()["rows"]] in ([], [None])
+    assert "post-1" not in theirs.text and str(account) not in theirs.text
     for extra in (
         {"compare": "previous"},
         {"group_by": "content"},
@@ -679,3 +690,84 @@ def test_a7_06_pages_release_and_csv(aw, monkeypatch):
     analyst_csv = get(w.signed_in("analyst"), w, FAMILY, format="csv", **window)
     assert analyst_csv.status_code == 200, analyst_csv.text
     assert money_lines(parse_csv(analyst_csv)) == []
+
+
+# --- 7. each currency reconciles on its own (T08) ----------------------------------------------
+
+
+def test_a7_07_each_currency_reconciles_on_its_own(aw):
+    w, owner = aw.w, aw.idw.owner
+    spring = campaign(owner, w, "spring")
+    link = managed_link(
+        owner, w, "spring-post-1", campaign_id=spring, content_id=content(owner, w, "post-1")
+    )
+    instagram(w, ["post-1"])
+    for name, operation, amount, currency in (
+        ("pounds@example.test", "S1", 6_000, EGP),
+        ("dollars@example.test", "S2", 2_500, USD),
+    ):
+        buyer = aw.person(name)
+        visit(aw, buyer.token, link)
+        aw.sale(operation, amount, currency=currency)
+        aw.associate(buyer.assertion, operation)
+    stranger = aw.person("stranger@example.test")  # no touch: credited elsewhere
+    aw.sale("S3", 1_000, currency=USD)
+    aw.associate(stranger.assertion, "S3")
+    aw.settle()
+    body = report(owner, w)
+    names = ("captured", "ledger_net", "content_credit", "unassigned_credit", "unreconciled")
+    split = {
+        item["currency"]: {name: minor(item[name]) for name in names}
+        for item in body["revenue"]["items"]
+    }
+    assert split == {
+        "EGP": {
+            "captured": 6_000,
+            "ledger_net": 6_000,
+            "content_credit": 6_000,
+            "unassigned_credit": 0,
+            "unreconciled": 0,
+        },
+        "USD": {
+            "captured": 3_500,
+            "ledger_net": 3_500,
+            "content_credit": 2_500,
+            "unassigned_credit": 1_000,
+            "unreconciled": 0,
+        },
+    }
+    assert {item["state"] for item in body["revenue"]["items"]} == {"reconciled"}
+    [row] = [row for row in body["rows"] if row["group_ref"] == "post-1"]
+    credited = {item["currency"]: minor(item["credited_revenue"]) for item in row["sales"]["items"]}
+    assert credited == {"EGP": 6_000, "USD": 2_500}
+    totals = body["totals"][0]["sales"]["items"]
+    assert {item["currency"]: minor(item["ledger_net"]) for item in totals} == {
+        "EGP": 6_000,
+        "USD": 3_500,
+    }
+    # The CSV writes each currency apart, and no line carries an amount without its currency.
+    response = get(owner, w, FAMILY, format="csv", **span(today()))
+    assert response.status_code == 200, response.text
+    cells = parse_csv(response)
+    assert [row for row in cells if row["value_minor"] and not row["currency"]] == []
+    written = {
+        (row["currency"], row["metric"]): row["value_minor"]
+        for row in cells
+        if row["source"] == "revenue" and row["currency"]
+    }
+    assert {
+        key: written[key]
+        for key in (
+            ("EGP", "ledger_net"),
+            ("EGP", "content_credit"),
+            ("USD", "ledger_net"),
+            ("USD", "content_credit"),
+            ("USD", "unassigned_credit"),
+        )
+    } == {
+        ("EGP", "ledger_net"): "6000",
+        ("EGP", "content_credit"): "6000",
+        ("USD", "ledger_net"): "3500",
+        ("USD", "content_credit"): "2500",
+        ("USD", "unassigned_credit"): "1000",
+    }
