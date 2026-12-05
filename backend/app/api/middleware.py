@@ -19,6 +19,8 @@ ROUTE_LIMITS: tuple[tuple[str, re.Pattern[str], int], ...] = (
     ("POST", re.compile(r"/payments/stripe/callback/[^/]+"), 262144),
     # 021-A6.2 (WA-8): Whop events carry the whole payment, refund or dispute.
     ("POST", re.compile(r"/payments/whop/callback/[^/]+"), 262144),
+    # 021-A6.3 (WA-9): Kashier events carry one transaction, as Paymob callbacks do.
+    ("POST", re.compile(r"/payments/kashier/callback/[^/]+"), 65536),
     ("POST", re.compile(r"/integrations/(?:cal-com|webhook)/[^/]+"), 65536),
     ("POST", re.compile(r"/integrations/whatsapp/webhook"), 3145728),
     (

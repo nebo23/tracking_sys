@@ -99,6 +99,9 @@ REVIEW_021A61 = date(2027, 12, 1)
 # 021-A6.2 (D-122 WA-8): Whop, read on 2026-12-01 and again on 2026-12-04.
 VERIFIED_021A62 = date(2026, 12, 4)
 REVIEW_021A62 = date(2027, 12, 4)
+# 021-A6.3 (D-122 WA-9, D-136): Kashier, read on 2026-12-05.
+VERIFIED_021A63 = date(2026, 12, 5)
+REVIEW_021A63 = date(2027, 12, 5)
 
 RULES: tuple[ProviderRule, ...] = (
     ProviderRule(
@@ -534,6 +537,26 @@ RULES: tuple[ProviderRule, ...] = (
         VERIFIED_021A62,
         RuleStatus.CURRENT,
         REVIEW_021A62,
+    ),
+    ProviderRule(
+        "kashier",
+        "kashier.payments",
+        "commerce.transaction_fact",
+        "Nothing posts until the owner confirms the unit of the webhook amount (D-136 (4)); "
+        "diagnostic rows 30 days; the sealed Payment API Key while the source exists; no raw "
+        "body, card, customer, merchant detail or metadata (021-A6.3)",
+        "Workspace deletion (017); the source is disabled to stop intake; replaced keys retire",
+        "x-kashier-signature: the hex HMAC-SHA256, under the mode's Payment API Key, of the "
+        "sorted signatureKeys fields of data as key=value pairs with RFC 3986 encoded values, "
+        "joined by &, over HTTPS (020); no read of Kashier",
+        "The client's own Kashier merchant and mode, both declared because the events carry "
+        "neither; every event of a test-mode source posts nothing; the unsigned event field is "
+        "never read; only the owner's test mode is used for live checks",
+        ("fact-sheet-021-a6-3-kashier sections 1 and 4",),
+        "021-A6.3, 020",
+        VERIFIED_021A63,
+        RuleStatus.CURRENT,
+        REVIEW_021A63,
     ),
     ProviderRule(
         "whatsapp",

@@ -63,6 +63,7 @@ class SecretContext:
         "stripe_read_key",
         "whop_signing",
         "whop_read_key",
+        "kashier_signing",
         "integration_signing",
         "identity_matching_key",
         "report_export",

@@ -19,6 +19,11 @@ window with the restricted key and maps them exactly as their events.
 purpose; receive_whop records one verified Whop event (app.payments.whop), and the read-back of a
 Whop source lists its payments of a bounded window with the key and maps each as
 payment.succeeded. Every event of a sandbox source is test_mode and posts nothing.
+
+021-A6.3 (D-122 GP-04, WA-9, D-136): a Kashier source is bound to a declared merchant ID
+and a declared mode (test or live) and holds the mode's Payment API Key, sealed;
+receive_kashier records one verified Kashier event (app.payments.kashier) with one diagnostic
+row. No Kashier amount posts until the owner confirms its unit, and nothing reads Kashier.
 Each source names the merchant's live integration IDs (D-070), and only a callback whose signed
 integration_id is among them can post. A refund or void whose parent sale is already stored
 posts only when both carry the same signed order ID; otherwise it is unmapped (invalid_parent)
@@ -46,7 +51,7 @@ from app.models import (
     RevenueEvidence,
 )
 from app.models.payments import MAX_LIVE_INTEGRATIONS
-from app.payments import stripe, whop
+from app.payments import kashier, stripe, whop
 from app.payments.paymob import REGIONS, Mapped, Posting, Verified, map_transaction, same_order
 from app.privacy.providers import feature_allowed, rule
 from app.privacy.token_secrets import LocalKeyring, SealedSecret, SecretContext, open_secret, seal
@@ -60,11 +65,13 @@ SECRET_OVERLAP = timedelta(hours=24)
 RULES = ("payments.processor_records", "paymob.accept")
 STRIPE_RULES = ("payments.processor_records", "stripe.payments")
 WHOP_RULES = ("payments.processor_records", "whop.payments")
+KASHIER_RULES = ("payments.processor_records", "kashier.payments")
 HMAC_SECRET = re.compile(r"[!-~]{16,256}")
 PUBLIC_KEY = re.compile(r"ppk_[A-Za-z0-9_-]{43}")
 CALLBACK_PATH = "/payments/paymob/callback/{public_key}"
 STRIPE_CALLBACK_PATH = "/payments/stripe/callback/{public_key}"
 WHOP_CALLBACK_PATH = "/payments/whop/callback/{public_key}"
+KASHIER_CALLBACK_PATH = "/payments/kashier/callback/{public_key}"
 # 021-A6.1: the reconciliation window and how often one source may be read back.
 RECONCILE_DAYS = 30
 RECONCILE_EVERY_SECONDS = 600
@@ -115,19 +122,38 @@ def require_whop(settings: Settings, today: date) -> None:
         raise PaymentError("payments_unavailable", 503)
 
 
+# 021-A6.3: whether Kashier sources may be used today, as for Whop.
+def kashier_allowed(settings: Settings, today: date) -> bool:
+    return settings.payments_kashier_enabled and all(
+        feature_allowed(rule(name), today).allowed for name in KASHIER_RULES
+    )
+
+
+def require_kashier(settings: Settings, today: date) -> None:
+    if not kashier_allowed(settings, today):
+        raise PaymentError("payments_unavailable", 503)
+
+
 def require_provider(settings: Settings, provider: str, today: date) -> None:
-    gates = {"stripe": require_stripe, "whop": require_whop}
+    gates = {"stripe": require_stripe, "whop": require_whop, "kashier": require_kashier}
     gates.get(provider, require_paymob)(settings, today)
 
 
 def callback_path(source: PaymentSource) -> str:
-    templates = {"stripe": STRIPE_CALLBACK_PATH, "whop": WHOP_CALLBACK_PATH}
+    templates = {
+        "stripe": STRIPE_CALLBACK_PATH,
+        "whop": WHOP_CALLBACK_PATH,
+        "kashier": KASHIER_CALLBACK_PATH,
+    }
     return templates.get(source.provider, CALLBACK_PATH).format(public_key=source.public_key)
 
 
 # The sealed context of one secret version: Paymob's HMAC secret, a Stripe source's signing
-# secret or read key (021-A6.1), or a Whop source's webhook secret or API key (021-A6.2).
+# secret or read key (021-A6.1), a Whop source's webhook secret or API key (021-A6.2), or a
+# Kashier source's Payment API Key (021-A6.3), the only secret it holds.
 def _kind(source: PaymentSource, purpose: str) -> str:
+    if source.provider == "kashier":
+        return "kashier_signing"
     if source.provider not in ("stripe", "whop"):
         return "paymob_hmac"
     return f"{source.provider}_read_key" if purpose == "read" else f"{source.provider}_signing"
@@ -229,6 +255,26 @@ def _whop_binding(business_id: str, environment: str) -> tuple[str, str]:
     if environment not in whop.ENVIRONMENTS:
         raise ValueError("The environment is live or sandbox.")
     return business_id, environment
+
+
+# 021-A6.3: the mode's Payment API Key as Kashier shows it, and the merchant ID and mode the
+# source is bound to. Both are declared: Kashier's events carry neither.
+def _kashier_key(value: str) -> str:
+    if not isinstance(value, str) or not kashier.PAYMENT_KEY.fullmatch(value):
+        raise ValueError("The Payment API Key must be 8-256 printable characters without spaces.")
+    return value
+
+
+def _kashier_binding(merchant_id: str, mode: str) -> tuple[str, str]:
+    if (
+        not isinstance(merchant_id, str)
+        or len(merchant_id) > kashier.MAX_MERCHANT
+        or not kashier.MERCHANT.fullmatch(merchant_id)
+    ):
+        raise ValueError("The merchant ID starts with MID-.")
+    if mode not in kashier.MODES:
+        raise ValueError("The mode is test or live.")
+    return merchant_id, mode
 
 
 # Owner/Admin administration of payment sources (D3, D10); audited in the caller's transaction.
@@ -468,6 +514,54 @@ class PaymentSourceAdmin(TenancyService):
             )
         return source
 
+    # 021-A6.3 (WA-9): a Kashier source bound to its declared merchant ID and mode, with the
+    # mode's Payment API Key, sealed at once and never returned.
+    def create_kashier(
+        self,
+        agency_id: UUID,
+        client_id: UUID,
+        *,
+        name: str,
+        merchant_id: str,
+        mode: str,
+        payment_api_key: str,
+        confirm_no_overlap: bool = False,
+    ) -> PaymentSource:
+        actor = self._manager(agency_id, write=True)
+        self.get_client(agency_id, client_id)
+        overlap = self._overlap(agency_id, client_id, confirm_no_overlap)
+        merchant, bound = _kashier_binding(merchant_id, mode)
+        signing = _kashier_key(payment_api_key)
+        require_kashier(self.settings, self._today())
+        keyring = require_token_keys(self.settings)
+        source = PaymentSource(
+            id=uuid4(),
+            agency_id=agency_id,
+            client_id=client_id,
+            provider="kashier",
+            region="egypt",
+            name=self._name(name),
+            status="active",
+            public_key="ppk_" + new_token(),
+            live_integration_ids=[],
+            account_ref=merchant,
+            environment=bound,
+            created_by_membership_id=actor.id,
+        )
+        self.session.add(source)
+        self.session.flush()
+        _store_secret(self.session, keyring, source, signing, 1, "signing")
+        self._audit(agency_id, "payment_source.created", "payment_source", source.id, client_id)
+        if overlap:
+            self._audit(
+                agency_id,
+                "payment_source.overlap_confirmed",
+                "payment_source",
+                source.id,
+                client_id,
+            )
+        return source
+
     # 021-A6.1: replace a Stripe source's signing secret (the previous one stays valid for
     # SECRET_OVERLAP while Stripe rolls it), its read key (retired at once), or both.
     def replace_stripe_keys(
@@ -511,6 +605,19 @@ class PaymentSourceAdmin(TenancyService):
         signing = None if webhook_secret is None else _whop_secret(webhook_secret)
         read = None if api_key is None else _whop_key(api_key)
         return self._replace_keys(agency_id, client_id, source, signing, read)
+
+    # 021-A6.3: replace a Kashier source's Payment API Key; the previous one stays valid for
+    # SECRET_OVERLAP, as a Paymob secret does.
+    def replace_kashier_key(
+        self, agency_id: UUID, client_id: UUID, source_id: UUID, payment_api_key: str
+    ) -> PaymentSource:
+        self._manager(agency_id, write=True)
+        self.get_client(agency_id, client_id)
+        source = self._source(agency_id, client_id, source_id)
+        if source.provider != "kashier":
+            raise PaymentError("provider_mismatch", 409)
+        signing = _kashier_key(payment_api_key)
+        return self._replace_keys(agency_id, client_id, source, signing, None)
 
     def _replace_keys(
         self,
@@ -792,6 +899,15 @@ def receive_whop(
     except stripe.ReadUnavailable:
         raise PaymentError("provider_unavailable", 503) from None
     mapped = whop.confirm(event, business, environment, found)
+    return _receive(session, source, mapped, event.delivery_digest)
+
+
+# 021-A6.3 (WA-9, D-136): record one verified Kashier event of a source, decided from its signed
+# fields and the source's declared mode (app.payments.kashier), with one diagnostic row keyed by
+# a digest of the received signature. Nothing posts until the owner confirms the unit of the
+# webhook amount, and nothing reads Kashier.
+def receive_kashier(session: Session, source: PaymentSource, event: kashier.KashierEvent) -> Mapped:
+    mapped = kashier.map_event(event, source.environment or "")
     return _receive(session, source, mapped, event.delivery_digest)
 
 
