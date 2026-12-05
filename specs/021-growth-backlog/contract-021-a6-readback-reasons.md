@@ -1,6 +1,6 @@
 # Spec 021-A6.1 and A6.2 follow-up: the reasons of the read-back summary, contract
 
-Prepared: 2026-12-05, Africa/Cairo, on `codex/spec-021a6-readback-reasons`. The branch is stacked on the head of A7 ([PR 44](https://github.com/nebo23/tracking_sys/pull/44), `1ac01a7`), because both edit the state table of the [execution tracker](execution-tracker.md). PR 44 merges first.
+Prepared: 2026-12-05, Africa/Cairo, on `codex/spec-021a6-readback-reasons`. The branch started from the head of A7 ([PR 44](https://github.com/nebo23/tracking_sys/pull/44), `1ac01a7`), because both edit the state table of the [execution tracker](execution-tracker.md). PR 44 merged at `4b898e4`, and the branch took `main` after it (`9a29122`).
 
 **Authority:**
 - D-136 (1): "the display of read-back results and of the reasons a payment did not post is completed within a stated contract". This document is that contract.

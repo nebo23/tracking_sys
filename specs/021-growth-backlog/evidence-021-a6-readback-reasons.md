@@ -7,14 +7,16 @@ Date: 2026-12-05, Africa/Cairo.
 - D-136 (3): within these scopes the implementing model corrects defects within approved contracts, verifies, commits, pushes, and opens or updates pull requests after successful checks. It does not merge.
 - O-4 of the [A6.2 merge review](merge-review-021-a6-2-whop.md).
 
-**Branch:** `codex/spec-021a6-readback-reasons`, stacked on the A7 head `1ac01a7` ([PR 44](https://github.com/nebo23/tracking_sys/pull/44)), because both edit the state table of the [execution tracker](execution-tracker.md). PR 44 merges first. Until then, this branch's pull request also shows the A7 commits.
+**Branch:** `codex/spec-021a6-readback-reasons`, started from the A7 head `1ac01a7` ([PR 44](https://github.com/nebo23/tracking_sys/pull/44)), because both edit the state table of the [execution tracker](execution-tracker.md). PR 44 merged at `4b898e4`, and the branch took `main` after it.
 
 | Commit | Content |
 |---|---|
 | `456695b` | Backend: `reasons` in the read-back answer, the integration cases, the contract, the OpenAPI snapshot and the client types |
 | `a326557` | Frontend: Not counted on the Stripe and Whop cards, the unit and rule tests, and the read-back step of journey 19 |
 | `6405caa` | Journey 19: a CRM deal ID that the card-number rule cannot refuse (N-1) |
-| The commit that adds this evidence | The documents that describe the read-back, two corrections to the contract, this evidence and the tracker rows |
+| `253c1a3` | The documents that describe the read-back, two corrections to the contract, this evidence and the tracker rows |
+| `9a29122` | The merge of `main` after PR 44 merged. Only the execution tracker conflicted, and both records are kept |
+| The commit that adds this row | The branch's description after PR 44 merged |
 
 ## 1. What changed
 
