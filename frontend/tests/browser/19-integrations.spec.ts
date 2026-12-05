@@ -339,7 +339,10 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     await dialog.getByRole('button', { name: 'Add rule' }).click();
     await expect(rowWith(page, 'Closed won').getByText('Won', { exact: true })).toBeVisible();
 
-    expect((await signedPost(callback, secret, dealStage(`deal-${Date.now()}`, 'Sales', 'Closed won'))).status).toBe(200);
+    // Fewer than 13 digits: the deal contract refuses a Luhn-valid run of 13 to 19 digits as a card
+    // number (about one 13-digit millisecond timestamp in ten), and the signed webhook answers 200 for
+    // a refused deal without storing it.
+    expect((await signedPost(callback, secret, dealStage(`deal-${Date.now().toString(36)}`, 'Sales', 'Closed won'))).status).toBe(200);
     await page.reload();
     await expect(figure(page, 'CRM stages', 'Won, payment not matched')).toHaveText('1');
     await expect(figure(page, 'CRM stages', 'Won and paid')).toHaveText('0');
