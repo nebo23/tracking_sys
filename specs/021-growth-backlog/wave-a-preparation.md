@@ -175,7 +175,23 @@ The slice's contract stays as specified:
 - only the referral fields (flow, campaign, content and ad reference);
 - no message body, contact list or sending.
 
-WA-6 asks how to read the documentation. Migration: `0043` after the facts are confirmed.
+WA-6 asks how to read the documentation. Migration: a number allocated when the facts are confirmed and the base is fixed.
+
+**Re-check of 2026-12-06 (D-136).** Each page was requested once.
+- The External Request article at both help-center addresses, and the help center's front page, answered HTTP 403 again.
+- `api.manychat.com/swagger` answers with a JavaScript shell (only the title "Manychat API"), so a browser is needed to read it.
+- `manychat.github.io/dynamic_block_docs/` is readable but documents Dynamic Block replies, a different feature. It mentions no signature, secret or fixed address, so it settles nothing about the custom sender.
+
+None of the eight facts is verified. The owner is asked for these pages, read in a real browser or saved as copies:
+1. **The help article "Dev Tools: External request".** It should state:
+   - the plans that can use it;
+   - how a request is configured: method, headers, body, and the variables it can insert;
+   - whether ManyChat signs requests or offers a secret or fixed addresses;
+   - its timeouts, retries and answer mapping.
+2. **The API reference at `api.manychat.com/swagger`.** It should state the base address, the key header, the subscriber read and the rate limits.
+3. **The help page that lists the system fields about ads and entry points.** For example an ad ID, a reference address or parameter, and growth tool or trigger names. It shows the referral data a flow can pass.
+
+Until then nothing is built and no API is assumed.
 
 ## 8. A6.1 Stripe
 
@@ -265,7 +281,20 @@ WA-6 asks how to read the documentation. Migration: `0043` after the facts are c
 
 ## 11. A6.4 Paymob reads (documentation pending)
 
-Paymob's developer portal (`developers.paymob.com`) answers only through JavaScript, and its second host failed TLS on 2026-11-30, so the transaction-inquiry endpoints, their authentication (legacy token or the secret key), fields, limits and test separation are unverified. The contract stays as specified: bounded reads of the merchant's own transactions by order or transaction ID to reconcile held or missing callbacks, under the existing D-070 trust rules (declared live integration IDs; refunds only against their own order), with no second interpretation of the callback. WA-10 asks how to read the documentation. Migration: `0047` after the facts are confirmed, if a read table is needed.
+Paymob's developer portal (`developers.paymob.com`) answers only through JavaScript, and its second host failed TLS on 2026-11-30, so the transaction-inquiry endpoints, their authentication (legacy token or the secret key), fields, limits and test separation are unverified. The contract stays as specified: bounded reads of the merchant's own transactions by order or transaction ID to reconcile held or missing callbacks, under the existing D-070 trust rules (declared live integration IDs; refunds only against their own order), with no second interpretation of the callback. WA-10 asks how to read the documentation. Migration: a number allocated when the facts are confirmed and the base is fixed, if a read table is needed.
+
+**Re-check of 2026-12-06 (D-136).** Each page was requested once.
+- `developers.paymob.com` still answers with a JavaScript shell ("Loading...").
+- Its `/egypt` and `/egypt/api-reference` paths return the portal's "Page not found".
+- `docs.paymob.com` presents a certificate for `*.paymob.ae` and `paymob.ae` only, so the connection fails verification. It is not bypassed.
+
+The portal can be rendered by a headless browser with a scratch profile, as Meta's help pages were on 2026-11-20, once the workstation's memory allows. Otherwise the owner saves the pages for:
+- the transaction inquiry by order ID or merchant order ID;
+- the retrieval of a transaction;
+- the authentication (a token or the secret key);
+- the test and live modes.
+
+Nothing is built before then.
 
 ## 12. A7 content revenue and tracking health
 
