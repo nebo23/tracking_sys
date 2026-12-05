@@ -15,6 +15,10 @@ Revision 2 (same day, before any code) corrects the first version after a check 
 - the CSV lines, so that credit is never repeated;
 - the captured and refunded amounts.
 
+Revision 3 (same day, during implementation) makes two refinements, without changing an approved decision:
+- `sources_without_events` lists only sources created before the period ends, so that a historical period does not report a source that did not exist yet;
+- the connections are selected with the same reportable statuses and providers as the funnel's content pointers, so that every pointer names a connection of the report.
+
 ## 1. What the base allows
 
 | Finding on the base | Consequence for this slice |
@@ -111,8 +115,8 @@ So the three credit parts add up to the ledger net exactly, in minor units, and 
 
 | Check | Readers | Rule |
 |---|---|---|
-| `sources_without_events` | Owners and Admins | The client's active ingestion sources (`browser` and `webhook`) with no collected event first received in the period. Each item gives the source's ID and kind |
-| `forms_with_failed_deliveries` | Owners and Admins | The client's form sources (Tally, Typeform, ClickFunnels) with at least one delivery received in the period that did not link. Each item gives the source's ID and kind and a count per stored outcome and reason |
+| `sources_without_events` | Owners and Admins | The client's active ingestion sources (`browser` and `webhook`) created before the period ends, with no collected event first received in the period. Each item gives the source's ID and kind |
+| `forms_with_failed_deliveries` | Owners and Admins | The client's form sources (Tally, Typeform, ClickFunnels) with at least one delivery received in the period that did not link. Each item gives the source's ID and kind and a count per stored outcome and reason. A linked delivery (`applied`, `linked`) is never counted; `reference_missing` includes ordinary submissions of visitors who were not tracked, so the interface says "did not link", not "failed" |
 | `stale_connections` | `client:read` | The client's reportable Instagram and YouTube connections with a content stream (or YouTube's `videos`) whose 016 freshness is not `fresh`. Each item gives the connection, its provider and those streams with their state |
 | `links_without_visits` | `client:read` | `unsupported`, with the reason `redirect_clicks_not_stored` |
 

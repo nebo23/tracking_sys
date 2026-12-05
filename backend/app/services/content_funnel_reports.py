@@ -55,6 +55,7 @@ from app.reporting.periods import Period
 from app.reporting.social import SocialRecord
 from app.services.access import ScopedAccess
 from app.services.attribution_reports import (
+    REPORTABLE,
     Bounds,
     FunnelInputs,
     funnel_release_digest,
@@ -63,7 +64,6 @@ from app.services.attribution_reports import (
     read_meta,
 )
 from app.services.reporting import (
-    REPORTABLE_STATUSES,
     Report,
     ReportQuery,
     _connection_digest,
@@ -114,7 +114,7 @@ def _connections(
                 ConnectorConnection.agency_id == access.agency_id,
                 ConnectorConnection.client_id == access.client_id,
                 ConnectorConnection.provider.in_(SOCIAL_PROVIDERS),
-                ConnectorConnection.status.in_(sorted(REPORTABLE_STATUSES)),
+                ConnectorConnection.status.in_(REPORTABLE),  # read_meta's own filter
             )
             .order_by(ConnectorConnection.created_at, ConnectorConnection.id)
             .limit(MAX_CONNECTIONS + 1)
@@ -264,7 +264,8 @@ def _amounts(
 def _quiet_sources(
     session: Session, access: ScopedAccess, bounds: Bounds
 ) -> tuple[tuple[UUID, str], ...]:
-    """Active ingestion sources with no collected event first received in the period."""
+    """Active ingestion sources created before the period ends with no collected event first
+    received in the period."""
     active = list(
         session.execute(
             select(IngestionSource.id, IngestionSource.kind)
@@ -272,6 +273,7 @@ def _quiet_sources(
                 IngestionSource.agency_id == access.agency_id,
                 IngestionSource.client_id == access.client_id,
                 IngestionSource.status == "active",
+                IngestionSource.created_at < bounds.high,
             )
             .order_by(IngestionSource.kind, IngestionSource.id)
         )

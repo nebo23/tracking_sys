@@ -37,7 +37,7 @@ from credit_support import (
 )
 from identity_support import make_identity_world
 from integration_senders import booking_event, signed_contract
-from report_support import connection, records, run
+from report_support import connection, grant, key_client, records, run, service_key
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 from stripe_api import KEY, SECRET, charge, event, refund
@@ -46,7 +46,7 @@ from test_tally import FORM, submission
 from test_tally import SECRET as TALLY_SECRET
 from test_tally import sign as tally_sign
 
-from app.models import AgencyMembership
+from app.models import AgencyMembership, ClientGrant
 from app.services import content_funnel_reports, reporting
 
 pytestmark = pytest.mark.integration
@@ -82,6 +82,16 @@ def instagram(w, posts, *, client=None, fresh=True) -> UUID:
     for stream in ("media", "stories"):
         run(w, connection_id, stream, finished=finished)
     return connection_id
+
+
+def issued_reference(aw) -> str:
+    """A consenting browser subject's one-time form reference, issued by the tracker's route."""
+    token = aw.idw.browser_subject()["subject_token"]
+    response = aw.idw.public_post(
+        "continuity-references", {"subject_token": token, "destination": "tally"}
+    )
+    assert response.status_code in {200, 201}, response.text
+    return response.json()["reference"]
 
 
 def report(reader, w, **params):
@@ -311,6 +321,8 @@ def test_a7_03_missing_unsupported_unavailable_and_unassigned_are_distinct(aw, a
     stranger = aw.person("stranger@example.test")  # no touch: unknown or direct credit
     aw.sale("S2", 5_000)
     aw.associate(stranger.assertion, "S2")
+    # A sale of the day before: outside the period, in no amount of the report.
+    aw.sale("S0", 4_000, when=datetime.now(UTC) - timedelta(days=1))
     aw.settle()
     body = report(owner, w)
     rows = {(row["recipient"], row["group_ref"]): row for row in body["rows"]}
@@ -337,6 +349,7 @@ def test_a7_03_missing_unsupported_unavailable_and_unassigned_are_distinct(aw, a
         "unassigned_credit": 5_000,
         "unreconciled": 0,
     }
+    assert (minor(item["captured"]), minor(item["refunded"])) == (11_000, 0)
     assert body["stages"] == {
         "bookings": {
             "state": "no_source",
@@ -400,6 +413,8 @@ def test_a7_04_health_checks_and_their_readers(aw, api, monkeypatch):
         submission("s-unknown-2", reference="tsr_" + "V" * 43),
         submission("s-other", form="OtherForm1"),
         {"eventId": "e-x", "eventType": "FORM_DELETED", "data": {}},  # ignored, not a failure
+        # A redeemed reference links the submission (applied, linked): not counted.
+        submission("s-linked", reference=issued_reference(aw), event_id="e-linked"),
     ):
         raw = json.dumps(item).encode()
         sent = public.post(
@@ -453,24 +468,41 @@ def test_a7_04_health_checks_and_their_readers(aw, api, monkeypatch):
             }
         assert other["stale_connections"] == health["stale_connections"]
         assert quiet_id not in json.dumps(other) and tally_source["id"] not in json.dumps(other)
+    keyed = report(key_client(api, service_key(w, api, [grant(w.a1)])), w)["health"]
+    for check in ("sources_without_events", "forms_with_failed_deliveries"):
+        assert keyed[check]["state"] == "permission_unavailable"
     admin = w.signed_in("admin")
     assert report(admin, w)["health"]["sources_without_events"]["total"] == 1
+    # A historical period lists no source created after it.
+    earlier = report(owner, w, **span(today() - timedelta(days=1)))["health"]
+    assert earlier["sources_without_events"]["total"] == 0
 
-    # An Admin who stops being one before the release receives nothing.
+    # An Admin who stops being one before the release receives nothing. The demoted member
+    # keeps a grant on the client with sale values, so the client and its finance stay
+    # readable and only the manager rule can refuse.
     def demote(family):
         with Session(w.db.migration) as session, session.begin():
             session.execute(
                 update(AgencyMembership)
-                .where(
-                    AgencyMembership.agency_id == w.a,
-                    AgencyMembership.role == "admin",
-                )
+                .where(AgencyMembership.id == w.admin)
                 .values(role="analyst")
+            )
+            session.add(
+                ClientGrant(
+                    agency_id=w.a,
+                    client_id=w.a1,
+                    membership_id=w.admin,
+                    can_view_financials=True,
+                )
             )
 
     monkeypatch.setattr(reporting, "before_release", demote)
     refused = get(admin, w, FAMILY, **span(today()))
     assert refused.status_code == 403, refused.text
+    monkeypatch.setattr(reporting, "before_release", reporting._no_hook)
+    demoted = report(admin, w)
+    assert demoted["health"]["sources_without_events"]["state"] == "permission_unavailable"
+    assert demoted["finance"] == "available"
 
 
 # --- 5. parity with the funnel by content, and refusals ----------------------------------------
@@ -498,6 +530,7 @@ def test_a7_05_rows_match_the_funnel_by_content_and_other_routes_refuse_it(aw):
                 "object_id": "post-1",
                 "observed_at": moment,
                 "metrics": {"views": 40, "likes": 4},
+                "provisional_until": datetime.now(UTC) + timedelta(days=1),
             },
         ],
     )
@@ -535,6 +568,14 @@ def test_a7_05_rows_match_the_funnel_by_content_and_other_routes_refuse_it(aw):
         for cell in item["measures"]
     }["views"]
     assert (views["value"], views["availability"]) == (40, "available")
+    # The cell rules of the social report: the latest definition change on or before the
+    # record's day, and the provider's provisional mark.
+    assert (views["definition_since"], views["provisional"]) == ("2026-11-16", True)
+    # Credit of the campaign touch without content is not content credit.
+    [item] = ours["revenue"]["items"]
+    assert {
+        key: minor(item[key]) for key in ("content_credit", "unassigned_credit", "unreconciled")
+    } == {"content_credit": 6_000, "unassigned_credit": 3_000, "unreconciled": 0}
     # Refusals.
     window = span(today())
     for name in ("owner_b", "outsider"):
