@@ -15,9 +15,11 @@ Acceptance criterion 1 of Spec 019 and the duplicate-delivery part of criterion 
    worker runs again;
 7. the charge and the refund are delivered once more and the worker runs a third time.
 
-Both agencies receive a Stripe charge, a refund, their events and a Tally submission with the
-same IDs, as when two agencies connect the same Stripe account and the same form tool, but with
-different amounts: a deduplication or a lookup that crossed agencies would drop or mix them.
+Both agencies connect the same stand-in Instagram account (agency A's link names its first
+media item, agency B's its third) and receive a Stripe charge, a refund, their events and a
+Tally submission with the same IDs, as when two agencies serve the same business, but with
+different amounts: a deduplication, a lookup or a content join that crossed agencies would drop
+or mix them.
 
 Every step goes through the product's own entry points: the connection routes and the connector
 worker, the public collect API, the short-link redirect, the signed Tally and Stripe callbacks,
@@ -68,6 +70,7 @@ CAMPAIGN = "launch-2026"
 EMAIL = "buyer@example.test"
 FORM = "Fm019a"
 PROVIDER = "synthetic_instagram"
+ACCOUNT = "ig-019a-shared"
 # The same Stripe objects and Tally submission IDs in both agencies (see the module docstring).
 CHARGE, REFUND = 1901, 1902
 SUBMISSION = "s019a"
@@ -78,7 +81,6 @@ class Plan:
     label: str
     owner: str
     shop: str
-    account: str
     media: int
     captured: int
     refunded: int
@@ -96,7 +98,6 @@ PLANS = (
         "A",
         "owner_a",
         "https://shop-a.example.test",
-        "ig-019a-a",
         1,
         12_500,
         2_500,
@@ -108,7 +109,6 @@ PLANS = (
         "B",
         "owner_b",
         "https://shop-b.example.test",
-        "ig-019a-b",
         3,
         34_000,
         4_000,
@@ -215,7 +215,7 @@ def _open(j, plan: Plan, agency: UUID, client: UUID) -> SimpleNamespace:
     # The stand-in Instagram account, connected through the consent page and the callback.
     started = _created(owner.post(base + "/connections", json={"provider": PROVIDER}), 200)
     url = started["authorization_url"]
-    code = j.instagram.approve(url, plan.account, f"Studio {plan.label}", "business")
+    code = j.instagram.approve(url, ACCOUNT, "Synthetic Studio", "business")
     callback = owner.get(
         "/connectors/oauth/callback",
         params={"code": code, "state": parse_qs(urlsplit(url).query)["state"][0]},
@@ -265,7 +265,7 @@ def _content(j, t) -> None:
     campaign, the content reference and the managed link."""
     records = t.owner.get(f"{t.base}/connections/{t.connection}/records?stream=media")
     assert records.status_code == 200, records.text
-    wanted = f"{t.plan.account}-media-{t.plan.media}"
+    wanted = f"{ACCOUNT}-media-{t.plan.media}"
     [item] = [row for row in records.json()["records"] if row["provider_object_id"] == wanted]
     t.media = item
     _created(
@@ -555,6 +555,7 @@ def test_019a_two_agencies_run_the_whole_chain_and_count_each_sale_once(journey)
     for t in agencies:
         _content(j, t)
     assert a.media["provider_object_id"] != b.media["provider_object_id"]
+    assert a.connection != b.connection
 
     # 2-4. Consent, identification, the visit through the link and the reference, then the
     # signed form submission, in both agencies side by side.
@@ -692,7 +693,19 @@ def _settled(j, t) -> dict:
         }
     ]
     [content_sale] = content["sales"]["items"]
-    assert content_sale["credited_revenue"]["minor"] == plan.net
+    assert (content_sale["credited_revenue"]["minor"], content_sale["conversions"]) == (plan.net, 1)
+    assert (share(content["leads"]["credited_leads"]), content["leads"]["conversions"]) == (1, 1)
+    # The funnel by content: the same item had the visit, the lead and the customer.
+    [content_step] = [
+        item
+        for item in _funnel(j, t, group_by="content")["rows"]
+        if item["group_ref"] == t.media["provider_object_id"]
+    ]
+    assert content_step["content_items"] == content["content_items"]
+    assert content_step["visits"] == {"state": "available", "count": 1}
+    assert content_step["leads"]["conversions"] == 1
+    [content_customer] = content_step["sales"]["items"]
+    assert content_customer["credited_revenue"]["minor"] == plan.net
     # The funnel: one visit, one lead and one customer, through this campaign.
     funnel = _funnel(j, t)
     [step] = [item for item in funnel["rows"] if item["group_ref"] == CAMPAIGN]
@@ -716,7 +729,14 @@ def _settled(j, t) -> dict:
         for row in social.json()["rows"]
         if row.get("content_id") == t.media["provider_object_id"]
     ]
-    assert shown, social.json()["rows"][:3]
+    # Every figure the connector worker stored for the item is in the report, with its value.
+    observed = {
+        name: item["value"]
+        for name, item in t.media["metrics"].items()
+        if item["state"] == "observed"
+    }
+    available = {row["metric"]: row["value"] for row in shown if row["availability"] == "available"}
+    assert observed and available == observed, (observed, shown)
     return {
         "revenue": total,
         "credit": sale,
@@ -750,7 +770,6 @@ def _no_trace(j, t, other) -> None:
         str(other.client),
         str(other.agency),
         str(other.connection),
-        other.media["provider_object_id"],
         other.link["id"],
         other.campaign,
         other.content,
