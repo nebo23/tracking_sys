@@ -4,6 +4,19 @@ Updated: 2026-12-05 (A6.2, D-131, D-134 and D-135). This is the delivery map for
 
 Delivery order (D-120, replacing the order of D-117): L0 (the local live runner), H1 (the hybrid catalog, manifest and conformance kit), IG-P (Instagram public profiles), then Wave A (A2, A3.1, A3.0 (D-129), A3.2, A3.3, A4.1, A4.2, A5, A6.1, A6.2, A6.3, A6.4, A7), Wave B (B1.2, B2.1, B2.2, B2.3, B3.1, B3.2, B4.1, B4.2, B5 and the B1.1 follow-ups) and Waves C, D and E in the order of this table. One unit per pull request against `main`, none merged by the implementing model, and never more than two unit pull requests unmerged at once; a unit may stack on the head of a previous unit whose pull request waits for review, as its pull request states. Each wave sends the owner one decision request with every GP row and provider choice it needs, after the fact sheets and contracts of all its units; a new dependency, an AI provider or model (D1), a replay recorder (E1), prices or entitlements (GP-12) and any spending are asked separately. HE-01 to HE-06 and HE-08 are approved, and HE-07 is amended to build IG-P now (D-120). Spec 021 is complete only when every unit below is merged or explicitly deferred by the owner; LinkedIn and X stay deferred (D-063).
 
+## Program status on 2026-12-05 (D-136)
+
+D-136 asks for one state per row. "Merged" means merged on `main` through its pull request; it says nothing of a provider account check, the native `tracking_sys` migration or production.
+
+| State | Rows |
+|---|---|
+| Merged | A1 (PR 25), B1.1 (PR 26), L0 (PR 27), H1 (PR 28), IG-P (PR 29), A2 (PR 30), A3.1 (PR 31), A3.0 (PR 32), A3.2 (PR 33), A3.3 (PR 34), A4.1 (PR 36), A4.2 (PR 37), A6.1 (PR 38), T.F (PR 39), A6.2 (PR 41 and its follow-up PR 42) |
+| Remaining work in merged rows | A6.1 and A6.2: the read-back summary's reasons for payments that did not post (O-4 of the [A6.2 merge review](merge-review-021-a6-2-whop.md)), and the owner's decision on a refund that fails after it succeeded (O-2 of the [A6.1 merge review](merge-review-021-a6-1-stripe.md), O-3 of the A6.2 review). IG-P: the 18 mutations when memory allows (D-125), Unified Login and the review's O-1 to O-3. A3.3: ClickFunnels orders (WA-3, later under GP-04) have no unit yet |
+| Approved, ready to implement | A6.3 Kashier (WA-9: no amount posts until its unit is confirmed), A7 (GP-05, WA-11), B1.2, B2.1, B2.2, B2.3, B3.1, B3.2, B4.1, B5 and B1.F (D-127), C1 to C4 (D-130, after Wave B) |
+| Waiting for a document or a check | A5 ManyChat (WA-6: the documentation), A6.4 Paymob reads (WA-10: the documentation), B4.2 TikTok (WB-8: the Organic API pages), the Kashier amount unit (documentary evidence or the owner's test-mode check) |
+| Waiting for a decision request | D1 to D6 (GP-06, GP-09, GP-10 and the provider packets; the AI provider of D1 is asked separately), E1 (GP-11, GP-12 and the recorder, asked separately) |
+| Outside this tracker | Spec 019-A (D-136: its own pull request, which D-131 does not merge); Spec 020 and deployment |
+
 ## Preparation evidence
 
 | Item | Status | Evidence |
