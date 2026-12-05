@@ -6907,6 +6907,18 @@ export interface components {
              */
             days: number;
         };
+        /** ReconcileReason */
+        ReconcileReason: {
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "not_posted" | "unmapped" | "test_mode";
+            /** Reason */
+            reason: string;
+            /** Count */
+            count: number;
+        };
         /** ReconcileResult */
         ReconcileResult: {
             /** Charges */
@@ -6916,6 +6928,8 @@ export interface components {
             /** Disputes */
             disputes: number;
             outcomes: components["schemas"]["ReconcileCounts"];
+            /** Reasons */
+            reasons: components["schemas"]["ReconcileReason"][];
             /** Truncated */
             truncated: boolean;
             /** Deferred */
