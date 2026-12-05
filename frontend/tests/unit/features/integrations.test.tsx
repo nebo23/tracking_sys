@@ -996,14 +996,16 @@ describe('Whop payments (021-A6.2)', () => {
 
   it('adds a source bound to a business and an environment, keeps neither key, and shows how to set up Whop', async () => {
     const route = `POST ${base}/payment-sources/whop`;
-    const server = fakeApi(serving({ [route]: json(201, sandbox) }));
+    // Without its secret the source starts off (D-135).
+    const server = fakeApi(serving({ [route]: json(201, { ...sandbox, status: 'disabled' }) }));
     const user = userEvent.setup();
     const { queryClient } = openApp(page);
     const whopCard = await card('Whop payments');
     expect(await whopCard.findByText('No Whop source yet')).toBeInTheDocument();
     await user.click(whopCard.getByRole('button', { name: 'Add Whop source' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Add Whop source' }));
-    expect(dialog.getByRole('radio', { name: /^Live/ })).toBeChecked();
+    expect(dialog.getByRole('radio', { name: /^Sandbox/ })).toBeChecked();
+    expect(dialog.getByText(/Optional: leave it empty to get the webhook address first\. The source stays off until you save the secret with Replace keys and choose Turn on\./)).toBeInTheDocument();
     await enter(user, dialog.getByLabelText('Name'), 'Course tests');
     await enter(user, dialog.getByLabelText('Business ID'), 'company_1');
     await enter(user, dialog.getByLabelText('Webhook secret'), 'whsec_wrong_kind_0001');
@@ -1015,18 +1017,22 @@ describe('Whop payments (021-A6.2)', () => {
     await user.clear(dialog.getByLabelText('Business ID'));
     await enter(user, dialog.getByLabelText('Business ID'), 'biz_SYNTHETIC1');
     await user.clear(dialog.getByLabelText('Webhook secret'));
-    await enter(user, dialog.getByLabelText('Webhook secret'), secret);
-    await user.click(dialog.getByRole('radio', { name: /^Sandbox: tests only/ }));
     await user.click(dialog.getByRole('button', { name: 'Add source' }));
     await waitFor(() =>
-      expect(server.sent(route)[0]?.body).toEqual({ name: 'Course tests', business_id: 'biz_SYNTHETIC1', environment: 'sandbox', webhook_secret: secret, api_key: key, confirm_no_overlap: false }),
+      expect(server.sent(route)[0]?.body).toEqual({ name: 'Course tests', business_id: 'biz_SYNTHETIC1', environment: 'sandbox', api_key: key, confirm_no_overlap: false }),
     );
     const setup = within(await screen.findByRole('dialog', { name: 'Set up Course tests in Whop' }));
     expect(setup.getByRole('textbox', { name: 'Callback address' })).toHaveValue(`http://127.0.0.1:8000${sandbox.callback_path}`);
-    expect(setup.getByText('sandbox.whop.com')).toBeInTheDocument();
+    // The webhook is created through the sandbox's API, pinned to the version Connect reads (D-135).
+    expect(setup.getByText('https://sandbox-api.whop.com/api/v1/webhooks')).toBeInTheDocument();
+    expect(setup.getAllByText('2026-12-04-1')).toHaveLength(2);
+    expect(setup.getByText(/developer:manage_webhook: give this address and the API version date/)).toBeInTheDocument();
+    expect(setup.getByText(/Connect records no event of a webhook without that version\./)).toBeInTheDocument();
     expect(setup.getByText('biz_SYNTHETIC1')).toBeInTheDocument();
     expect(setup.getByText(/payment\.succeeded, refund\.created, refund\.updated, dispute\.created, dispute\.updated/)).toBeInTheDocument();
+    expect(setup.getByText(/into this source with Replace keys, then choose Turn on\./)).toBeInTheDocument();
     expect(setup.getByText(/payment:basic:read and nothing else/)).toBeInTheDocument();
+    expect(setup.getByText(/never calls Whop's production API/)).toBeInTheDocument();
     expect(cached(queryClient)).not.toContain(secret);
     expect(cached(queryClient)).not.toContain(key);
     expect(everythingStored()).not.toContain(key);
@@ -1050,7 +1056,7 @@ describe('Whop payments (021-A6.2)', () => {
     expect(server.sent(route)).toHaveLength(1);
     await user.click(confirm);
     await user.click(dialog.getByRole('button', { name: 'Add source' }));
-    await waitFor(() => expect(server.sent(route)[1]?.body).toMatchObject({ environment: 'live', confirm_no_overlap: true }));
+    await waitFor(() => expect(server.sent(route)[1]?.body).toMatchObject({ environment: 'sandbox', confirm_no_overlap: true }));
   });
 
   it('lists live and sandbox sources in their own card, reads back 30 days and says what it found', async () => {
@@ -1084,6 +1090,49 @@ describe('Whop payments (021-A6.2)', () => {
     const source = await article('Course sales');
     await user.click((await menuOf(user, source, 'Course sales')).getByRole('menuitem', { name: 'Read the last 30 days' }));
     expect(await source.findByText(/Whop refused the API key/)).toBeInTheDocument();
+  });
+
+  it('asks for the webhook secret before a source turns on, then shows it receiving', async () => {
+    const off = { ...whop, status: 'disabled' };
+    const turn = `PATCH ${base}/payment-sources/${whop.id}`;
+    const keys = `PUT ${base}/payment-sources/${whop.id}/whop-keys`;
+    let saved = false;
+    let on = false;
+    const server = fakeApi(
+      serving({
+        [`GET ${base}/payment-sources`]: () => json(200, [on ? whop : off]),
+        [keys]: () => {
+          saved = true;
+          return json(200, off);
+        },
+        [turn]: () => {
+          if (!saved) return refused(409, 'webhook_secret_required');
+          on = true;
+          return json(200, whop);
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    openApp(page);
+    const source = await article('Course sales');
+    expect(source.getByText('Off')).toBeInTheDocument();
+    await user.click((await menuOf(user, source, 'Course sales')).getByRole('menuitem', { name: 'Turn on' }));
+    expect(await source.findByText('Save the webhook secret first: choose Replace keys, paste the secret that starts with ws_, then choose Turn on.')).toBeInTheDocument();
+    expect(source.getByText('Off')).toBeInTheDocument();
+    await user.click((await menuOf(user, source, 'Course sales')).getByRole('menuitem', { name: 'Replace keys' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Replace the keys of Course sales' }));
+    expect(dialog.getByText('Starts with ws_. Whop shows it when the webhook is created.')).toBeInTheDocument();
+    await enter(user, dialog.getByLabelText('Webhook secret'), secret);
+    await user.click(dialog.getByRole('button', { name: 'Replace' }));
+    await waitFor(() => expect(server.sent(keys)[0]?.body).toEqual({ webhook_secret: secret }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Replace the keys of Course sales' })).toBeNull());
+    await user.click((await menuOf(user, source, 'Course sales')).getByRole('menuitem', { name: 'Turn on' }));
+    expect(await source.findByText('Receiving')).toBeInTheDocument();
+    expect(server.sent(turn).map((request) => request.body)).toEqual([
+      { status: 'active', confirm_no_overlap: false },
+      { status: 'active', confirm_no_overlap: false },
+    ]);
+    expect(source.queryByText(/Save the webhook secret first/)).toBeNull();
   });
 
   it('replaces only the keys that changed', async () => {

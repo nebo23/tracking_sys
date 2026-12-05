@@ -8728,7 +8728,7 @@ export interface components {
              */
             environment: "live" | "sandbox";
             /** Webhook Secret */
-            webhook_secret: string;
+            webhook_secret?: string | null;
             /** Api Key */
             api_key: string;
             /**
@@ -26444,7 +26444,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Conflict */
+            /** @description overlap_confirmation_required, or webhook_secret_required when a Whop source is turned on before its webhook secret is saved (021-A6.2, D-135). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -27310,7 +27310,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Whop sources are not enabled. */
+            /** @description Whop sources are not enabled, or Whop's production API could not confirm a live payment (Whop delivers the event again). */
             503: {
                 headers: {
                     [name: string]: unknown;

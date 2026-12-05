@@ -300,10 +300,16 @@ class Reply:
 
 
 # Send one request. A network failure is ReadUnavailable and carries neither URL nor answer.
-def http_send(method: str, url: str, headers: Mapping[str, str], body: bytes | None) -> Reply:
+def http_send(
+    method: str,
+    url: str,
+    headers: Mapping[str, str],
+    body: bytes | None,
+    timeout: float = TIMEOUT,
+) -> Reply:
     request = urllib.request.Request(url, data=body, method=method, headers=dict(headers))
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             status, raw = response.status, response.read()
     except urllib.error.HTTPError as error:
         status, raw = error.code, error.read()

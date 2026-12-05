@@ -426,7 +426,7 @@ class PaymentSourceAdmin(TenancyService):
         name: str,
         business_id: str,
         environment: str,
-        webhook_secret: str,
+        webhook_secret: str | None,
         api_key: str,
         confirm_no_overlap: bool = False,
     ) -> PaymentSource:
@@ -434,7 +434,8 @@ class PaymentSourceAdmin(TenancyService):
         self.get_client(agency_id, client_id)
         overlap = self._overlap(agency_id, client_id, confirm_no_overlap)
         business, bound = _whop_binding(business_id, environment)
-        signing, read = _whop_secret(webhook_secret), _whop_key(api_key)
+        signing = _whop_secret(webhook_secret) if webhook_secret is not None else None
+        read = _whop_key(api_key)
         require_whop(self.settings, self._today())
         keyring = require_token_keys(self.settings)
         source = PaymentSource(
@@ -444,7 +445,7 @@ class PaymentSourceAdmin(TenancyService):
             provider="whop",
             region="global",
             name=self._name(name),
-            status="active",
+            status="active" if signing else "disabled",
             public_key="ppk_" + new_token(),
             live_integration_ids=[],
             account_ref=business,
@@ -453,7 +454,8 @@ class PaymentSourceAdmin(TenancyService):
         )
         self.session.add(source)
         self.session.flush()
-        _store_secret(self.session, keyring, source, signing, 1, "signing")
+        if signing is not None:
+            _store_secret(self.session, keyring, source, signing, 1, "signing")
         _store_secret(self.session, keyring, source, read, 1, "read")
         self._audit(agency_id, "payment_source.created", "payment_source", source.id, client_id)
         if overlap:
@@ -552,6 +554,13 @@ class PaymentSourceAdmin(TenancyService):
         overlap = False
         if status == "active" and source.status != "active":
             require_provider(self.settings, source.provider, self._today())
+            if source.provider == "whop" and not live_secrets(
+                self.session,
+                self.settings,
+                source,
+                self.session.scalar(select(func.clock_timestamp())),
+            ):
+                raise PaymentError("webhook_secret_required", 409)
             # 021-B1.1 (D-118 A1): reactivating a source starts posting again.
             overlap = self._overlap(agency_id, client_id, confirm_no_overlap)
         elif (
@@ -749,13 +758,41 @@ def receive_stripe(session: Session, source: PaymentSource, event: stripe.Stripe
     return _receive(session, source, stripe.map_event(event), event.delivery_digest)
 
 
-# 021-A6.2 (WA-8): record one verified Whop event of a source, mapped with the source's business
-# and environment (app.payments.whop), with one diagnostic row keyed by the webhook-id.
-def receive_whop(session: Session, source: PaymentSource, event: whop.WhopEvent) -> Mapped:
+# 021-A6.2 (WA-8, D-135): record one verified Whop event of a source, mapped with the source's
+# business and environment (app.payments.whop), with one diagnostic row keyed by the webhook-id.
+# A live event that would post is first confirmed by Whop's production API with the source's key,
+# before the revenue lock is taken; a sandbox event never calls it. A 404 or another business's
+# copy is a final outcome that posts nothing (account_mismatch). A failure of the API or a refused
+# key answers 503 and stores nothing, so that Whop delivers the event again and the retry posts
+# once.
+def receive_whop(
+    session: Session,
+    source: PaymentSource,
+    event: whop.WhopEvent,
+    settings: Settings,
+    now: datetime,
+    transport: stripe.Transport | None = None,
+) -> Mapped:
     business, environment = source.account_ref or "", source.environment or ""
-    return _receive(
-        session, source, whop.map_event(event, business, environment), event.delivery_digest
+    target = whop.confirmation_target(event, business, environment)
+    if target is None:
+        return _receive(
+            session, source, whop.map_event(event, business, environment), event.delivery_digest
+        )
+    keys = live_secrets(session, settings, source, now, "read")
+    if not keys:
+        raise PaymentError("read_key_rejected", 503)
+    reader = whop.WhopReader(
+        keys[0], environment, transport=transport, timeout=whop.CONFIRM_TIMEOUT
     )
+    try:
+        found = reader.payment(target)
+    except stripe.ReadRefused:
+        raise PaymentError("read_key_rejected", 503) from None
+    except stripe.ReadUnavailable:
+        raise PaymentError("provider_unavailable", 503) from None
+    mapped = whop.confirm(event, business, environment, found)
+    return _receive(session, source, mapped, event.delivery_digest)
 
 
 def _receive(session: Session, source: PaymentSource, mapped: Mapped, digest: str) -> Mapped:

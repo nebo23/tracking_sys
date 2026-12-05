@@ -330,3 +330,183 @@ def test_the_reader_stops_at_its_page_bound_and_reports_failures() -> None:
     with pytest.raises(stripe.ReadRefused):
         whop.WhopReader(KEY, "live", transport=wrong).payments(NOW)
     assert repr(whop.WhopReader(KEY, "live")) == "WhopReader()"
+
+
+def test_subminor_digits_survive_long_coefficients():
+    assert (
+        whop.map_read(
+            payment(1, total="123456789012345.120000000000000000000001"), BUSINESS, "live"
+        ).reason
+        == "invalid_amount"
+    )
+    assert (
+        whop.map_read(
+            payment(1, total="123456789012345.120000000000000000000000"), BUSINESS, "live"
+        ).posting.amount.minor
+        == 12345678901234512
+    )
+
+
+def test_every_read_sends_the_pinned_version_and_an_event_of_another_version_posts_nothing():
+    from app.payments.stripe import Reply
+
+    sent = []
+
+    def transport(method, url, headers, body):
+        sent.append(headers.get("Api-Version-Date"))
+        return Reply(200, {"data": [], "page_info": {"has_next_page": False}})
+
+    whop.WhopReader(KEY, "live", transport=transport).payments(NOW)
+    assert sent == [whop.API_VERSION_DATE] == ["2026-12-04-1"]
+    for version in ("2026-08-14", "2025-01-01", None):
+        item = event("payment.succeeded", payment(30), version=version)
+        if version is None:
+            del item["api_version_date"]
+        mapped = _mapped(item)
+        assert (mapped.outcome, mapped.reason, mapped.posting) == (
+            "unmapped",
+            "unsupported_event",
+            None,
+        ), version
+        assert whop.confirmation_target(_verified(item), BUSINESS, "live") is None
+    # A sandbox source's events stay tests whatever their version.
+    older = event("payment.succeeded", payment(31), version="2026-08-14")
+    assert _mapped(older, environment="sandbox").outcome == "test_mode"
+
+
+@pytest.mark.parametrize(
+    "page_info",
+    [
+        {"has_next_page": True, "end_cursor": None},
+        {"has_next_page": True},
+        {"has_next_page": True, "end_cursor": ""},
+        {"has_next_page": True, "end_cursor": "c" * 600},
+        {"end_cursor": "cursor-1"},
+        None,
+    ],
+)
+def test_a_read_without_a_usable_next_cursor_is_never_complete(page_info):
+    from app.payments.stripe import Reply
+
+    def transport(method, url, headers, body):
+        reply = {"data": [payment(1)]}
+        if page_info is not None:
+            reply["page_info"] = page_info
+        return Reply(200, reply)
+
+    page = whop.WhopReader(KEY, "live", transport=transport).payments(NOW)
+    assert page.truncated is True and len(page.items) == 1
+
+
+def test_a_repeated_cursor_ends_the_read_as_truncated():
+    from app.payments.stripe import Reply
+
+    cursors = iter(["c1", "c2", "c1", "c3"])
+    calls = []
+
+    def transport(method, url, headers, body):
+        calls.append(url)
+        return Reply(
+            200,
+            {
+                "data": [payment(len(calls))],
+                "page_info": {"has_next_page": True, "end_cursor": next(cursors)},
+            },
+        )
+
+    page = whop.WhopReader(KEY, "live", transport=transport).payments(NOW)
+    assert page.truncated is True and len(calls) == 3 and len(page.items) == 3
+    done = whop.WhopReader(
+        KEY,
+        "live",
+        transport=lambda *args: Reply(200, {"data": [], "page_info": {"has_next_page": False}}),
+    ).payments(NOW)
+    assert done.truncated is False
+
+
+def test_one_payment_is_read_from_the_environments_host():
+    fake = FakeWhop()
+    fake.payments = [payment(1)]
+    reader = whop.WhopReader(KEY, "live", transport=fake)
+    assert reader.payment("pay_0000000000000001")["account_id"] == BUSINESS
+    assert reader.payment("pay_0000000000000002") is None  # 404
+    assert reader.payment("not-a-payment-id") is None
+    method, url, headers = fake.calls[0]
+    assert (method, url) == ("GET", "https://api.whop.com/api/v1/payments/pay_0000000000000001")
+    assert headers["Api-Version-Date"] == whop.API_VERSION_DATE
+    assert len(fake.calls) == 2  # the malformed ID is never sent
+    for status, error in (
+        (401, stripe.ReadRefused),
+        (403, stripe.ReadRefused),
+        (500, stripe.ReadUnavailable),
+        (429, stripe.ReadUnavailable),
+    ):
+        failing = FakeWhop()
+        failing.fail_next(status)
+        with pytest.raises(error):
+            whop.WhopReader(KEY, "live", transport=failing).payment("pay_0000000000000001")
+
+
+def test_a_live_sale_is_read_through_and_needs_the_same_payment_of_the_same_business():
+    signed = _verified(event("payment.succeeded", payment(40, total="999.00")))
+    assert whop.confirmation_target(signed, BUSINESS, "live") == "pay_0000000000000040"
+    assert whop.confirmation_target(signed, BUSINESS, "sandbox") is None
+    # The sale comes from the production copy, as the read-back reads it.
+    copy = payment(40, total="125.00")
+    sale = whop.confirm(signed, BUSINESS, "live", copy).posting
+    assert sale.amount.minor == 12500
+    assert sale.delivery_id == whop.map_read(copy, BUSINESS, "live").posting.delivery_id
+    unknown = whop.confirm(signed, BUSINESS, "live", None)
+    assert (unknown.outcome, unknown.reason, unknown.posting) == (
+        "unmapped",
+        "account_mismatch",
+        None,
+    )
+    for found in (payment(40, account_id=OTHER_BUSINESS), payment(41)):
+        other = whop.confirm(signed, BUSINESS, "live", found)
+        assert (other.outcome, other.reason) == ("unmapped", "account_mismatch")
+    mixed = _verified(event("payment.succeeded", payment(40, account_id=OTHER_BUSINESS)))
+    assert whop.confirm(mixed, BUSINESS, "live", copy).reason == "account_mismatch"
+    pending = whop.confirm(signed, BUSINESS, "live", payment(40, status="pending"))
+    assert (pending.outcome, pending.reason) == ("not_posted", "pending")
+
+
+def test_a_refund_or_a_dispute_needs_its_parent_payment_in_production():
+    refunded = _verified(event("refund.created", refund(1, 42)))
+    assert whop.confirmation_target(refunded, BUSINESS, "live") == "pay_0000000000000042"
+    assert (
+        whop.confirm(refunded, BUSINESS, "live", payment(42)).posting.kind is OperationKind.REFUND
+    )
+    assert whop.confirm(refunded, BUSINESS, "live", None).reason == "account_mismatch"
+    stranger = payment(42, account_id=OTHER_BUSINESS)
+    assert whop.confirm(refunded, BUSINESS, "live", stranger).reason == "account_mismatch"
+    lost = _verified(event("dispute.updated", dispute(1, 42, "lost")))
+    assert whop.confirmation_target(lost, BUSINESS, "live") == "pay_0000000000000042"
+    assert (
+        whop.confirm(lost, BUSINESS, "live", payment(42)).posting.kind is OperationKind.CHARGEBACK
+    )
+    # What would not post is never checked against production.
+    for item in (
+        event("refund.updated", refund(2, 42, status="pending")),
+        event("dispute.created", dispute(2, 42)),
+        event("payment.pending", payment(42, status="pending")),
+        event("membership.activated", {"id": "mem_1"}),
+        event("payment.succeeded", payment(42), account=OTHER_BUSINESS),
+    ):
+        assert whop.confirmation_target(_verified(item), BUSINESS, "live") is None, item["type"]
+
+
+def test_a_live_confirmation_has_its_own_short_timeout(monkeypatch):
+    from app.payments.stripe import Reply
+
+    seen = []
+
+    def send(method, url, headers, body, timeout=None):
+        seen.append(timeout)
+        return Reply(404, {})
+
+    monkeypatch.setattr(whop, "http_send", send)
+    assert whop.CONFIRM_TIMEOUT < 5  # inside Whop's 5-second delivery budget
+    whop.WhopReader(KEY, "live", timeout=whop.CONFIRM_TIMEOUT).payment("pay_0000000000000001")
+    whop.WhopReader(KEY, "live").payment("pay_0000000000000001")
+    assert seen == [whop.CONFIRM_TIMEOUT, stripe.TIMEOUT]

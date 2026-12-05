@@ -10,7 +10,8 @@ Date: 2026-12-04, Africa/Cairo.
 
 **Related documents:**
 - the [fact sheet](fact-sheet-021-a6-2-whop.md): Whop's documentation, read again on 2026-12-04; the contract; section 4, as built;
-- the [live-check guide](../../docs/engineering/live-checks/whop.md): sandbox only.
+- the [live-check guide](../../docs/engineering/live-checks/whop.md): sandbox only;
+- section 5: the owner's corrections of 2026-12-05 (D-135), with their checks.
 
 ## 1. What changed
 
@@ -62,3 +63,72 @@ The integration modules ran against the disposable PostgreSQL `tracking-021-test
 - **Refunds and disputes in the read-back.** It reads payments only, as WA-8 states; refunds and disputes arrive by the webhook.
 - **A refund that fails after it succeeded.** It is not reversed. This is the same open owner decision as O-2 of the Stripe merge review, and live use waits for it.
 - **The native `tracking_sys`.** It stays at `0044_stripe_payments` until the owner upgrades it, after this pull request merges and after a verified backup.
+
+## 5. The owner's corrections of 2026-12-05 (D-135)
+
+Date: 2026-12-05, Africa/Cairo.
+
+**Authority:**
+- D-134: the owner's 2026-12-05 approval to review, correct, verify and merge PR 41.
+- D-135: the corrections themselves.
+
+PR 41 merged at `62d71f6` under D-131 at its pushed head `1b244cc`, with `main` merged in, before these corrections were pushed. They reach `main` in one follow-up pull request from `codex/spec-021a62-whop`.
+
+**History of the branch after PR 41's head:**
+- `b1d83dc`: the previous session's work (the secret-first setup, a first live confirmation, exact amounts and reads);
+- `a98f9c4`: `main` at `d70eedb` merged in;
+- `adffbd3`: the corrections;
+- `6bc2077`: `main` at `62d71f6` (PR 41) merged in, without conflicts;
+- then the documents, the timeout test and this record.
+
+### 5.1 What changed
+
+| Correction | Files |
+|---|---|
+| Secret first:<br>• the webhook secret is optional at creation;<br>• without it the source starts `disabled`, with its callback address;<br>• Turn on answers 409 `webhook_secret_required` until Replace keys saves a secret | `backend/app/services/payments.py`, `backend/app/api/payments.py` |
+| The card, in English and Arabic:<br>• it starts in Sandbox;<br>• separate creation and replacement hints for the secret;<br>• the 409 message (Replace keys, then Turn on);<br>• setup steps with the API address of the source's environment, the permission `developer:manage_webhook` and the version `2026-12-04-1` | `frontend/src/features/integrations/WhopCard.tsx`, `frontend/src/i18n/en.json`, `ar.json` |
+| The version: `Api-Version-Date: 2026-12-04-1` on every read. A live event whose envelope has another `api_version_date`, or none, is `unsupported_event` | `backend/app/payments/whop.py` |
+| Live confirmation:<br>• a live `payment.succeeded` is read through `GET /payments/{id}` and mapped from Whop's copy;<br>• a refund or a lost dispute needs its parent payment;<br>• a 404 or another business's copy is `account_mismatch`;<br>• a refused key or an outage answers 503 and stores nothing;<br>• a sandbox source never calls production;<br>• the call has a 4-second timeout | `backend/app/payments/whop.py` (`confirmation_target`, `confirm`, `WhopReader.payment`), `backend/app/services/payments.py` (`receive_whop`), `backend/app/payments/stripe.py` (`http_send` takes a timeout) |
+| Exact minor units: the decimal's digits are read instead of being scaled | `backend/app/payments/whop.py` (`_minor`) |
+| Reads: a page without `page_info`, or a missing, empty, oversized or repeated cursor, ends the read as `truncated` | `backend/app/payments/whop.py` (`WhopReader.payments`) |
+| Contract and client types, regenerated with the project's commands: the optional secret, and the 409 and 503 descriptions | `contracts/openapi.json`, `frontend/src/api/schema.d.ts` |
+| Tests:<br>• `test_whop_contract.py`: 43 cases, 13 more than on `main`;<br>• `test_whop.py`: A62-14 to A62-19;<br>• the fake Whop serves only the pinned version;<br>• the card: 6 cases, one new;<br>• journey 19's Whop step | `backend/tests/...`, `frontend/tests/...` |
+
+No schema change: migration `0045_whop_payments` merged with PR 41 and is unchanged. The two new outcomes use existing reasons, `unsupported_event` and `account_mismatch`.
+
+### 5.2 What the owner asked to be shown
+
+| Requirement | Where it is proved |
+|---|---|
+| Created without a secret, a source gives its webhook address and starts off. Turn on answers 409 `webhook_secret_required` until the secret is saved, then works | **A62-14:**<br>• a disabled source with only its read key, whose callback answers 401;<br>• 409 `webhook_secret_required`;<br>• 200 after the secret is saved.<br>**The card's unit case:** the message names Replace keys and Turn on; the card goes from Off to Receiving.<br>**Journey 19:**<br>• Turn on before the secret shows the message;<br>• a signed delivery answers 401;<br>• after Replace keys and Turn on, the card shows Receiving |
+| Sandbox is the default. A sandbox event posts no revenue and makes no production request | **Journey 19:** the dialog opens on Sandbox.<br>**A62-18:** a payment, a refund and a lost dispute sent to a sandbox source give three `test_mode` rows and no request to production.<br>**Contract cases.**<br>**Mutants:** "a sandbox source's events post", "a sandbox event is checked against production" |
+| A live event posts only after Whop's production API confirms the payment, or its parent payment, with the source's key | **A62-16:**<br>• production's copy (125.00) wins over the signed event (999.00);<br>• each confirmation is `GET /api/v1/payments/{id}` with `Api-Version-Date: 2026-12-04-1`.<br>**A62-15:** a key that production refuses answers 503 `read_key_rejected` and stores nothing; after the key is replaced, the same event posts once.<br>**Mutants:** "a live event posts without production's answer", "the sale is taken from the event, not from production" |
+| Mismatch and 404 | **A62-17:** four events post nothing and give four `account_mismatch` rows, and the ledger stays empty:<br>• an unknown payment;<br>• another business's copy;<br>• a refund of an unknown payment;<br>• a lost dispute of another business's payment.<br>**Contract cases.**<br>**Mutants:** "a 404 confirms the payment", "another business's copy confirms the payment" |
+| An outage, and a retry that posts once | **A62-16:**<br>• 503 `provider_unavailable` stores nothing;<br>• Whop's retry posts one sale, and two more retries are duplicates;<br>• the read-back of the same payment is a duplicate;<br>• the ledger and `/reports/revenue` show 125.00 once.<br>**Mutants:** "an outage is a final answer", "a refused key is a final answer", "a refused key on confirmation is an outage" |
+| Exact minor units | **Contract cases:** long coefficients, never rounded.<br>**Mutant:** "a sub-minor digit is dropped" |
+| A missing or repeated cursor never completes a read | **Contract cases:** six pages without a usable cursor, and a repeated cursor.<br>**Mutants:** "a repeated cursor is followed", "a page without a next cursor completes the read", "an empty or oversized cursor completes the read" |
+| The API version matches Whop's documentation and the webhook setup, and the setup shows it in both languages | **Fact sheet,** section 5: the fourth reading.<br>**Contract cases:** the reader's header and the timeout.<br>**A62-19:** an older or missing version is `unsupported_event`.<br>**The card's unit case and journey 19:** the API address, `developer:manage_webhook` and `2026-12-04-1` in the steps.<br>**The i18n test:** the placeholders of both languages.<br>**Mutants:** "an event of another version posts", "reads send the old version" |
+
+### 5.3 Checks run on this workstation
+
+| Check | Result |
+|---|---|
+| Backend `ruff check`, `ruff format --check` | Passed (445 files) |
+| Backend unit suite | 1,368 passed |
+| `test_whop`, `test_stripe`, `test_paymob`, `test_commerce_shopify`, `test_integration_migrations`, `test_tenancy`, `test_postgres`, `test_data_policy_schema` | 122 passed |
+| Revenue, ledger and head pins (the twelve modules of section 3) | 100 passed |
+| Migration `0045_whop_payments` on the disposable database | `alembic downgrade 0044_stripe_payments`, after which `current` is `0044_stripe_payments`; then `alembic upgrade head`, after which `current` is `0045_whop_payments (head)` |
+| Full backend integration suite: 1,018 cases in 17 batches of at most 70, with the tracker's browser journeys | **1,010 passed, 8 skipped, 0 failed.**<br>• The skipped cases are the opt-in measurements, skipped by design.<br>• The `pg_dump` case passed with this workstation's PostgreSQL 18 client |
+| Mutation check (`mutations_d135.py`): 18 mutants of the corrections | 18 of 18 caught |
+| Frontend `api:check`, `typecheck`, `lint` (whole project) | Passed |
+| Frontend unit suite | 864 of 864 passed |
+| Frontend `build`, `build:check` | Passed. The build gives only the existing chunk-size warning, and the bundle check found no secret, key, token or backend setting |
+| Journey 19 (integrations), with the Whop step | Passed in Chromium (23.6 s) and Firefox (27.8 s), on the stack `tracking-e2e-h1` (56464, 8040, 5213) |
+
+Every database was disposable: the Compose project `tracking-021-test` on 55433, and the journeys' `tracking-e2e-h1`. Both were removed afterwards. The native `tracking_sys` was not used. Nothing contacted Whop: the synthetic Whop transport (`tests/whop_api.py`) serves only the pinned version.
+
+### 5.4 Not covered here
+
+- **Whop's API.** The owner's sandbox check ([guide](../../docs/engineering/live-checks/whop.md)) confirms three things: the version and account field of real envelopes, the object shapes, and the signature key. It also creates the webhook through Whop's API with the pinned version.
+- **A live source of a real business.** It stays gated with production (020), and so does the confirmation call against `api.whop.com`.
+- **O-3 and O-4 of the merge review.** They stay open, as recorded there.
