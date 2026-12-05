@@ -247,21 +247,29 @@ def test_a63_03_a_verified_success_is_held_and_a_repeat_is_never_a_duplicate(pay
     # A sale of 125 and a refund of 25 count nothing while the gate is closed.
     assert pay.ledger() == {}
     with pay.w.db.migration.connect() as db:
-        stored = json.dumps(
-            [
-                list(map(str, row))
-                for row in db.execute(text("SELECT * FROM payment_callback_diagnostics"))
-            ]
-        )
+        result = db.execute(text("SELECT * FROM payment_callback_diagnostics"))
+        columns = set(result.keys())
+        stored = json.dumps([list(map(str, row)) for row in result])
+    # A row has no column for an amount, a card or an identifier of Kashier's (structural), and
+    # none of the delivery's texts appears in it. Only texts that random IDs, digests and times
+    # cannot contain are searched for.
+    assert columns == {
+        "id",
+        "agency_id",
+        "client_id",
+        "source_id",
+        "delivery_digest",
+        "received_at",
+        "outcome",
+        "reason",
+    }
     for value in (
         "Synthetic Holder",
-        "512345",
         "billing@example.test",
         "synthetic-order-2",
         "synthetic-kashier-order-2",
         "TX-000000002",
         "TEST-ORD-00002",
-        "125",
     ):
         assert value not in stored
 
@@ -347,7 +355,7 @@ def test_a63_05_signatures_keys_and_the_route(pay):
     path = pay.sources() + f"/{source['id']}"
     assert pay.browser().patch(path, json={"status": "disabled"}).status_code == 200
     assert pay.deliver(source, event(transaction(13))).status_code == 401
-    # Only the two verified deliveries left a row.
+    # Only the verified delivery left a row.
     assert pay.diagnostics() == [GATED]
     assert pay.evidence() == []
 
@@ -494,7 +502,10 @@ def test_a63_11_the_downgrade_refuses_a_diagnostic_with_a_new_reason(pay):
 
 def test_a63_10_an_oversized_body_is_refused_before_anything_is_read(pay):
     source = _source(pay)
-    data = transaction(18, padding="x" * 70000)
+    # Above the 16 KiB default and within the route's 64 KiB: received.
+    within = pay.deliver(source, event(transaction(18, padding="x" * 40000)))
+    assert (within.status_code, within.content) == (200, b"")
+    data = transaction(19, padding="x" * 70000)
     answer = pay.deliver(source, event(data))
     assert answer.status_code == 413, answer.text
-    assert pay.diagnostics() == []
+    assert pay.diagnostics() == [GATED]
