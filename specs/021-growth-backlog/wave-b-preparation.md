@@ -30,6 +30,8 @@ Every connection provider goes through the H1 manifest, catalog and conformance 
 7. **Proposal.** Provider `salla`; Easy Mode on a published app, with the authorize webhook received at a Connect HTTPS address and bound to the connecting client by a one-time install state (WB-3); refresh before the monthly expiry under the 009 runtime's lock so a single-use token is never reused. Money as B1.2: `order.payment.updated` with a paid status and an online `payment_method` is a sale; `cod` is declared; `order.refunded` adjusts its order. Migration: the provider constraint.
 8. **Status.** Documentation read. The owner check needs a Salla Partners account and a demo store (free).
 
+The [B2.1 fact sheet](fact-sheet-021-b2-1-salla.md) (2026-12-06) supersedes this section. It corrects the page size (30, not 60) and the refund and payment facts, and it puts SA-1 (the store binding of WB-3) and SA-2 (money) to the owner.
+
 ## 3. B2.2 Zid
 
 1. **Account and access.** Public, private and shipping apps; publication follows "Submit for Review". OAuth at `https://oauth.zid.sa/oauth/authorize` and `/oauth/token`; the code is "valid for 10 minutes" and single use; every call sends `Authorization: Bearer` and `X-Manager-Token`; token lifetimes are stated as up to three years with a one-year refresh token, but the page carries unresolved editorial notes, so lifetimes are **unverified** ([authorization](https://docs.zid.sa/authorization.md)).
