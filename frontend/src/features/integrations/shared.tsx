@@ -1,8 +1,9 @@
 import { useMutation } from '@tanstack/react-query';
 import { useRef, useState, type ReactNode } from 'react';
-import { FormattedMessage } from 'react-intl';
+import { FormattedMessage, useIntl } from 'react-intl';
 
 import { describeError, type ErrorMessage } from '@/api/errors';
+import type { ReconcileResult } from '@/api/integrations';
 import { apiOrigin } from '@/app/config';
 import { Badge } from '@/components/Badge';
 import { Field, PasswordField } from '@/components/Field';
@@ -13,7 +14,8 @@ import type { MessageId } from '@/i18n';
 import { focusFirstInvalid } from '@/lib/focusFirstInvalid';
 
 // What the cards of the integrations page share: the address a provider calls, the state of a
-// source, the dialogs that rename a source or take a secret, and the rules of those values.
+// source, the dialogs that rename a source or take a secret, the rules of those values, and what a
+// payment read-back did not count.
 
 /** The address a provider sends its callbacks to: the API's own origin and the source's path. */
 export const callbackAddress = (path: string): string => `${apiOrigin}${path}`;
@@ -93,6 +95,52 @@ export function Figures({ items }: { items: ReadonlyArray<{ key: string; label: 
         </div>
       ))}
     </dl>
+  );
+}
+
+// O-4 of the A6.2 review (D-136): the closed codes a Stripe or Whop read-back gives for what it did
+// not count (backend/app/payments/stripe.py and whop.py). unsupported_event comes from webhooks only.
+export const readReasons = [
+  'authorization',
+  'pending',
+  'failed',
+  'dispute_held',
+  'dispute_closed',
+  'account_mismatch',
+  'invalid_parent',
+  'invalid_amount',
+  'unsupported_currency',
+  'invalid_time',
+  'unsupported_state',
+] as const;
+
+type ReadReason = (typeof readReasons)[number];
+
+const isReadReason = (value: string): value is ReadReason => (readReasons as readonly string[]).includes(value);
+
+/** A read that stopped early or met payments it could not map asks for attention; pending, failed and disputed payments are expected. */
+export const readTone = (read: ReconcileResult): 'warning' | 'success' => (read.truncated || read.outcomes.unmapped > 0 ? 'warning' : 'success');
+
+/** What a read-back did not count and why: one line per reason with its count, never an ID or an amount. A code without a sentence yet is shown as it is. */
+export function NotCounted({ reasons }: { reasons: ReconcileResult['reasons'] }) {
+  const intl = useIntl();
+  if (reasons.length === 0) return null;
+  return (
+    <>
+      <p className="u-strong">
+        <FormattedMessage id="integrations.read.notCounted" />
+      </p>
+      <dl className="c-dl">
+        {reasons.map(({ outcome, reason, count }) => (
+          <div key={`${outcome}:${reason}`} className="a-contents">
+            <dt>{isReadReason(reason) ? <FormattedMessage id={`integrations.read.reason.${reason}`} /> : <span className="u-mono">{reason}</span>}</dt>
+            <dd>
+              <span className="u-num">{intl.formatNumber(count)}</span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </>
   );
 }
 
