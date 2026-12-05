@@ -46461,6 +46461,34 @@
         "type": "object",
         "title": "ReconcileInput"
       },
+      "ReconcileReason": {
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "not_posted",
+              "unmapped",
+              "test_mode"
+            ],
+            "title": "Outcome"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "outcome",
+          "reason",
+          "count"
+        ],
+        "title": "ReconcileReason"
+      },
       "ReconcileResult": {
         "properties": {
           "charges": {
@@ -46477,6 +46505,13 @@
           },
           "outcomes": {
             "$ref": "#/components/schemas/ReconcileCounts"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ReconcileReason"
+            },
+            "type": "array",
+            "title": "Reasons"
           },
           "truncated": {
             "type": "boolean",
@@ -46504,6 +46539,7 @@
           "refunds",
           "disputes",
           "outcomes",
+          "reasons",
           "truncated",
           "deferred"
         ],

@@ -136,12 +136,23 @@ class ReconcileCounts(Output):
     test_mode: int
 
 
+# O-4 of the A6.2 review (D-136): why objects were not counted. The closed code of the mapper
+# and how many objects gave it; never an ID, an amount or a business.
+class ReconcileReason(Output):
+    outcome: Literal["not_posted", "unmapped", "test_mode"]
+    reason: str
+    count: int
+
+
 class ReconcileResult(Output):
     # Stripe sources: the charges, refunds and disputes read (0 for a Whop source).
     charges: int
     refunds: int
     disputes: int
     outcomes: ReconcileCounts
+    # One entry per outcome and reason, sorted; the entries of not_posted and unmapped add
+    # up to their counts.
+    reasons: list[ReconcileReason]
     # More objects than ten pages of each list were created in the window.
     truncated: bool
     # The ledger projection catches up after this answer.
@@ -477,6 +488,10 @@ def reconcile_stripe_source(
         refunds=result.refunds,
         disputes=result.disputes,
         outcomes=ReconcileCounts(**result.counts),
+        reasons=[
+            ReconcileReason(outcome=outcome, reason=reason, count=count)  # type: ignore[arg-type]
+            for outcome, reason, count in result.reasons
+        ],
         truncated=result.truncated,
         deferred=result.deferred,
         payments=result.payments,
