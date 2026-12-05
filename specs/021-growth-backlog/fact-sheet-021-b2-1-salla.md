@@ -87,7 +87,7 @@ Cash on delivery follows the answer to WooCommerce's WC-1 ([B1.2 fact sheet](htt
 - **Transactions** [transactions]:
   - `GET /transactions`, with `id`, `references.order_id`, `total`, `payment_method.slug` and `status.slug`.
   - Statuses: `initiated`, `pending`, `paid`, `canceled`, `refunded` and `partial_refunded`.
-  - The currency and the time of a transaction are not shown.
+  - A transaction's currency and time are not among the fields read. `paid` is the only documented payment status in Salla's API.
 - **Payment methods** [methods]:
   - `credit_card`, `paypal`, `mada`, `free`, `bank`, `cod`, `apple_pay`, `stc_pay`, `tamara_installment` and `tabby_installment`.
   - [transactions] describes `cod` as "Cash on delivery." and `bank` as "Payment via bank."
@@ -238,6 +238,8 @@ For SA-1's and SA-2's recommendations. The alternatives change only the parts na
 
 The options:
 - **Recommendation.** Custom Mode now, for the owner's demo store only, with Connect's one-time `state` (section 7). Easy Mode, which every customer store needs, is decided with Spec 020 together with its binding, once Connect has a public address.
+  - This is WB-3's alternative, which D-127 did not choose. It is recommended now because the two facts above remove the approved path until 020.
+  - SA-2's experiment needs a token, and before 020 only Custom Mode gives one. Choosing Easy Mode alone leaves the experiment impossible on this workstation.
 - **Alternative.** Build Easy Mode now as well.
   - The store is bound by a one-time code that an Owner or Admin creates in Connect and the merchant types into a field of the app's settings. Connect redeems it once from the signed `app.settings.updated` event, which carries the merchant ID.
   - The event and its `settings` object are documented [app-events]. How an app defines such a field is not (no page found).
@@ -263,6 +265,6 @@ The options:
 | Public documentation | Read and recorded above, with gaps marked "not stated" or "not verified". |
 | Decisions | GP-04 and WB-10 are approved (D-127), and these facts do not change them.<br><br>WB-3 and the money proposal meet facts that change them: SA-1 and SA-2 go to the owner. |
 | Local fixtures | Not built. They come with the implementation. |
-| Owner smoke check | Not performed. It needs:<br>• a free Salla Partners account, a demo store and an unpublished app;<br>• Custom Mode with the redirect through the local relay (D-121). Whether Salla accepts `https://localhost` as a redirect is not verified;<br>• the experiment of SA-2.<br><br>No webhook can reach Connect before 020. |
+| Owner smoke check | Not performed. It needs:<br>• a Salla Partners account, a demo store and an unpublished app. The pages read state no cost; any cost is a separate decision;<br>• Custom Mode with the redirect through the local relay (D-121). Whether Salla accepts `https://localhost` as a redirect is not verified;<br>• the experiment of SA-2.<br><br>No webhook can reach Connect before 020. |
 | Customer access | Not approved. It needs Easy Mode and its binding (SA-1), public HTTPS hosting (020) and the legal texts. |
 | Production | Not verified (020, 019). |
