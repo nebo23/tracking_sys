@@ -41,7 +41,7 @@ The codes a read-back can give:
 | `not_posted` | `dispute_held` | Disputes | (webhook only) | A dispute that is still open |
 | `not_posted` | `dispute_closed` | Disputes | (webhook only) | A dispute that closed without a chargeback |
 | `unmapped` | `account_mismatch` | None | Payments | A payment of another business than the source's |
-| `unmapped` | `invalid_parent` | Refunds, disputes | (webhook only) | No charge, or the object names itself |
+| `unmapped` | `invalid_parent` | Refunds, disputes | (webhook only) | No readable ID of its own or of its charge, or the object names itself |
 | `unmapped` | `invalid_amount` | All | Payments | The amount is not an exact amount of its currency |
 | `unmapped` | `unsupported_currency` | All | Payments | A currency Connect does not hold |
 | `unmapped` | `invalid_time` | All | Payments | No readable creation or payment time |
@@ -66,5 +66,5 @@ The cards show only these counts. They never show the IDs or amounts of the obje
 - **Frontend:**
   - unit tests of both cards: the reasons with their sentences, the warning tone with an unmapped count, an unknown code shown as is, and no reasons list when nothing was left out;
   - a rule test that reads the codes from the backend mappers and checks a sentence in English and Arabic for each;
-  - journey 19 (integrations) in Chromium and Firefox.
+  - journey 19 (integrations) in Chromium and Firefox. It adds a live Stripe source and answers its read in the browser, as journey 24 answers Paddle's checkout, because a read would call Stripe. It therefore proves the rendering and the accessibility of the list in both themes, not the API path, which the integration cases and `api:check` prove.
 - **Mutation check:** mutants of the counting (a reason dropped, the outcome of an entry lost, entries not merged) and of the cards (a reason without its sentence, the success tone kept for an unmapped count).

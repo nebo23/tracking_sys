@@ -31,7 +31,7 @@ The keys are never put in `.env`: they are entered in Connect and sealed. Produc
 
 ## Expected result
 
-- **Steps 3 and 4:** every delivery answers 200 and is recorded as test mode: nothing posts, because sandbox events are `livemode: false` (GP-04). The read-back counts the sandbox's charges, refunds and disputes, all in test mode.
+- **Steps 3 and 4:** every delivery answers 200 and is recorded as test mode: nothing posts, because sandbox events are `livemode: false` (GP-04). The read-back counts the sandbox's charges, refunds and disputes, all in test mode. The card lists nothing under Not counted: test mode is decided before any other rule, so a test key's objects carry no reason ([contract](../../../specs/021-growth-backlog/contract-021-a6-readback-reasons.md)).
 - **A wrong secret** (change one character in Connect) answers 401 in the API log.
 - **Step 5:** the payment after the roll is accepted with the new secret.
 - **Nothing personal is stored:** no customer, card, billing detail, description or metadata in Connect.
