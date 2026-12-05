@@ -425,6 +425,42 @@ body {
 .a-figures--flush {
   padding: 0;
 }
+/* A figure stated in words, such as how a step is counted, keeps the size of body text. */
+.a-figures__item dd.a-figures__text {
+  font-size: calc(var(--type-body-size) + var(--script-size-bump));
+  line-height: var(--type-body-line);
+  font-weight: var(--type-body-weight);
+}
+
+/* ------------------------------------------------------ Content to sale -- */
+/* The posts and videos of a content reference, one a line with a few of their figures (021-A7). */
+.a-items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.a-items__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.a-items__head,
+.a-items__values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+.a-items__head {
+  font-weight: 500;
+}
+/* A check's name, then its state at the end of the line. */
+.a-checks__line {
+  justify-content: space-between;
+}
 
 /* ---------------------------------------------------------------- People -- */
 /* What the API says beside a person's stage, one sentence a line (C11). */

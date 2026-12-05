@@ -4,8 +4,9 @@ An Owner or Admin adds a Stripe source with the endpoint's signing secret and a 
 restricted key, both sealed. Stripe's signed events become revenue evidence: a captured charge is
 a sale, a succeeded refund adjusts its own charge, a dispute is held until it closes and only a
 lost one posts a chargeback, and test mode posts nothing. The restricted key reads back a bounded
-window, mapped exactly as the events, so nothing posts twice. Every case asserts stored rows, not
-only HTTP statuses. Synthetic values only; nothing calls Stripe.
+window, mapped exactly as the events, so nothing posts twice, and its answer names why each object
+that was not counted was left out (O-4, D-136). Every case asserts stored rows, not only HTTP
+statuses. Synthetic values only; nothing calls Stripe.
 """
 # ruff: noqa: F811
 
@@ -19,7 +20,18 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
-from stripe_api import KEY, SECRET, TEST_KEY, FakeStripe, charge, dispute, event, refund, sign
+from stripe_api import (
+    CREATED,
+    KEY,
+    SECRET,
+    TEST_KEY,
+    FakeStripe,
+    charge,
+    dispute,
+    event,
+    refund,
+    sign,
+)
 from test_commerce_shopify import lab as shop_lab  # noqa: F401  (fixture)
 
 from app.config import BACKEND_ROOT
@@ -361,6 +373,11 @@ def test_a61_09_a_bounded_read_back_maps_objects_as_their_events(pay):
         "unmapped": 0,
         "test_mode": 0,
     }
+    # O-4 (D-136): the authorization and the open dispute say why they were not counted.
+    assert result["reasons"] == [
+        {"outcome": "not_posted", "reason": "authorization", "count": 1},
+        {"outcome": "not_posted", "reason": "dispute_held", "count": 1},
+    ]
     assert result["truncated"] is False
     kinds = sorted((row.kind, row.operation_id[:3]) for row in pay.evidence())
     assert kinds == [
@@ -397,6 +414,7 @@ def test_a61_10_read_back_failures_and_test_keys(pay):
     answer = pay.reconcile(sandbox, test_fake)
     assert answer.status_code == 200, answer.text
     assert answer.json()["outcomes"]["test_mode"] == 2 and pay.evidence() == []
+    assert answer.json()["reasons"] == []
     days = pay.browser().post(pay.sources() + f"/{sandbox['id']}/reconcile", json={"days": 31})
     assert days.status_code == 422
     endless = _source(pay)
@@ -443,3 +461,55 @@ def test_a61_12_the_downgrade_refuses_stored_stripe_state(pay):
         session.execute(update(PaymentSource).values(status="disabled"))
     with pay.w.db.migration.connect() as db:
         assert db.execute(text("SELECT count(*) FROM payment_sources")).scalar_one() == 1
+
+
+def test_a61_13_the_read_back_says_why_each_object_was_not_counted(pay):
+    # O-4 of the A6.2 review (D-136): every code a Stripe read-back can give, once or more.
+    source = _source(pay)
+    fake = FakeStripe()
+    fake.objects["charges"] = [
+        charge(20),
+        charge(21, status="pending", paid=False),
+        charge(22, status="failed", paid=False),
+        charge(23, captured=False),
+        charge(24, currency="kwd"),
+        charge(25, amount_captured=0),
+        charge(26, created=CREATED + 26.5),
+        charge(27, id=None),
+    ]
+    fake.objects["refunds"] = [
+        refund(9, 20, charge=None),
+        refund(10, 20, status="pending"),
+        refund(11, 20, status="failed"),
+    ]
+    fake.objects["disputes"] = [dispute(8, 20, "won"), dispute(9, 20)]
+    answer = pay.reconcile(source, fake)
+    assert answer.status_code == 200, answer.text
+    result = answer.json()
+    assert (result["charges"], result["refunds"], result["disputes"]) == (8, 3, 2)
+    assert result["outcomes"] == {
+        "stored": 1,
+        "duplicate": 0,
+        "not_posted": 7,
+        "unmapped": 5,
+        "test_mode": 0,
+    }
+    assert result["reasons"] == [
+        {"outcome": "not_posted", "reason": "authorization", "count": 1},
+        {"outcome": "not_posted", "reason": "dispute_closed", "count": 1},
+        {"outcome": "not_posted", "reason": "dispute_held", "count": 1},
+        {"outcome": "not_posted", "reason": "failed", "count": 2},
+        {"outcome": "not_posted", "reason": "pending", "count": 2},
+        {"outcome": "unmapped", "reason": "invalid_amount", "count": 1},
+        {"outcome": "unmapped", "reason": "invalid_parent", "count": 1},
+        {"outcome": "unmapped", "reason": "invalid_time", "count": 1},
+        {"outcome": "unmapped", "reason": "unsupported_currency", "count": 1},
+        {"outcome": "unmapped", "reason": "unsupported_state", "count": 1},
+    ]
+    for outcome in ("not_posted", "unmapped"):
+        named = sum(row["count"] for row in result["reasons"] if row["outcome"] == outcome)
+        assert named == result["outcomes"][outcome]
+    # Only codes and counts: no object ID, amount or currency.
+    reasons = json.dumps(result["reasons"])
+    assert not any(part in reasons for part in ("ch_", "re_", "du_", "12500", "kwd", "egp"))
+    assert [(row.kind, row.operation_id) for row in pay.evidence()] == [("sale", charge(20)["id"])]

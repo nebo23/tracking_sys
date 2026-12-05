@@ -2204,6 +2204,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agencies/{agency_id}/clients/{client_id}/reports/content-funnel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Content Funnel Report */
+        get: operations["content_funnel_report_agencies__agency_id__clients__client_id__reports_content_funnel_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agencies/{agency_id}/clients/{client_id}/report-exports": {
         parameters: {
             query?: never;
@@ -4107,6 +4124,412 @@ export interface components {
             model_set_current: boolean;
             /** Published At */
             published_at: string | null;
+        };
+        /** ContentFunnelBases */
+        ContentFunnelBases: {
+            /**
+             * Visits
+             * @constant
+             */
+            visits: "received_date";
+            /**
+             * Leads
+             * @constant
+             */
+            leads: "conversion_date";
+            /**
+             * Sales
+             * @constant
+             */
+            sales: "conversion_date";
+            /**
+             * Revenue
+             * @constant
+             */
+            revenue: "conversion_date";
+            /**
+             * Social
+             * @constant
+             */
+            social: "latest_lifetime";
+            /**
+             * Bookings
+             * @constant
+             */
+            bookings: "first_received_date";
+        };
+        /** ContentFunnelBookings */
+        ContentFunnelBookings: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "available" | "no_source";
+            /** Count */
+            count: number | null;
+            by_content: components["schemas"]["ContentFunnelStageState"];
+        };
+        /** ContentFunnelConnection */
+        ContentFunnelConnection: {
+            /**
+             * Connection Id
+             * Format: uuid
+             */
+            connection_id: string;
+            /** Provider */
+            provider: string;
+            /** Status */
+            status: string;
+            /** Day Zone */
+            day_zone: string;
+            /** Last Successful Sync At */
+            last_successful_sync_at: string | null;
+            /** Streams */
+            streams: components["schemas"]["ContentFunnelStream"][];
+        };
+        /** ContentFunnelConnectionsCheck */
+        ContentFunnelConnectionsCheck: {
+            /**
+             * State
+             * @constant
+             */
+            state: "available";
+            /** Reason */
+            reason: null;
+            /** Total */
+            total: number;
+            /** Items */
+            items: components["schemas"]["ContentFunnelStaleConnection"][];
+        };
+        /** ContentFunnelDeliveryCount */
+        ContentFunnelDeliveryCount: {
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "applied" | "invalid";
+            /** Reason */
+            reason: string | null;
+            /** Count */
+            count: number;
+        };
+        /** ContentFunnelFailedForm */
+        ContentFunnelFailedForm: {
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "tally" | "typeform" | "clickfunnels";
+            /** Deliveries */
+            deliveries: components["schemas"]["ContentFunnelDeliveryCount"][];
+        };
+        /** ContentFunnelFormsCheck */
+        ContentFunnelFormsCheck: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "available" | "permission_unavailable";
+            /** Reason */
+            reason: null;
+            /** Total */
+            total: number | null;
+            /** Items */
+            items: components["schemas"]["ContentFunnelFailedForm"][] | null;
+        };
+        /** ContentFunnelFreshness */
+        ContentFunnelFreshness: {
+            ledger: components["schemas"]["ContentFunnelLedgerFreshness"];
+            /** Connections */
+            connections: components["schemas"]["ContentFunnelConnection"][];
+        };
+        /** ContentFunnelHealth */
+        ContentFunnelHealth: {
+            sources_without_events: components["schemas"]["ContentFunnelSourcesCheck"];
+            forms_with_failed_deliveries: components["schemas"]["ContentFunnelFormsCheck"];
+            stale_connections: components["schemas"]["ContentFunnelConnectionsCheck"];
+            links_without_visits: components["schemas"]["ContentFunnelUnsupportedCheck"];
+        };
+        /** ContentFunnelItem */
+        ContentFunnelItem: {
+            /**
+             * Connection Id
+             * Format: uuid
+             */
+            connection_id: string;
+            /** Provider */
+            provider: string;
+            /** Stream */
+            stream: string;
+            /** Content Id */
+            content_id: string;
+            /** Product Type */
+            product_type: string | null;
+            /** Published At */
+            published_at: string | null;
+            /** Published Date */
+            published_date: string | null;
+            /** Day Zone */
+            day_zone: string;
+            /** Measures */
+            measures: components["schemas"]["ContentFunnelMeasure"][];
+        };
+        /** ContentFunnelLedgerFreshness */
+        ContentFunnelLedgerFreshness: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "available" | "permission_unavailable";
+            /** Ledger */
+            ledger: ("available" | "unavailable" | "none") | null;
+            /** Updated At */
+            updated_at: string | null;
+            /** Last Received At */
+            last_received_at: string | null;
+        };
+        /** ContentFunnelMeasure */
+        ContentFunnelMeasure: {
+            /** Metric */
+            metric: string;
+            /** Unit */
+            unit: string;
+            /** Metric Class */
+            metric_class: string;
+            /** Value */
+            value: number | null;
+            /**
+             * Availability
+             * @enum {string}
+             */
+            availability: "available" | "missing" | "unsupported";
+            /** Reason */
+            reason: string | null;
+            /** Provisional */
+            provisional: boolean;
+            /** Definition Since */
+            definition_since: string | null;
+            /** Observed At */
+            observed_at: string | null;
+            /** Fetched At */
+            fetched_at: string | null;
+        };
+        /** ContentFunnelQuietSource */
+        ContentFunnelQuietSource: {
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "browser" | "webhook";
+        };
+        /** ContentFunnelReportResult */
+        ContentFunnelReportResult: {
+            /** Contract Version */
+            contract_version: string;
+            /**
+             * Family
+             * @constant
+             */
+            family: "content_funnel";
+            /**
+             * Client Id
+             * Format: uuid
+             */
+            client_id: string;
+            period: components["schemas"]["PeriodView"];
+            /** Comparison Period */
+            comparison_period: null;
+            /**
+             * Day Zone
+             * @constant
+             */
+            day_zone: "UTC";
+            /**
+             * Basis
+             * @constant
+             */
+            basis: "conversion_date";
+            bases: components["schemas"]["ContentFunnelBases"];
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Revision */
+            revision: string;
+            model_version: components["schemas"]["ReportModelVersion"] | null;
+            attribution: components["schemas"]["AttributionFreshness"];
+            /**
+             * Finance
+             * @enum {string}
+             */
+            finance: "available" | "permission_unavailable";
+            values: components["schemas"]["ValuesState"];
+            /** Totals */
+            totals: components["schemas"]["FunnelTotal"][];
+            /** Comparison */
+            comparison: null;
+            revenue: components["schemas"]["ContentFunnelRevenue"];
+            stages: components["schemas"]["ContentFunnelStages"];
+            freshness: components["schemas"]["ContentFunnelFreshness"];
+            health: components["schemas"]["ContentFunnelHealth"];
+            /** Rows */
+            rows: components["schemas"]["ContentFunnelRow"][];
+            page: components["schemas"]["PageView"];
+            /** Dependencies */
+            dependencies: components["schemas"]["Dependency"][];
+        };
+        /** ContentFunnelRevenue */
+        ContentFunnelRevenue: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "available" | "permission_unavailable" | "not_ready" | "unavailable";
+            /** Reason */
+            reason: string | null;
+            /** Ledger */
+            ledger: ("available" | "unavailable" | "none") | null;
+            /** Items */
+            items: components["schemas"]["ContentFunnelRevenueItem"][] | null;
+        };
+        /** ContentFunnelRevenueItem */
+        ContentFunnelRevenueItem: {
+            /** Currency */
+            currency: string;
+            /** Exponent */
+            exponent: number;
+            captured: components["schemas"]["Amount"];
+            refunded: components["schemas"]["Amount"];
+            charged_back: components["schemas"]["Amount"];
+            reversed: components["schemas"]["Amount"];
+            corrected: components["schemas"]["Amount"];
+            ledger_net: components["schemas"]["Amount"];
+            content_credit: components["schemas"]["Amount"];
+            unassigned_credit: components["schemas"]["Amount"];
+            unreconciled: components["schemas"]["Amount"];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "reconciled" | "difference";
+            /** Reason */
+            reason: string | null;
+        };
+        /** ContentFunnelRow */
+        ContentFunnelRow: {
+            /**
+             * Recipient
+             * @enum {string}
+             */
+            recipient: "campaign" | "direct" | "unknown";
+            /** Group Ref */
+            group_ref: string | null;
+            /** Registered */
+            registered: boolean | null;
+            /** Content Items */
+            content_items: components["schemas"]["ContentFunnelItem"][] | null;
+            visits: components["schemas"]["FunnelVisits"];
+            leads: components["schemas"]["CreditLeads"] | null;
+            sales: components["schemas"]["CreditSales"] | null;
+        };
+        /** ContentFunnelSourcesCheck */
+        ContentFunnelSourcesCheck: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "available" | "permission_unavailable";
+            /** Reason */
+            reason: null;
+            /** Total */
+            total: number | null;
+            /** Items */
+            items: components["schemas"]["ContentFunnelQuietSource"][] | null;
+        };
+        /** ContentFunnelStageState */
+        ContentFunnelStageState: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "unsupported" | "unavailable";
+            /** Reason */
+            reason: string;
+        };
+        /** ContentFunnelStages */
+        ContentFunnelStages: {
+            bookings: components["schemas"]["ContentFunnelBookings"];
+            qualified_leads: components["schemas"]["ContentFunnelStageState"];
+        };
+        /** ContentFunnelStaleConnection */
+        ContentFunnelStaleConnection: {
+            /**
+             * Connection Id
+             * Format: uuid
+             */
+            connection_id: string;
+            /** Provider */
+            provider: string;
+            /** Status */
+            status: string;
+            /** Streams */
+            streams: components["schemas"]["ContentFunnelStaleStream"][];
+        };
+        /** ContentFunnelStaleStream */
+        ContentFunnelStaleStream: {
+            /** Stream */
+            stream: string;
+            /**
+             * Freshness
+             * @enum {string}
+             */
+            freshness: "stale" | "never_synced";
+            /** Last Stream Success At */
+            last_stream_success_at: string | null;
+        };
+        /** ContentFunnelStream */
+        ContentFunnelStream: {
+            /** Stream */
+            stream: string;
+            /**
+             * Freshness
+             * @enum {string}
+             */
+            freshness: "fresh" | "stale" | "never_synced";
+            /** Freshness Hours */
+            freshness_hours: number;
+            /** Last Stream Success At */
+            last_stream_success_at: string | null;
+            /** Complete Through */
+            complete_through: string | null;
+        };
+        /** ContentFunnelUnsupportedCheck */
+        ContentFunnelUnsupportedCheck: {
+            /**
+             * State
+             * @constant
+             */
+            state: "unsupported";
+            /**
+             * Reason
+             * @constant
+             */
+            reason: "redirect_clicks_not_stored";
+            /** Total */
+            total: null;
+            /** Items */
+            items: null;
         };
         /** ContentInput */
         ContentInput: {
@@ -6484,6 +6907,18 @@ export interface components {
              */
             days: number;
         };
+        /** ReconcileReason */
+        ReconcileReason: {
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "not_posted" | "unmapped" | "test_mode";
+            /** Reason */
+            reason: string;
+            /** Count */
+            count: number;
+        };
         /** ReconcileResult */
         ReconcileResult: {
             /** Charges */
@@ -6493,6 +6928,8 @@ export interface components {
             /** Disputes */
             disputes: number;
             outcomes: components["schemas"]["ReconcileCounts"];
+            /** Reasons */
+            reasons: components["schemas"]["ReconcileReason"][];
             /** Truncated */
             truncated: boolean;
             /** Deferred */
@@ -24374,6 +24811,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FunnelReportResult"];
+                    "text/csv": string;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    content_funnel_report_agencies__agency_id__clients__client_id__reports_content_funnel_get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+                model_version?: string | null;
+                page?: number;
+                page_size?: number;
+                expected_revision?: string | null;
+                format?: "json" | "csv";
+            };
+            header?: never;
+            path: {
+                agency_id: string;
+                client_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report as JSON, or as a CSV attachment with format=csv. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentFunnelReportResult"];
                     "text/csv": string;
                 };
             };

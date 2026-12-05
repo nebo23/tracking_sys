@@ -1,13 +1,18 @@
+import { readFileSync } from 'node:fs';
+
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { pendingConnection } from '@/features/connections/pendingConnection';
+import { readReasons } from '@/features/integrations/shared';
+import { messages } from '@/i18n';
 import { goTo } from '@/lib/browser';
 
 import { enter, everythingStored } from '../support/actions';
 import { agency, asRole, client, connection, fakeApi, json, refused, withClients } from '../support/api';
 import { forgetEverything, openApp } from '../support/app';
+import { inRepository } from '../support/files';
 
 // Leaving the application for a provider is recorded instead of done.
 vi.mock('@/lib/browser', async (original) => ({ ...(await original<typeof import('@/lib/browser')>()), goTo: vi.fn() }));
@@ -96,6 +101,11 @@ const serving = (more: Routes = {}): Routes => ({
 const tab = async (user: UserEvent, name: string) => user.click(await screen.findByRole('tab', { name }));
 const card = async (title: string) => within((await screen.findByRole('heading', { name: title, level: 2 })).closest('section') as HTMLElement);
 const rowOf = async (text: string) => within((await screen.findByText(text, { selector: '.c-table__primary' })).closest('tr') as HTMLElement);
+/** The lines under Not counted of a read-back summary: each reason with its count (O-4, D-136). */
+const notCounted = (scope: ReturnType<typeof within>) => {
+  const list = scope.getByText('Not counted').nextElementSibling as HTMLElement;
+  return [...list.querySelectorAll('dt')].map((term) => [term.textContent, term.nextElementSibling?.textContent]);
+};
 const menuOf = async (user: UserEvent, row: ReturnType<typeof within>, name: string) => {
   await user.click(row.getByRole('button', { name: `Actions for ${name}` }));
   return within(await screen.findByRole('menu'));
@@ -927,7 +937,18 @@ describe('Stripe payments (021-A6.1)', () => {
     const server = fakeApi(
       serving({
         [`GET ${base}/payment-sources`]: json(200, [paymob, stripe]),
-        [reconcile]: json(200, { charges: 4, refunds: 1, disputes: 2, outcomes: { stored: 4, duplicate: 1, not_posted: 2, unmapped: 0, test_mode: 0 }, truncated: false, deferred: false }),
+        [reconcile]: json(200, {
+          charges: 4,
+          refunds: 1,
+          disputes: 2,
+          outcomes: { stored: 4, duplicate: 1, not_posted: 2, unmapped: 0, test_mode: 0 },
+          reasons: [
+            { outcome: 'not_posted', reason: 'authorization', count: 1 },
+            { outcome: 'not_posted', reason: 'dispute_held', count: 1 },
+          ],
+          truncated: false,
+          deferred: false,
+        }),
       }),
     );
     const user = userEvent.setup();
@@ -942,6 +963,37 @@ describe('Stripe payments (021-A6.1)', () => {
     await user.click(menu.getByRole('menuitem', { name: 'Read the last 30 days' }));
     await waitFor(() => expect(server.sent(reconcile)[0]?.body).toEqual({ days: 30 }));
     expect(await source.findByText('4 charges, 1 refund and 2 disputes read: 4 new, 1 already recorded, 0 in test mode.')).toBeInTheDocument();
+    // O-4 (D-136): what was not counted and why. Authorized and disputed payments are expected states.
+    expect(notCounted(source)).toEqual([
+      ['Authorized, not captured', '1'],
+      ['Disputes still open', '1'],
+    ]);
+    expect(source.getByText('Read from Stripe').closest('.c-banner')).toHaveClass('c-banner--success');
+  });
+
+  it('warns when the read met objects it could not map, and says which (O-4)', async () => {
+    const reconcile = `POST ${base}/payment-sources/${stripe.id}/reconcile`;
+    fakeApi(
+      serving({
+        [`GET ${base}/payment-sources`]: json(200, [stripe]),
+        [reconcile]: json(200, {
+          charges: 1,
+          refunds: 1,
+          disputes: 0,
+          outcomes: { stored: 1, duplicate: 0, not_posted: 0, unmapped: 1, test_mode: 0 },
+          reasons: [{ outcome: 'unmapped', reason: 'invalid_parent', count: 1 }],
+          truncated: false,
+          deferred: false,
+        }),
+      }),
+    );
+    const user = userEvent.setup();
+    openApp(page);
+    const source = within((await screen.findByRole('heading', { name: 'Online store', level: 3 })).closest('article') as HTMLElement);
+    await user.click((await menuOf(user, source, 'Online store')).getByRole('menuitem', { name: 'Read the last 30 days' }));
+    expect(await source.findByText('1 charge, 1 refund and 0 disputes read: 1 new, 0 already recorded, 0 in test mode.')).toBeInTheDocument();
+    expect(source.getByText('Read from Stripe').closest('.c-banner')).toHaveClass('c-banner--warning');
+    expect(notCounted(source)).toEqual([['Refunds or disputes that name no payment', '1']]);
   });
 
   it('says when Stripe refuses the restricted key', async () => {
@@ -1064,7 +1116,16 @@ describe('Whop payments (021-A6.2)', () => {
     const server = fakeApi(
       serving({
         [`GET ${base}/payment-sources`]: json(200, [paymob, whop, sandbox]),
-        [reconcile]: json(200, { charges: 0, refunds: 0, disputes: 0, payments: 3, outcomes: { stored: 2, duplicate: 1, not_posted: 0, unmapped: 0, test_mode: 0 }, truncated: false, deferred: false }),
+        [reconcile]: json(200, {
+          charges: 0,
+          refunds: 0,
+          disputes: 0,
+          payments: 3,
+          outcomes: { stored: 2, duplicate: 1, not_posted: 0, unmapped: 0, test_mode: 0 },
+          reasons: [],
+          truncated: false,
+          deferred: false,
+        }),
       }),
     );
     const user = userEvent.setup();
@@ -1081,6 +1142,43 @@ describe('Whop payments (021-A6.2)', () => {
     await user.click(menu.getByRole('menuitem', { name: 'Read the last 30 days' }));
     await waitFor(() => expect(server.sent(reconcile)[0]?.body).toEqual({ days: 30 }));
     expect(await source.findByText('3 payments read: 2 new, 1 already recorded, 0 from the sandbox.')).toBeInTheDocument();
+    // Nothing was left out, so nothing is listed as not counted.
+    expect(source.queryByText('Not counted')).toBeNull();
+    expect(source.getByText('Read from Whop').closest('.c-banner')).toHaveClass('c-banner--success');
+  });
+
+  it('says why payments were not counted, and warns when they belong to another business (O-4)', async () => {
+    const reconcile = `POST ${base}/payment-sources/${whop.id}/reconcile`;
+    fakeApi(
+      serving({
+        [`GET ${base}/payment-sources`]: json(200, [whop]),
+        [reconcile]: json(200, {
+          charges: 0,
+          refunds: 0,
+          disputes: 0,
+          payments: 4,
+          outcomes: { stored: 0, duplicate: 0, not_posted: 0, unmapped: 4, test_mode: 0 },
+          reasons: [
+            { outcome: 'unmapped', reason: 'account_mismatch', count: 3 },
+            { outcome: 'unmapped', reason: 'reason_added_later', count: 1 },
+          ],
+          truncated: false,
+          deferred: false,
+        }),
+      }),
+    );
+    const user = userEvent.setup();
+    openApp(page);
+    const source = await article('Course sales');
+    await user.click((await menuOf(user, source, 'Course sales')).getByRole('menuitem', { name: 'Read the last 30 days' }));
+    expect(await source.findByText('4 payments read: 0 new, 0 already recorded, 0 from the sandbox.')).toBeInTheDocument();
+    expect(source.getByText('Read from Whop').closest('.c-banner')).toHaveClass('c-banner--warning');
+    expect(notCounted(source)).toEqual([
+      ["Payments of another business: check this source's business ID", '3'],
+      ['reason_added_later', '1'],
+    ]);
+    // A code without a sentence yet is shown as it is.
+    expect(source.getByText('reason_added_later')).toHaveClass('u-mono');
   });
 
   it('says when Whop refuses the API key', async () => {
@@ -1149,5 +1247,28 @@ describe('Whop payments (021-A6.2)', () => {
     await user.click(dialog.getByRole('button', { name: 'Replace' }));
     await waitFor(() => expect(server.sent(route)[0]?.body).toEqual({ api_key: key }));
     expect(cached(queryClient)).not.toContain(key);
+  });
+});
+
+describe('the reasons of a payment read-back (O-4, D-136)', () => {
+  it('have a sentence in English and Arabic for every code the Stripe and Whop mappers give', () => {
+    const found = new Set<string>();
+    for (const name of ['stripe.py', 'whop.py']) {
+      const source = readFileSync(inRepository('backend', 'app', 'payments', name), 'utf8');
+      for (const match of source.matchAll(/Mapped\("(?:not_posted|unmapped)", "([a-z_]+)"/g)) found.add(match[1] ?? '');
+      // The reasons of an amount that cannot be read: Whop's _money and Stripe's _amount_reason.
+      for (const match of source.matchAll(/return None, "([a-z_]+)"/g)) found.add(match[1] ?? '');
+      for (const match of source.matchAll(/return "([a-z_]+)" if _money\(1, code\) is not None else "([a-z_]+)"/g)) {
+        found.add(match[1] ?? '');
+        found.add(match[2] ?? '');
+      }
+    }
+    // Webhooks only: a read-back maps no event.
+    expect(found.delete('unsupported_event')).toBe(true);
+    expect([...found].sort()).toEqual([...readReasons].sort());
+    for (const reason of readReasons) {
+      expect(messages.en[`integrations.read.reason.${reason}`]).toBeTruthy();
+      expect(messages.ar[`integrations.read.reason.${reason}`]).toBeTruthy();
+    }
   });
 });

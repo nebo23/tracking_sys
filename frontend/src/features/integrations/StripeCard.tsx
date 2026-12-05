@@ -27,7 +27,7 @@ import { RowMenu, type RowAction } from '@/components/RowMenu';
 import type { MessageId } from '@/i18n';
 import { focusFirstInvalid } from '@/lib/focusFirstInvalid';
 
-import { callbackAddress, IntegrationCard, NAME_MAX, NameDialog, nameError, OnOff } from './shared';
+import { callbackAddress, IntegrationCard, NAME_MAX, NameDialog, nameError, NotCounted, OnOff, readTone } from './shared';
 
 /** The endpoint's signing secret and a restricted key, as Stripe shows them (StripeSourceInput). */
 const SIGNING = /^whsec_[!-~]{16,250}$/;
@@ -355,7 +355,7 @@ function StripeSourceCard({ source, onSetup }: { source: PaymentSource; onSetup:
           </p>
         ) : null}
         {read ? (
-          <Notice tone={read.truncated ? 'warning' : 'success'} quiet title={<FormattedMessage id="integrations.stripe.read.title" />}>
+          <Notice tone={readTone(read)} quiet title={<FormattedMessage id="integrations.stripe.read.title" />}>
             <FormattedMessage
               id="integrations.stripe.read.text"
               values={{
@@ -375,6 +375,7 @@ function StripeSourceCard({ source, onSetup }: { source: PaymentSource; onSetup:
             ) : null}
           </Notice>
         ) : null}
+        {read ? <NotCounted reasons={read.reasons} /> : null}
         <CopyField id={`stripe-callback-${source.id}`} label={<FormattedMessage id="integrations.callback" />} value={callbackAddress(source.callback_path)} hint={<FormattedMessage id="integrations.stripe.callbackHint" />} />
       </div>
       {open === 'keys' ? <KeysDialog source={source} onClose={() => setOpen(null)} /> : null}

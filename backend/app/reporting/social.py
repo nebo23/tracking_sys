@@ -173,6 +173,26 @@ def _freshness(state: StreamState | None, hours: int, now: datetime) -> str:
     return "stale" if now - state.last_success_at > timedelta(hours=hours) else "fresh"
 
 
+# The rules of a content item's lifetime values, shared by the content cohort rows and the
+# content funnel (021-A7), so that both give the same cell for the same stored record.
+def content_cell(family: Family, record: SocialRecord, entry: Entry, now: datetime) -> Cell:
+    return _value_cell(record, entry, family.delay_hours(record.stream), now)
+
+
+def content_definition_since(family: Family, record: SocialRecord, entry: Entry) -> date | None:
+    if record.observed_at is None:
+        return None
+    return entry.definition_since(local_date(record.observed_at, family.day_zone))
+
+
+def content_provisional(family: Family, record: SocialRecord, now: datetime) -> bool:
+    return record.present and _provisional(record, family.delay_hours(record.stream), now)
+
+
+def stream_freshness(family: Family, state: StreamState | None, now: datetime) -> str:
+    return _freshness(state, family.freshness_hours, now)
+
+
 def _dominant(cells: Sequence[Cell]) -> str:
     states = {cell.availability for cell in cells}
     if states == {"not_synced"}:
@@ -482,12 +502,10 @@ class _Cohort:
             self.by_stream[entry.stream].append(entry)
 
     def cell(self, record: SocialRecord, entry: Entry) -> Cell:
-        return _value_cell(record, entry, self.family.delay_hours(record.stream), self.now)
+        return content_cell(self.family, record, entry, self.now)
 
     def definition_since(self, record: SocialRecord, entry: Entry) -> date | None:
-        if record.observed_at is None:
-            return None
-        return entry.definition_since(local_date(record.observed_at, self.zone))
+        return content_definition_since(self.family, record, entry)
 
     # The state of a complete-listing stream on its own: not_synced before its first complete
     # read, partial while a read is between pages, complete otherwise.
@@ -601,8 +619,7 @@ class _Cohort:
         return sorted(
             f"{record.stream}:{record.object_id}"
             for record in self.contents
-            if record.present
-            and _provisional(record, self.family.delay_hours(record.stream), self.now)
+            if content_provisional(self.family, record, self.now)
         )
 
 

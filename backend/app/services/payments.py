@@ -824,6 +824,9 @@ class Reconciled:
     deferred: bool
     # 021-A6.2: the payments a Whop source read back; None for a Stripe source.
     payments: int | None = None
+    # O-4 of the A6.2 review (D-136): (outcome, reason, count) for every object that was not
+    # counted and carries a closed reason code, sorted by outcome, then reason.
+    reasons: tuple[tuple[str, str, int], ...] = ()
 
 
 # 021-A6.1 (WA-7): read back the charges, refunds and disputes created in the last `days` days
@@ -905,7 +908,7 @@ class PaymentReconciler(TenancyService):
             for resource, page in pages.items()
             for item in page.items
         ]
-        counts, project = self._append(agency_id, client_id, source, mapped)
+        counts, reasons, project = self._append(agency_id, client_id, source, mapped)
         return Reconciled(
             len(pages["charges"].items),
             len(pages["refunds"].items),
@@ -913,6 +916,7 @@ class PaymentReconciler(TenancyService):
             counts,
             any(page.truncated for page in pages.values()),
             not project,
+            reasons=reasons,
         )
 
     # 021-A6.2 (WA-8): the payments created in the window, on the source's environment's host;
@@ -929,13 +933,14 @@ class PaymentReconciler(TenancyService):
         except stripe.ReadUnavailable:
             raise PaymentError("provider_unavailable", 503) from None
         mapped = [whop.map_read(item, business, environment) for item in page.items]
-        counts, project = self._append(agency_id, client_id, source, mapped)
-        return Reconciled(0, 0, 0, counts, page.truncated, not project, len(page.items))
+        counts, reasons, project = self._append(agency_id, client_id, source, mapped)
+        return Reconciled(0, 0, 0, counts, page.truncated, not project, len(page.items), reasons)
 
-    # Append every mapped object under the client's revenue lock and audit the read.
+    # Append every mapped object under the client's revenue lock and audit the read. Each
+    # object that is not counted keeps the closed reason its mapper gave (O-4, D-136).
     def _append(
         self, agency_id: UUID, client_id: UUID, source: PaymentSource, mapped: list[Mapped]
-    ) -> tuple[dict[str, int], bool]:
+    ) -> tuple[dict[str, int], tuple[tuple[str, str, int], ...], bool]:
         from app.services.declarations import INLINE_RECEIPT_WORK
 
         received = lock_revenue(self.session, client_id)
@@ -947,8 +952,14 @@ class PaymentReconciler(TenancyService):
         postings = sum(item.posting is not None for item in mapped)
         project = postings * ((history or 0) + postings) <= INLINE_RECEIPT_WORK
         counts = dict.fromkeys(("stored", "duplicate", "not_posted", "unmapped", "test_mode"), 0)
+        reasons: dict[tuple[str, str], int] = {}
         for item in mapped:
-            counts[_post(self.session, source, item, received, project).outcome] += 1
+            result = _post(self.session, source, item, received, project)
+            counts[result.outcome] += 1
+            if result.reason is not None:
+                key = (result.outcome, result.reason)
+                reasons[key] = reasons.get(key, 0) + 1
         self._audit(agency_id, "payment_source.reconciled", "payment_source", source.id, client_id)
         self.session.flush()
-        return counts, project
+        named = tuple((outcome, reason, n) for (outcome, reason), n in sorted(reasons.items()))
+        return counts, named, project

@@ -93,10 +93,11 @@ from app.services.attribution_reports import (
 )
 from app.services.commerce import history_limits
 from app.services.connector_coverage import _sync_state
+from app.services.connectors import can_manage
 from app.services.revenue import client_ledger
 from app.services.tenancy import AccessDenied
 
-Family_ = Literal["social", "spend", "revenue", "attribution", "roas", "funnel"]
+Family_ = Literal["social", "spend", "revenue", "attribution", "roas", "funnel", "content_funnel"]
 PERMISSIONS: Mapping[str, Literal["client:read", "finance:read"]] = {
     "social": "client:read",
     "spend": "finance:read",
@@ -104,10 +105,13 @@ PERMISSIONS: Mapping[str, Literal["client:read", "finance:read"]] = {
     "attribution": "client:read",
     "roas": "finance:read",
     "funnel": "client:read",
+    # 021-A7 (D-122 GP-05): JSON and direct CSV only; exports and schedules keep their six
+    # families, which migration 0032 pins.
+    "content_funnel": "client:read",
 }
 # Families whose sale values need finance:read on top of client:read (D-089 D9).
-FINANCE_SPLIT = frozenset({"attribution", "funnel"})
-ATTRIBUTION_FAMILIES = frozenset({"attribution", "roas", "funnel"})
+FINANCE_SPLIT = frozenset({"attribution", "funnel", "content_funnel"})
+ATTRIBUTION_FAMILIES = frozenset({"attribution", "roas", "funnel", "content_funnel"})
 REPORTABLE_STATUSES = frozenset({"active", "reconnect_required"})
 
 
@@ -633,6 +637,7 @@ class Report:
     inputs_digest: str
     finance: bool = False  # whether sale values were built (rechecked before release)
     refs: tuple[str | None, ...] = ()  # grouped references whose metadata the release rereads
+    manage: bool = False  # whether Owner/Admin source checks were built (rechecked, 021-A7)
 
 
 def _inputs(
@@ -683,6 +688,7 @@ def build_report(
     now: datetime,
     *,
     finance: bool = False,
+    manage: bool = False,
 ) -> Report:
     if access.permission != PERMISSIONS[query.family]:
         raise AccessDenied()
@@ -700,6 +706,12 @@ def build_report(
         # ROAS needs finance:read as its own permission; the others build sale values only
         # with the finance flag the route resolved, and bind it into the revision.
         finance = True if query.family == "roas" else finance
+        if query.family == "content_funnel":
+            from app.services.content_funnel_reports import build_content_funnel
+
+            return build_content_funnel(
+                engine, registry, access, query, now, base, period, finance=finance, manage=manage
+            )
         return _build_credit_report(
             engine, registry, access, query, now, base, period, previous, finance
         )
@@ -942,6 +954,10 @@ def _credit_release_digest(
 ) -> str:
     if query.family == "roas":
         return _roas_inputs(session, registry, access, query, now)[4]
+    if query.family == "content_funnel":
+        from app.services.content_funnel_reports import content_funnel_release_digest
+
+        return content_funnel_release_digest(session, registry, access, query, report, now)
     if query.family == "funnel":
         period, previous = query.periods()
         return funnel_release_digest(
@@ -996,6 +1012,9 @@ def release_check(
         # Sale values built with finance:read are released only while it still holds.
         if report.finance and query.family in FINANCE_SPLIT:
             resolve_scope(session, principal, access.agency_id, access.client_id, "finance:read")
+        # Source-level checks built for an Owner or Admin are released only while that holds.
+        if report.manage and not can_manage(session, principal, access.agency_id):
+            raise AccessDenied()
         try:
             if query.family == "revenue":
                 digest = revenue_digest(session, access)[1]

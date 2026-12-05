@@ -30,6 +30,37 @@ export const freshnessBanners = {
   failed: 'attribution.freshness.failed',
 } as const satisfies Record<string, MessageId>;
 
+// The closed codes of Content to sale (021-A7): the steps it does not count and the check it
+// cannot make (backend/app/reporting/content_funnel.py), and why a form submission did not link to
+// a visitor (backend/app/services/integrations.py and continuity.py). A unit test reads them there.
+
+/** Why a step of Content to sale is not counted, or a check is not made. */
+export const contentReasons = {
+  bookings_not_credited: 'attribution.content.reason.bookings_not_credited',
+  qualification_not_available: 'attribution.content.reason.qualification_not_available',
+  redirect_clicks_not_stored: 'attribution.content.reason.redirect_clicks_not_stored',
+} as const satisfies Record<string, MessageId>;
+
+/** Why a form submission did not link to a visitor (021-A3.0, D-129). */
+export const deliveryReasons = {
+  reference_missing: 'attribution.content.delivery.reference_missing',
+  reference_unknown: 'attribution.content.delivery.reference_unknown',
+  reference_used: 'attribution.content.delivery.reference_used',
+  reference_expired: 'attribution.content.delivery.reference_expired',
+  consent_missing: 'attribution.content.delivery.consent_missing',
+  subject_unknown: 'attribution.content.delivery.subject_unknown',
+  form_mismatch: 'attribution.content.delivery.form_mismatch',
+  invalid_submission: 'attribution.content.delivery.invalid_submission',
+} as const satisfies Record<string, MessageId>;
+
+export function contentStageReason(code: string | null | undefined): MessageId {
+  return code && Object.hasOwn(contentReasons, code) ? contentReasons[code as keyof typeof contentReasons] : 'attribution.content.reason.other';
+}
+
+export function deliveryReason(code: string | null | undefined): MessageId {
+  return code && Object.hasOwn(deliveryReasons, code) ? deliveryReasons[code as keyof typeof deliveryReasons] : 'attribution.content.delivery.other';
+}
+
 export function attributionReason(code: string | null | undefined): MessageId {
   return code && Object.hasOwn(attributionReasons, code) ? attributionReasons[code as keyof typeof attributionReasons] : 'attribution.reason.other';
 }
