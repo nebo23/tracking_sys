@@ -207,6 +207,44 @@ export function whopPayment(number: number, business: string): unknown {
   };
 }
 
+/**
+ * Posts a Kashier event signed as Kashier's documentation describes (021-A6.3): the hex HMAC-SHA256, under
+ * the mode's Payment API Key, of the keys of data.signatureKeys, once each and sorted, written as key=value
+ * pairs joined with &. Each value is encoded under RFC 3986: encodeURIComponent, which also escapes !'()*.
+ */
+export async function kashierPost(address: string, key: string, body: { event: string; data: Record<string, unknown> }): Promise<Response> {
+  const { data } = body;
+  const strict = (text: string) => encodeURIComponent(text).replace(/[!'()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
+  const message = [...new Set(data.signatureKeys as string[])]
+    .sort()
+    .filter((name) => name in data)
+    .map((name) => `${name}=${strict(String(data[name]))}`)
+    .join('&');
+  const signature = createHmac('sha256', key).update(message).digest('hex');
+  return fetch(address, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-kashier-signature': signature }, body: JSON.stringify(body) });
+}
+
+/** A successful pay event of 123.45 Egyptian pounds in the documented shape; a number has the same text in the body and the signature. */
+export function kashierTransaction(number: number): { event: string; data: Record<string, unknown> } {
+  return {
+    event: 'pay',
+    data: {
+      merchantOrderId: `journey-order-${number}`,
+      kashierOrderId: `journey-kashier-order-${number}`,
+      orderReference: `TEST-ORD-${String(number).padStart(5, '0')}`,
+      transactionId: `TX-${String(number).padStart(9, '0')}`,
+      status: 'SUCCESS',
+      method: 'card',
+      creationDate: new Date().toISOString(),
+      amount: 123.45,
+      currency: 'EGP',
+      transactionResponseCode: '00',
+      channel: 'online | e-commerce',
+      signatureKeys: ['amount', 'channel', 'currency', 'kashierOrderId', 'merchantOrderId', 'method', 'orderReference', 'status', 'transactionId', 'transactionResponseCode'],
+    },
+  };
+}
+
 /** Posts a body signed as ClickFunnels signs it: the hex HMAC-SHA256 of "timestamp.body" (021-A3.3). */
 export async function clickfunnelsPost(address: string, secret: string, body: unknown): Promise<Response> {
   const raw = JSON.stringify(body);
