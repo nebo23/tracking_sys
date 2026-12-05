@@ -494,3 +494,19 @@ def test_a_refund_or_a_dispute_needs_its_parent_payment_in_production():
         event("payment.succeeded", payment(42), account=OTHER_BUSINESS),
     ):
         assert whop.confirmation_target(_verified(item), BUSINESS, "live") is None, item["type"]
+
+
+def test_a_live_confirmation_has_its_own_short_timeout(monkeypatch):
+    from app.payments.stripe import Reply
+
+    seen = []
+
+    def send(method, url, headers, body, timeout=None):
+        seen.append(timeout)
+        return Reply(404, {})
+
+    monkeypatch.setattr(whop, "http_send", send)
+    assert whop.CONFIRM_TIMEOUT < 5  # inside Whop's 5-second delivery budget
+    whop.WhopReader(KEY, "live", timeout=whop.CONFIRM_TIMEOUT).payment("pay_0000000000000001")
+    whop.WhopReader(KEY, "live").payment("pay_0000000000000001")
+    assert seen == [whop.CONFIRM_TIMEOUT, stripe.TIMEOUT]

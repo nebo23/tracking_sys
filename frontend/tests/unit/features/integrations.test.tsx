@@ -1026,7 +1026,8 @@ describe('Whop payments (021-A6.2)', () => {
     // The webhook is created through the sandbox's API, pinned to the version Connect reads (D-135).
     expect(setup.getByText('https://sandbox-api.whop.com/api/v1/webhooks')).toBeInTheDocument();
     expect(setup.getAllByText('2026-12-04-1')).toHaveLength(2);
-    expect(setup.getByText(/Whop's dashboard cannot set a version/)).toBeInTheDocument();
+    expect(setup.getByText(/developer:manage_webhook: give this address and the API version date/)).toBeInTheDocument();
+    expect(setup.getByText(/Connect records no event of a webhook without that version\./)).toBeInTheDocument();
     expect(setup.getByText('biz_SYNTHETIC1')).toBeInTheDocument();
     expect(setup.getByText(/payment\.succeeded, refund\.created, refund\.updated, dispute\.created, dispute\.updated/)).toBeInTheDocument();
     expect(setup.getByText(/into this source with Replace keys, then choose Turn on\./)).toBeInTheDocument();
