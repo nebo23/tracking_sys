@@ -66,7 +66,9 @@ describe('the rules of exports and schedules', () => {
     const reporting = backend('services', 'reporting.py');
     expect(reporting).toContain('"spend": "finance:read"');
     expect(reporting).toContain('"social": "client:read"');
-    expect(reporting).toContain('FINANCE_SPLIT = frozenset({"attribution", "funnel"})');
+    // Content to sale (021-A7) splits its sale values the same way, but the API keeps no export
+    // and runs no schedule of it, so it is not a family of these rules.
+    expect(reporting).toContain('FINANCE_SPLIT = frozenset({"attribution", "funnel", "content_funnel"})');
     expect(needsFinance('revenue', false)).toBe(true);
     expect(needsFinance('roas', false)).toBe(true);
     expect(needsFinance('social', true)).toBe(false);

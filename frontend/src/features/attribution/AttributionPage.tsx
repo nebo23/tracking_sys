@@ -3,7 +3,7 @@ import { getRouteApi } from '@tanstack/react-router';
 import { Tab, TabList, TabPanel, Tabs } from 'react-aria-components';
 import { FormattedMessage, useIntl } from 'react-intl';
 
-import { modelVersionsQuery, roasReportQuery, type FunnelGroup, type ReportFamily, type SpendLevel } from '@/api/reports';
+import { modelVersionsQuery, roasReportQuery, type CsvFamily, type FunnelGroup, type SpendLevel } from '@/api/reports';
 import { useClient } from '@/app/tenant';
 import { QueryStates } from '@/components/ListStates';
 import { usePageTitle } from '@/components/PageHeading';
@@ -11,6 +11,7 @@ import { cx } from '@/lib/cx';
 
 import { attributionTabs, type AttributionGroupChoice, type AttributionSearch, type AttributionTab } from '../analyze/search';
 import { AnalyzeHead, chosenConnection, financeRefused, reportScope, useSpendConnections } from '../analyze/shared';
+import { ContentSaleTab } from './ContentSaleTab';
 import { CreditTab } from './CreditTab';
 import { FunnelTab } from './FunnelTab';
 import { ModelChoice, orderedVersions } from './parts';
@@ -22,8 +23,9 @@ const route = getRouteApi('/workspace/agencies/$agencyId/clients/$clientId/attri
 /**
  * Attribution (C08 to C10, D6 of the completion entry review): credit, funnel and return on ad
  * spend under one model of the client, each tab and choice kept in the address. Credit is an
- * allocation under that model, not proof of cause. People (C11) lists the client's identified
- * people, whose journeys are read without a model or days.
+ * allocation under that model, not proof of cause. Content to sale (021-A7) follows each content
+ * reference to its posts and videos and to the verified net, without a comparison. People (C11)
+ * lists the client's identified people, whose journeys are read without a model or days.
  */
 export function AttributionPage() {
   usePageTitle('attribution.title');
@@ -50,15 +52,18 @@ export function AttributionPage() {
   const roasRefused = roas.isError && financeRefused(roas.error);
 
   const modelParameter: Record<string, string> = version ? { model_version: version.id } : {};
-  const csv: { family: ReportFamily; parameters: Record<string, string> } | null = people
+  // Content to sale is a direct CSV only: the API keeps no export of it and schedules none.
+  const csv: { family: CsvFamily; parameters: Record<string, string> } | null = people
     ? null
     : tab === 'credit'
       ? { family: 'attribution', parameters: { view: 'groups', group_by: group, ...modelParameter } }
       : tab === 'funnel'
         ? { family: 'funnel', parameters: { group_by: funnelGroup, ...modelParameter } }
-        : spendConnection && !roasRefused
-          ? { family: 'roas', parameters: { connection_id: spendConnection.id, level, ...modelParameter } }
-          : null;
+        : tab === 'content'
+          ? { family: 'content_funnel', parameters: modelParameter }
+          : spendConnection && !roasRefused
+            ? { family: 'roas', parameters: { connection_id: spendConnection.id, level, ...modelParameter } }
+            : null;
 
   return (
     <>
@@ -67,6 +72,7 @@ export function AttributionPage() {
         lead={<FormattedMessage id="attribution.lead" />}
         range={range}
         compare={scope.compare}
+        comparable={tab !== 'content'}
         ranged={!people}
         onRange={(next) => change({ from: next.from, to: next.to })}
         onCompare={(compare) => change({ compare: compare || undefined })}
@@ -97,6 +103,9 @@ export function AttributionPage() {
           </TabPanel>
           <TabPanel id="funnel" className="l-stack">
             <FunnelTab scope={scope} version={version} group={funnelGroup} onGroup={(next) => change({ group: next === 'campaign' ? undefined : next })} />
+          </TabPanel>
+          <TabPanel id="content" className="l-stack">
+            <ContentSaleTab scope={scope} version={version} />
           </TabPanel>
           <TabPanel id="roas" className="l-stack">
             <RoasTab

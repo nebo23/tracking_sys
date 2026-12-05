@@ -22,6 +22,14 @@ export type AttributionReport = components['schemas']['AttributionReportResult']
 export type AttributionRow = components['schemas']['AttributionGroupRow'];
 export type FunnelReport = components['schemas']['FunnelReportResult'];
 export type FunnelRow = components['schemas']['FunnelRow'];
+export type ContentFunnelReport = components['schemas']['ContentFunnelReportResult'];
+export type ContentFunnelRow = components['schemas']['ContentFunnelRow'];
+export type ContentFunnelItem = components['schemas']['ContentFunnelItem'];
+export type ContentFunnelMeasure = components['schemas']['ContentFunnelMeasure'];
+export type ContentFunnelRevenue = components['schemas']['ContentFunnelRevenue'];
+export type ContentFunnelStages = components['schemas']['ContentFunnelStages'];
+export type ContentFunnelHealth = components['schemas']['ContentFunnelHealth'];
+export type ContentFunnelFreshness = components['schemas']['ContentFunnelFreshness'];
 export type RoasReport = components['schemas']['RoasReportResult'];
 export type RoasRow = components['schemas']['RoasValue'];
 export type ExactShare = components['schemas']['ExactShare'];
@@ -226,6 +234,34 @@ export const funnelReportQuery = (scope: ReportScope, groupBy: FunnelGroup, mode
       ),
   });
 
+/**
+ * Content to sale (021-A7): the funnel by content with each content's synchronized posts and
+ * videos, the split of the verified net and the tracking checks. It has no comparison, so its key
+ * leaves the comparison out and the API is never asked for one.
+ */
+export const contentFunnelReportQuery = (scope: ReportScope, modelVersion?: string) =>
+  queryOptions({
+    queryKey: reportKey({ ...scope, compare: false }, 'content_funnel', { modelVersion }),
+    queryFn: () =>
+      allPages<ContentFunnelRow, ContentFunnelReport>((page, revision) =>
+        json<ContentFunnelReport>(
+          api.GET('/agencies/{agency_id}/clients/{client_id}/reports/content-funnel', {
+            params: {
+              path: path(scope),
+              query: {
+                start: scope.range.start,
+                end: scope.range.end,
+                ...model(modelVersion),
+                page,
+                page_size: PAGE_SIZE,
+                ...(revision ? { expected_revision: revision } : {}),
+              },
+            },
+          }),
+        ),
+      ),
+  });
+
 export const roasReportQuery = (scope: ReportScope, connectionId: string, level: SpendLevel, modelVersion?: string) =>
   queryOptions({
     queryKey: reportKey(scope, 'roas', { connectionId, level, modelVersion }),
@@ -294,6 +330,13 @@ export const spendNamesQuery = (scope: ReportScope, connectionId: string, level:
   });
 
 export type ReportFamily = 'social' | 'spend' | 'revenue' | 'attribution' | 'funnel' | 'roas';
+/**
+ * The families a page offers as a CSV file. Content to sale (021-A7) is a direct CSV only: a kept
+ * export or a schedule of it is refused by the API, which pins the six report families.
+ */
+export type CsvFamily = ReportFamily | 'content_funnel';
+
+export const exportable = (family: CsvFamily): family is ReportFamily => family !== 'content_funnel';
 
 const csvPaths = {
   social: '/agencies/{agency_id}/clients/{client_id}/reports/social',
@@ -302,18 +345,19 @@ const csvPaths = {
   attribution: '/agencies/{agency_id}/clients/{client_id}/reports/attribution',
   funnel: '/agencies/{agency_id}/clients/{client_id}/reports/funnel',
   roas: '/agencies/{agency_id}/clients/{client_id}/reports/roas',
+  content_funnel: '/agencies/{agency_id}/clients/{client_id}/reports/content-funnel',
 } as const;
 
 /**
  * The same report as a CSV file, straight from the API (016-A, "CSV"): the request carries the
  * session cookie and the file never passes through a stored link.
  */
-export async function reportCsv(scope: ReportScope, family: ReportFamily, parameters: Record<string, string>): Promise<Blob> {
+export async function reportCsv(scope: ReportScope, family: CsvFamily, parameters: Record<string, string>): Promise<Blob> {
   const query = {
     start: scope.range.start,
     end: scope.range.end,
-    // A content cohort and the models view are never compared (016-A, 016-B).
-    ...((family === 'social' && parameters.view !== 'daily') || parameters.view === 'models' ? {} : comparison(scope)),
+    // A content cohort, the models view and content to sale are never compared (016-A, 016-B, 021-A7).
+    ...((family === 'social' && parameters.view !== 'daily') || parameters.view === 'models' || family === 'content_funnel' ? {} : comparison(scope)),
     ...parameters,
     format: 'csv',
   };

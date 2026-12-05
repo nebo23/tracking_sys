@@ -4,10 +4,18 @@ import { QueryClient } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { clientKey } from '@/api/clients';
-import { attributionReportQuery, funnelReportQuery, modelVersionsQuery, roasReportQuery, type ReportScope } from '@/api/reports';
+import {
+  attributionReportQuery,
+  contentFunnelReportQuery,
+  funnelReportQuery,
+  modelVersionsQuery,
+  reportCsv,
+  roasReportQuery,
+  type ReportScope,
+} from '@/api/reports';
 import { attributionSearch } from '@/features/analyze/search';
 import { orderedVersions } from '@/features/attribution/parts';
-import { attributionReasons, freshnessBanners, roasReasons, shareText } from '@/features/attribution/states';
+import { attributionReasons, contentReasons, deliveryReasons, freshnessBanners, roasReasons, shareText } from '@/features/attribution/states';
 import { messages } from '@/i18n';
 
 import { fakeApi, json } from '../support/api';
@@ -51,6 +59,32 @@ describe('the states of the attribution reports', () => {
     expect(shareText('en', { numerator: 1, denominator: 3, decimal: '0.333333' })).toBe('0.33');
     expect(shareText('ar', { numerator: 3, denominator: 1, decimal: '3' })).toBe('3');
     expect(shareText('en', null)).toBeNull();
+  });
+});
+
+describe('the states of content to sale (021-A7)', () => {
+  it('have a sentence for every reason of a step or check the report sets, and only those', () => {
+    const found = new Set([...source('reporting', 'content_funnel.py').matchAll(/"reason": "([a-z_]+)"/g)].map((match) => match[1] as string));
+    // The ledger's own reason is one of the attribution reasons.
+    expect(found.delete('ledger_unavailable')).toBe(true);
+    expect([...found].sort()).toEqual(Object.keys(contentReasons).sort());
+    for (const id of Object.values(contentReasons)) {
+      expect(messages.en[id], id).toMatch(/\S/);
+      expect(messages.ar[id], id).toMatch(/\S/);
+    }
+  });
+
+  it('name every reason a form submission fails to link for, and only those', () => {
+    const found = new Set<string>();
+    for (const match of source('services', 'continuity.py').matchAll(/Redemption\((?:None|subject), "([a-z_]+)"\)/g)) found.add(match[1] as string);
+    for (const match of source('services', 'integrations.py').matchAll(/"(?:applied|invalid)", "([a-z_]+)"/g)) found.add(match[1] as string);
+    // A linked submission is not a failure, and bookings and deals are not forms.
+    for (const code of ['linked', 'invalid_booking', 'invalid_deal']) expect(found.delete(code), code).toBe(true);
+    expect([...found].sort()).toEqual(Object.keys(deliveryReasons).sort());
+    for (const id of Object.values(deliveryReasons)) {
+      expect(messages.en[id], id).toMatch(/\S/);
+      expect(messages.ar[id], id).toMatch(/\S/);
+    }
   });
 });
 
@@ -110,8 +144,34 @@ describe('the attribution requests', () => {
     expect(funnel?.get('group_by')).toBe('link');
   });
 
+  it('ask for content to sale under the chosen model and download its CSV the same way, never compared', async () => {
+    const server = fakeApi({
+      'GET /agencies/a1/clients/c1/reports/content-funnel': ({ url }) =>
+        new URL(url).searchParams.get('format') === 'csv' ? new Response('a,b\n', { status: 200, headers: { 'Content-Type': 'text/csv' } }) : json(200, answer),
+    });
+    const client = new QueryClient();
+    await client.fetchQuery(contentFunnelReportQuery(scope, 'm1'));
+    const file = await reportCsv(scope, 'content_funnel', { model_version: 'm1' });
+    const [report, csv] = server.sent('GET /agencies/a1/clients/c1/reports/content-funnel').map((request) => new URL(request.url).searchParams);
+    expect(report?.get('model_version')).toBe('m1');
+    expect(report?.get('compare')).toBeNull();
+    expect(report?.get('group_by')).toBeNull();
+    expect(csv?.get('format')).toBe('csv');
+    expect(csv?.get('model_version')).toBe('m1');
+    expect(csv?.get('compare')).toBeNull();
+    expect(await file.text()).toBe('a,b\n');
+    // Read with or without the comparison switched on, the report is the same and kept once.
+    expect(contentFunnelReportQuery(scope, 'm1').queryKey).toEqual(contentFunnelReportQuery({ ...scope, compare: false }, 'm1').queryKey);
+  });
+
   it('are kept under the agency and the client', () => {
-    for (const query of [attributionReportQuery(scope, 'groups', 'campaign'), funnelReportQuery(scope, 'campaign'), roasReportQuery(scope, 'k2', 'ad'), modelVersionsQuery('a1', 'c1')]) {
+    for (const query of [
+      attributionReportQuery(scope, 'groups', 'campaign'),
+      funnelReportQuery(scope, 'campaign'),
+      contentFunnelReportQuery(scope),
+      roasReportQuery(scope, 'k2', 'ad'),
+      modelVersionsQuery('a1', 'c1'),
+    ]) {
       expect(query.queryKey.slice(0, 4)).toEqual([...clientKey('a1', 'c1')]);
     }
   });

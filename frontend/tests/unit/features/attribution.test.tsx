@@ -78,6 +78,142 @@ const funnel = () => ({
   dependencies: [],
 });
 
+const instagram = 'e3333333-3333-4333-8333-333333333333';
+const measure = (metric: string, value: number | null, given: Record<string, unknown> = {}) => ({
+  metric,
+  unit: 'count',
+  metric_class: 'additive',
+  value,
+  availability: value === null ? 'missing' : 'available',
+  reason: value === null ? 'not_returned' : null,
+  provisional: false,
+  definition_since: null,
+  observed_at: '2026-11-07T00:00:00Z',
+  fetched_at: '2026-11-07T01:00:00Z',
+  ...given,
+});
+const post = (given: Record<string, unknown> = {}) => ({
+  connection_id: instagram,
+  provider: 'synthetic_instagram',
+  stream: 'media',
+  content_id: 'post-1',
+  product_type: 'FEED',
+  published_at: '2026-11-03T10:00:00Z',
+  published_date: '2026-11-03',
+  day_zone: 'UTC',
+  measures: [measure('likes', 11), measure('comments', 4), measure('reach', null)],
+  ...given,
+});
+const unread = post({
+  content_id: 'vid-9',
+  provider: 'synthetic_youtube',
+  stream: 'video_totals',
+  product_type: null,
+  published_date: '2026-11-01',
+  measures: [measure('views', null, { reason: 'no_record' }), measure('likes', null, { reason: 'no_record' })],
+});
+const contentFunnel = (given: Record<string, unknown> = {}) => ({
+  contract_version: '021a7.1',
+  family: 'content_funnel',
+  client_id: client.id,
+  period,
+  comparison_period: null,
+  day_zone: 'UTC',
+  basis: 'conversion_date',
+  bases: { visits: 'received_date', leads: 'conversion_date', sales: 'conversion_date', revenue: 'conversion_date', social: 'latest_lifetime', bookings: 'first_received_date' },
+  generated_at: '2026-11-28T08:00:00Z',
+  revision: 'c1',
+  model_version: linear,
+  attribution: caughtUp,
+  finance: 'available',
+  values: { state: 'available', reason: null },
+  totals: funnel().totals,
+  comparison: null,
+  revenue: {
+    state: 'available',
+    reason: null,
+    ledger: 'available',
+    items: [
+      {
+        currency: 'EGP',
+        exponent: 2,
+        captured: money('1700.00'),
+        refunded: money('100.00'),
+        charged_back: money('0.00'),
+        reversed: money('0.00'),
+        corrected: money('0.00'),
+        ledger_net: money('1600.00'),
+        content_credit: money('1200.00'),
+        unassigned_credit: money('300.00'),
+        unreconciled: money('100.00'),
+        state: 'difference',
+        reason: 'attribution_behind',
+      },
+    ],
+  },
+  stages: {
+    bookings: { state: 'no_source', count: null, by_content: { state: 'unsupported', reason: 'bookings_not_credited' } },
+    qualified_leads: { state: 'unavailable', reason: 'qualification_not_available' },
+  },
+  freshness: {
+    ledger: { state: 'available', ledger: 'available', updated_at: '2026-11-28T07:00:00Z', last_received_at: '2026-11-28T06:00:00Z' },
+    connections: [
+      {
+        connection_id: instagram,
+        provider: 'synthetic_instagram',
+        status: 'active',
+        day_zone: 'UTC',
+        last_successful_sync_at: '2026-11-28T06:00:00Z',
+        streams: [
+          { stream: 'media', freshness: 'fresh', freshness_hours: 26, last_stream_success_at: '2026-11-28T06:00:00Z', complete_through: null },
+          { stream: 'stories', freshness: 'stale', freshness_hours: 26, last_stream_success_at: '2026-11-25T06:00:00Z', complete_through: null },
+        ],
+      },
+    ],
+  },
+  health: {
+    sources_without_events: { state: 'available', reason: null, total: 1, items: [{ source_id: 'f4444444-4444-4444-8444-444444444444', kind: 'webhook' }] },
+    forms_with_failed_deliveries: {
+      state: 'available',
+      reason: null,
+      total: 1,
+      items: [
+        {
+          source_id: 'f5555555-5555-4555-8555-555555555555',
+          kind: 'tally',
+          deliveries: [
+            { outcome: 'applied', reason: 'reference_unknown', count: 2 },
+            { outcome: 'invalid', reason: 'form_mismatch', count: 1 },
+          ],
+        },
+      ],
+    },
+    stale_connections: {
+      state: 'available',
+      reason: null,
+      total: 1,
+      items: [{ connection_id: instagram, provider: 'synthetic_instagram', status: 'active', streams: [{ stream: 'stories', freshness: 'stale', last_stream_success_at: '2026-11-25T06:00:00Z' }] }],
+    },
+    links_without_visits: { state: 'unsupported', reason: 'redirect_clicks_not_stored', total: null, items: null },
+  },
+  rows: [
+    {
+      recipient: 'campaign',
+      group_ref: 'reel-launch',
+      registered: true,
+      content_items: [post(), unread],
+      visits: { state: 'available', count: 684 },
+      leads: { credited_leads: share('40.5'), conversions: 41 },
+      sales: { state: 'available', items: [{ currency: 'EGP', exponent: 2, credited_revenue: money('1200.00'), credited_sales: share('2.5'), conversions: 3 }] },
+    },
+    { recipient: 'campaign', group_ref: 'old-post', registered: false, content_items: [], visits: { state: 'available', count: 12 }, leads: null, sales: { state: 'available', items: [] } },
+    { recipient: 'unknown', group_ref: null, registered: null, content_items: null, visits: { state: 'unsupported', count: null }, leads: { credited_leads: share('18'), conversions: 18 }, sales: { state: 'available', items: [] } },
+  ],
+  page,
+  dependencies: [],
+  ...given,
+});
+
 const roasRow = (objectId: string, given: Record<string, unknown> = {}) => ({
   level: 'campaign',
   object_id: objectId,
@@ -268,5 +404,98 @@ describe('the return on ad spend of a client', () => {
     const unmatched = within(screen.getByRole('heading', { name: 'Not matched to this account' }).closest('article') as HTMLElement);
     expect(unmatched.getByText(/74\.10/)).toBeInTheDocument();
     expect(unmatched.getByText('6.5')).toBeInTheDocument();
+  });
+});
+
+describe('content to sale of a client (021-A7)', () => {
+  const card = (title: string) => within(screen.getByRole('heading', { name: title }).closest('article') as HTMLElement);
+
+  it('follows each content to its posts and videos and its sales, and names every figure it cannot give', async () => {
+    fakeApi(world({ [`${reports}/content-funnel`]: json(200, contentFunnel()) }) as never);
+    openApp(`${base}?tab=content`);
+    const table = within(await screen.findByRole('region', { name: 'Content and its sales' }));
+    const launch = table.getByText('reel-launch').closest('tr') as HTMLElement;
+    expect(launch).toHaveTextContent('Published Nov 3, 2026');
+    expect(launch).toHaveTextContent('Likes 11');
+    expect(launch).toHaveTextContent('Comments 4');
+    // A figure the platform did not return is left out, never shown as 0.
+    expect(launch).not.toHaveTextContent('Reach');
+    expect(launch).toHaveTextContent('Figures not synchronized yet');
+    expect(launch).toHaveTextContent('684');
+    expect(launch).toHaveTextContent('40.5');
+    expect(launch).toHaveTextContent('1,200.00');
+    expect(table.getByText('old-post').closest('tr')).toHaveTextContent('No synchronized post or video has this reference');
+    expect(table.getByText('Unknown').closest('tr')).toHaveTextContent('Not measured');
+
+    const revenue = card('Where the verified net went');
+    const figure = (label: string) => revenue.getByText(label).closest('div') as HTMLElement;
+    expect(figure('Verified net')).toHaveTextContent('1,600.00');
+    expect(figure('Credited to content')).toHaveTextContent('1,200.00');
+    expect(figure('Credited elsewhere')).toHaveTextContent('300.00');
+    expect(figure('Not credited yet')).toHaveTextContent('100.00');
+    expect(revenue.getByText('Captured').closest('li')).toHaveTextContent('1,700.00');
+    expect(revenue.getByText('The difference comes from attribution catching up with newer sales.')).toBeInTheDocument();
+
+    const stages = card('Steps not credited to content');
+    expect(stages.getByText('No booking source')).toBeInTheDocument();
+    expect(stages.getByText('Bookings are not credited to content.')).toBeInTheDocument();
+    expect(stages.getByText('Connect does not record which leads are qualified.')).toBeInTheDocument();
+    expect(stages.queryByText('0')).not.toBeInTheDocument();
+
+    const health = card('Tracking checks');
+    expect(health.getByText('Tracking sources that received no event').closest('li')).toHaveTextContent('Server events f4444444');
+    const forms = health.getByText('Form submissions that did not link to a visitor').closest('li') as HTMLElement;
+    expect(forms).toHaveTextContent('Tally f5555555: 2 with an unknown reference, 1 from another form');
+    expect(forms).toHaveTextContent('Some are expected');
+    expect(health.getByText('Accounts whose posts are not up to date').closest('li')).toHaveTextContent('Stale');
+    const links = health.getByText('Links without visits').closest('li') as HTMLElement;
+    expect(links).toHaveTextContent('Not measured');
+    expect(links).toHaveTextContent('Connect does not store link clicks, only the page views that follow them.');
+    expect(health.queryByText('Owners and Admins only')).not.toBeInTheDocument();
+  });
+
+  it('keeps the source checks to Owners and Admins and the sale values to financial access', async () => {
+    const whole = contentFunnel();
+    const withheld = contentFunnel({
+      finance: 'permission_unavailable',
+      totals: [{ ...funnel().totals[0], sales: { state: 'permission_unavailable', ledger: null, items: null } }],
+      revenue: { state: 'permission_unavailable', reason: null, ledger: null, items: null },
+      rows: whole.rows.map((row) => ({ ...row, sales: { state: 'permission_unavailable', items: null } })),
+      freshness: { ...whole.freshness, ledger: { state: 'permission_unavailable', ledger: null, updated_at: null, last_received_at: null } },
+      health: {
+        ...whole.health,
+        sources_without_events: { state: 'permission_unavailable', reason: null, total: null, items: null },
+        forms_with_failed_deliveries: { state: 'permission_unavailable', reason: null, total: null, items: null },
+      },
+    });
+    fakeApi(world({ [`${reports}/content-funnel`]: json(200, withheld) }) as never);
+    openApp(`${base}?tab=content`);
+    const table = within(await screen.findByRole('region', { name: 'Content and its sales' }));
+    expect(table.getByText('reel-launch').closest('tr')).toHaveTextContent('Needs financial access');
+    const health = card('Tracking checks');
+    for (const check of ['Tracking sources that received no event', 'Form submissions that did not link to a visitor']) {
+      expect(health.getByText(check).closest('li')).toHaveTextContent('Owners and Admins only');
+    }
+    expect(health.getAllByText('Owners and Admins only')).toHaveLength(2);
+    expect(health.getByText('Accounts whose posts are not up to date').closest('li')).toHaveTextContent('Stale');
+    expect(card('Where the verified net went').getByText('Sale values need financial access to this client.')).toBeInTheDocument();
+    expect(screen.queryByText(/1,200\.00|1,600\.00|1,700\.00/)).not.toBeInTheDocument();
+  });
+
+  it('is read without a comparison and offers its CSV without a kept export', async () => {
+    const server = fakeApi(world({ [`${reports}/content-funnel`]: json(200, contentFunnel()) }) as never);
+    const user = userEvent.setup();
+    openApp(`${base}?tab=content&compare=true`);
+    await screen.findByRole('region', { name: 'Content and its sales' });
+    const asked = new URL(server.sent(`${reports}/content-funnel`)[0]?.url ?? '').searchParams;
+    expect(asked.get('compare')).toBeNull();
+    expect(asked.get('model_version')).toBe(linear.id);
+    expect(screen.getByRole('button', { name: 'Download CSV' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save as export' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Compare with the previous period' })).not.toBeInTheDocument();
+    // The funnel keeps its comparison and its kept export.
+    await user.click(screen.getByRole('tab', { name: 'Funnel' }));
+    expect(await screen.findByRole('button', { name: 'Save as export' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Compare with the previous period' })).toBeInTheDocument();
   });
 });

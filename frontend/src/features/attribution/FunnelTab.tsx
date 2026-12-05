@@ -73,7 +73,8 @@ export function FunnelTab({ scope, version, group, onGroup }: FunnelTabProps) {
   );
 }
 
-function FunnelFigures({ report }: { report: FunnelReport }) {
+/** The steps of the funnel for the whole range; Content to sale (021-A7) shows the same totals. */
+export function FunnelFigures({ report }: { report: Pick<FunnelReport, 'totals'> }) {
   const intl = useIntl();
   const current = report.totals.find((total) => total.period === 'current');
   if (!current) return null;

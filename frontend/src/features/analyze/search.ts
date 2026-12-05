@@ -32,9 +32,10 @@ export function analyzeSearch(search: Record<string, unknown>): AnalyzeSearch {
 
 /**
  * The tabs of the Attribution page (D6 of the completion entry review); the first is the default.
- * People is the journey of one person (D6 of the entry review of the remaining screens).
+ * People is the journey of one person (D6 of the entry review of the remaining screens). Content
+ * to sale follows the funnel by content to the posts and videos and the verified net (021-A7).
  */
-export const attributionTabs = ['credit', 'funnel', 'roas', 'people'] as const;
+export const attributionTabs = ['credit', 'funnel', 'content', 'roas', 'people'] as const;
 export type AttributionTab = (typeof attributionTabs)[number];
 
 export const attributionGroups = ['campaign', 'content', 'link', 'recipient'] as const;

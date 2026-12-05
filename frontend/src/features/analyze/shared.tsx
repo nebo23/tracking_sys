@@ -6,7 +6,7 @@ import { FormattedMessage, useIntl, type IntlShape } from 'react-intl';
 import { connectionProvidersQuery, connectionsQuery, type Connection, type ConnectionProviderItem, type ProviderFamily } from '@/api/connections';
 import { describeError, isApiError, type ErrorMessage } from '@/api/errors';
 import type { ReportExport } from '@/api/reportDelivery';
-import { reportCsv, type Amount, type ReportFamily, type ReportScope } from '@/api/reports';
+import { exportable, reportCsv, type Amount, type CsvFamily, type ReportScope } from '@/api/reports';
 import { InlineSelect } from '@/components/Choice';
 import { Icon } from '@/components/Icon';
 import { ErrorNotice, Notice } from '@/components/Notice';
@@ -191,7 +191,7 @@ interface AnalyzeHeadProps {
   ranged?: boolean;
   onRange: (range: DayRange) => void;
   onCompare: (compare: boolean) => void;
-  csv?: { scope: ReportScope; family: ReportFamily; parameters: Record<string, string>; name: string } | null;
+  csv?: { scope: ReportScope; family: CsvFamily; parameters: Record<string, string>; name: string } | null;
   /** The last day the page's source has published, when it ends the ranges (D-132). */
   published?: string | null;
   children?: ReactNode;
@@ -236,7 +236,7 @@ export function AnalyzeHead({ title, lead, range, compare, comparable = true, ra
             </button>
           ) : null}
           {/* The same report, kept for a few days and downloaded again from Reports (016-C). */}
-          {csv ? <SaveExportButton choice={csv} onSaved={setSaved} /> : null}
+          {csv && exportable(csv.family) ? <SaveExportButton choice={{ ...csv, family: csv.family }} onSaved={setSaved} /> : null}
         </div>
       </div>
       <ErrorNotice message={problem} />
