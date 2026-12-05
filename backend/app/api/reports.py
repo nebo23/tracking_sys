@@ -30,6 +30,7 @@ from app.reporting.common import PageRequest, ReportError
 from app.reporting.csv_export import FILENAMES, report_csv
 from app.security import now_utc
 from app.services.access import Principal, resolve_scope
+from app.services.connectors import can_manage
 from app.services.reporting import (
     FINANCE_SPLIT,
     PERMISSIONS,
@@ -52,6 +53,7 @@ ALLOWED = {
     "attribution": COMMON | {"group_by", "view", "model_version"},
     "roas": COMMON | {"connection_id", "level", "model_version"},
     "funnel": COMMON | {"group_by", "model_version"},
+    "content_funnel": (COMMON - {"compare"}) | {"model_version"},
 }
 Revision = Annotated[str, Query(pattern=r"^[0-9a-f]{64}$")]
 Page = Annotated[int, Query(ge=1, le=100_000)]
@@ -778,6 +780,212 @@ class FunnelReportResult(Output):
     dependencies: list[Dependency]
 
 
+# --- content funnel (021-A7) -----------------------------------------------------------------
+
+
+class ContentFunnelBases(Output):
+    visits: Literal["received_date"]
+    leads: Literal["conversion_date"]
+    sales: Literal["conversion_date"]
+    revenue: Literal["conversion_date"]
+    social: Literal["latest_lifetime"]
+    bookings: Literal["first_received_date"]
+
+
+class ContentFunnelMeasure(Output):
+    metric: str
+    unit: str
+    metric_class: str
+    value: int | float | None
+    availability: Literal["available", "missing", "unsupported"]
+    reason: str | None
+    provisional: bool
+    definition_since: CalendarDate | None
+    observed_at: datetime | None
+    fetched_at: datetime | None
+
+
+class ContentFunnelItem(Output):
+    connection_id: UUID
+    provider: str
+    stream: str
+    content_id: str
+    product_type: str | None
+    published_at: datetime | None
+    published_date: CalendarDate | None
+    day_zone: str
+    measures: list[ContentFunnelMeasure]
+
+
+class ContentFunnelRow(Output):
+    recipient: Literal["campaign", "direct", "unknown"]
+    group_ref: str | None
+    registered: bool | None
+    content_items: list[ContentFunnelItem] | None
+    visits: FunnelVisits
+    leads: CreditLeads | None
+    sales: CreditSales | None
+
+
+class ContentFunnelRevenueItem(Output):
+    currency: str
+    exponent: int
+    captured: Amount
+    refunded: Amount
+    charged_back: Amount
+    reversed: Amount
+    corrected: Amount
+    ledger_net: Amount
+    content_credit: Amount
+    unassigned_credit: Amount
+    unreconciled: Amount
+    state: Literal["reconciled", "difference"]
+    reason: str | None
+
+
+class ContentFunnelRevenue(Output):
+    state: Literal["available", "permission_unavailable", "not_ready", "unavailable"]
+    reason: str | None
+    ledger: Literal["available", "unavailable", "none"] | None
+    items: list[ContentFunnelRevenueItem] | None
+
+
+class ContentFunnelStageState(Output):
+    state: Literal["unsupported", "unavailable"]
+    reason: str
+
+
+class ContentFunnelBookings(Output):
+    state: Literal["available", "no_source"]
+    count: int | None
+    by_content: ContentFunnelStageState
+
+
+class ContentFunnelStages(Output):
+    bookings: ContentFunnelBookings
+    qualified_leads: ContentFunnelStageState
+
+
+class ContentFunnelLedgerFreshness(Output):
+    state: Literal["available", "permission_unavailable"]
+    ledger: Literal["available", "unavailable", "none"] | None
+    updated_at: datetime | None
+    last_received_at: datetime | None
+
+
+class ContentFunnelStream(Output):
+    stream: str
+    freshness: Literal["fresh", "stale", "never_synced"]
+    freshness_hours: int
+    last_stream_success_at: datetime | None
+    complete_through: datetime | None
+
+
+class ContentFunnelConnection(Output):
+    connection_id: UUID
+    provider: str
+    status: str
+    day_zone: str
+    last_successful_sync_at: datetime | None
+    streams: list[ContentFunnelStream]
+
+
+class ContentFunnelFreshness(Output):
+    ledger: ContentFunnelLedgerFreshness
+    connections: list[ContentFunnelConnection]
+
+
+class ContentFunnelQuietSource(Output):
+    source_id: UUID
+    kind: Literal["browser", "webhook"]
+
+
+class ContentFunnelDeliveryCount(Output):
+    outcome: Literal["applied", "invalid"]
+    reason: str | None
+    count: int
+
+
+class ContentFunnelFailedForm(Output):
+    source_id: UUID
+    kind: Literal["tally", "typeform", "clickfunnels"]
+    deliveries: list[ContentFunnelDeliveryCount]
+
+
+class ContentFunnelStaleStream(Output):
+    stream: str
+    freshness: Literal["stale", "never_synced"]
+    last_stream_success_at: datetime | None
+
+
+class ContentFunnelStaleConnection(Output):
+    connection_id: UUID
+    provider: str
+    status: str
+    streams: list[ContentFunnelStaleStream]
+
+
+class ContentFunnelSourcesCheck(Output):
+    state: Literal["available", "permission_unavailable"]
+    reason: None
+    total: int | None
+    items: list[ContentFunnelQuietSource] | None
+
+
+class ContentFunnelFormsCheck(Output):
+    state: Literal["available", "permission_unavailable"]
+    reason: None
+    total: int | None
+    items: list[ContentFunnelFailedForm] | None
+
+
+class ContentFunnelConnectionsCheck(Output):
+    state: Literal["available"]
+    reason: None
+    total: int
+    items: list[ContentFunnelStaleConnection]
+
+
+class ContentFunnelUnsupportedCheck(Output):
+    state: Literal["unsupported"]
+    reason: Literal["redirect_clicks_not_stored"]
+    total: None
+    items: None
+
+
+class ContentFunnelHealth(Output):
+    sources_without_events: ContentFunnelSourcesCheck
+    forms_with_failed_deliveries: ContentFunnelFormsCheck
+    stale_connections: ContentFunnelConnectionsCheck
+    links_without_visits: ContentFunnelUnsupportedCheck
+
+
+class ContentFunnelReportResult(Output):
+    contract_version: str
+    family: Literal["content_funnel"]
+    client_id: UUID
+    period: PeriodView
+    comparison_period: None
+    day_zone: Literal["UTC"]
+    basis: Literal["conversion_date"]
+    bases: ContentFunnelBases
+    generated_at: datetime
+    revision: str
+    model_version: ReportModelVersion | None
+    attribution: AttributionFreshness
+    finance: Literal["available", "permission_unavailable"]
+    values: ValuesState
+    totals: list[FunnelTotal]
+    comparison: None
+    revenue: ContentFunnelRevenue
+    stages: ContentFunnelStages
+    freshness: ContentFunnelFreshness
+    health: ContentFunnelHealth
+    rows: list[ContentFunnelRow]
+    page: PageView
+    dependencies: list[Dependency]
+
+
 MODELS = {
     "social": SocialReportResult,
     "spend": SpendReportResult,
@@ -785,6 +993,7 @@ MODELS = {
     "attribution": AttributionReportResult,
     "roas": RoasReportResult,
     "funnel": FunnelReportResult,
+    "content_funnel": ContentFunnelReportResult,
 }
 
 
@@ -812,6 +1021,8 @@ def _serve(
     state = request.app.state
     access = resolve_scope(session, principal, agency_id, client_id, PERMISSIONS[query.family])
     finance = False
+    # 021-A7: the source-level health checks are for Owners and Admins, as the source lists are.
+    manage = query.family == "content_funnel" and can_manage(session, principal, agency_id)
     if query.family in FINANCE_SPLIT:
         # Lead credit and visits need client:read only; sale values need finance:read too.
         try:
@@ -822,7 +1033,7 @@ def _serve(
     request_page = None if output == "csv" else PageRequest(page, page_size)
     now = now_utc()
     report: Report = build_report(
-        state.engine, state.connector_providers, access, query, now, finance=finance
+        state.engine, state.connector_providers, access, query, now, finance=finance, manage=manage
     )
     check_revision(report, expected, request_page)
     if request_page is None:
@@ -1076,6 +1287,45 @@ def funnel_report(
         compare is not None,
         group_by=group_by,
         model_version=model_version,
+    )
+    query.periods()
+    return _serve(
+        request,
+        session,
+        principal,
+        agency_id,
+        client_id,
+        query,
+        format,
+        page,
+        page_size,
+        expected_revision,
+    )
+
+
+# Content to sale (021-A7, D-122 GP-05): the funnel by content with each content group's
+# synchronized items and their native lifetime values, the split of the period's verified net,
+# the client's stages and the tracking-health checks. JSON and direct CSV only.
+@router.get(
+    f"{BASE}/content-funnel", response_model=ContentFunnelReportResult, responses=CSV_RESPONSE
+)
+def content_funnel_report(
+    agency_id: UUID,
+    client_id: UUID,
+    request: Request,
+    session: SessionDep,
+    principal: ReaderDep,
+    start: Annotated[CalendarDate, Query()],
+    end: Annotated[CalendarDate, Query()],
+    model_version: Annotated[UUID | None, Query()] = None,
+    page: Page = 1,
+    page_size: PageSize = 100,
+    expected_revision: Revision | None = None,
+    format: Format = "json",
+) -> Any:
+    _strict(request, "content_funnel", format)
+    query = ReportQuery(
+        "content_funnel", start, end, False, group_by="content", model_version=model_version
     )
     query.periods()
     return _serve(

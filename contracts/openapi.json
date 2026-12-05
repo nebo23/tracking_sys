@@ -25855,6 +25855,238 @@
         }
       }
     },
+    "/agencies/{agency_id}/clients/{client_id}/reports/content-funnel": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "Content Funnel Report",
+        "operationId": "content_funnel_report_agencies__agency_id__clients__client_id__reports_content_funnel_get",
+        "security": [
+          {
+            "ServiceKey": []
+          },
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SecureSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "agency_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Agency Id"
+            }
+          },
+          {
+            "name": "client_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Client Id"
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Start"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "End"
+            }
+          },
+          {
+            "name": "model_version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model Version"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Page Size"
+            }
+          },
+          {
+            "name": "expected_revision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Expected Revision"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "type": "string",
+              "default": "json",
+              "title": "Format"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The report as JSON, or as a CSV attachment with format=csv.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentFunnelReportResult"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/agencies/{agency_id}/clients/{client_id}/report-exports": {
       "post": {
         "tags": [
@@ -38417,6 +38649,1188 @@
           "published_at"
         ],
         "title": "ConsumerView"
+      },
+      "ContentFunnelBases": {
+        "properties": {
+          "visits": {
+            "type": "string",
+            "const": "received_date",
+            "title": "Visits"
+          },
+          "leads": {
+            "type": "string",
+            "const": "conversion_date",
+            "title": "Leads"
+          },
+          "sales": {
+            "type": "string",
+            "const": "conversion_date",
+            "title": "Sales"
+          },
+          "revenue": {
+            "type": "string",
+            "const": "conversion_date",
+            "title": "Revenue"
+          },
+          "social": {
+            "type": "string",
+            "const": "latest_lifetime",
+            "title": "Social"
+          },
+          "bookings": {
+            "type": "string",
+            "const": "first_received_date",
+            "title": "Bookings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "visits",
+          "leads",
+          "sales",
+          "revenue",
+          "social",
+          "bookings"
+        ],
+        "title": "ContentFunnelBases"
+      },
+      "ContentFunnelBookings": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "available",
+              "no_source"
+            ],
+            "title": "State"
+          },
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
+          },
+          "by_content": {
+            "$ref": "#/components/schemas/ContentFunnelStageState"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "count",
+          "by_content"
+        ],
+        "title": "ContentFunnelBookings"
+      },
+      "ContentFunnelConnection": {
+        "properties": {
+          "connection_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Connection Id"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "day_zone": {
+            "type": "string",
+            "title": "Day Zone"
+          },
+          "last_successful_sync_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Successful Sync At"
+          },
+          "streams": {
+            "items": {
+              "$ref": "#/components/schemas/ContentFunnelStream"
+            },
+            "type": "array",
+            "title": "Streams"
+          }
+        },
+        "type": "object",
+        "required": [
+          "connection_id",
+          "provider",
+          "status",
+          "day_zone",
+          "last_successful_sync_at",
+          "streams"
+        ],
+        "title": "ContentFunnelConnection"
+      },
+      "ContentFunnelConnectionsCheck": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "const": "available",
+            "title": "State"
+          },
+          "reason": {
+            "type": "null",
+            "title": "Reason"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ContentFunnelStaleConnection"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "reason",
+          "total",
+          "items"
+        ],
+        "title": "ContentFunnelConnectionsCheck"
+      },
+      "ContentFunnelDeliveryCount": {
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "applied",
+              "invalid"
+            ],
+            "title": "Outcome"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "outcome",
+          "reason",
+          "count"
+        ],
+        "title": "ContentFunnelDeliveryCount"
+      },
+      "ContentFunnelFailedForm": {
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Source Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "tally",
+              "typeform",
+              "clickfunnels"
+            ],
+            "title": "Kind"
+          },
+          "deliveries": {
+            "items": {
+              "$ref": "#/components/schemas/ContentFunnelDeliveryCount"
+            },
+            "type": "array",
+            "title": "Deliveries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_id",
+          "kind",
+          "deliveries"
+        ],
+        "title": "ContentFunnelFailedForm"
+      },
+      "ContentFunnelFormsCheck": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "available",
+              "permission_unavailable"
+            ],
+            "title": "State"
+          },
+          "reason": {
+            "type": "null",
+            "title": "Reason"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "items": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ContentFunnelFailedForm"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "reason",
+          "total",
+          "items"
+        ],
+        "title": "ContentFunnelFormsCheck"
+      },
+      "ContentFunnelFreshness": {
+        "properties": {
+          "ledger": {
+            "$ref": "#/components/schemas/ContentFunnelLedgerFreshness"
+          },
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/ContentFunnelConnection"
+            },
+            "type": "array",
+            "title": "Connections"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ledger",
+          "connections"
+        ],
+        "title": "ContentFunnelFreshness"
+      },
+      "ContentFunnelHealth": {
+        "properties": {
+          "sources_without_events": {
+            "$ref": "#/components/schemas/ContentFunnelSourcesCheck"
+          },
+          "forms_with_failed_deliveries": {
+            "$ref": "#/components/schemas/ContentFunnelFormsCheck"
+          },
+          "stale_connections": {
+            "$ref": "#/components/schemas/ContentFunnelConnectionsCheck"
+          },
+          "links_without_visits": {
+            "$ref": "#/components/schemas/ContentFunnelUnsupportedCheck"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sources_without_events",
+          "forms_with_failed_deliveries",
+          "stale_connections",
+          "links_without_visits"
+        ],
+        "title": "ContentFunnelHealth"
+      },
+      "ContentFunnelItem": {
+        "properties": {
+          "connection_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Connection Id"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "stream": {
+            "type": "string",
+            "title": "Stream"
+          },
+          "content_id": {
+            "type": "string",
+            "title": "Content Id"
+          },
+          "product_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Type"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "published_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Date"
+          },
+          "day_zone": {
+            "type": "string",
+            "title": "Day Zone"
+          },
+          "measures": {
+            "items": {
+              "$ref": "#/components/schemas/ContentFunnelMeasure"
+            },
+            "type": "array",
+            "title": "Measures"
+          }
+        },
+        "type": "object",
+        "required": [
+          "connection_id",
+          "provider",
+          "stream",
+          "content_id",
+          "product_type",
+          "published_at",
+          "published_date",
+          "day_zone",
+          "measures"
+        ],
+        "title": "ContentFunnelItem"
+      },
+      "ContentFunnelLedgerFreshness": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "available",
+              "permission_unavailable"
+            ],
+            "title": "State"
+          },
+          "ledger": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "available",
+                  "unavailable",
+                  "none"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ledger"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "last_received_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Received At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "ledger",
+          "updated_at",
+          "last_received_at"
+        ],
+        "title": "ContentFunnelLedgerFreshness"
+      },
+      "ContentFunnelMeasure": {
+        "properties": {
+          "metric": {
+            "type": "string",
+            "title": "Metric"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "metric_class": {
+            "type": "string",
+            "title": "Metric Class"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "availability": {
+            "type": "string",
+            "enum": [
+              "available",
+              "missing",
+              "unsupported"
+            ],
+            "title": "Availability"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "provisional": {
+            "type": "boolean",
+            "title": "Provisional"
+          },
+          "definition_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Definition Since"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "fetched_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fetched At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "metric",
+          "unit",
+          "metric_class",
+          "value",
+          "availability",
+          "reason",
+          "provisional",
+          "definition_since",
+          "observed_at",
+          "fetched_at"
+        ],
+        "title": "ContentFunnelMeasure"
+      },
+      "ContentFunnelQuietSource": {
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Source Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "browser",
+              "webhook"
+            ],
+            "title": "Kind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_id",
+          "kind"
+        ],
+        "title": "ContentFunnelQuietSource"
+      },
+      "ContentFunnelReportResult": {
+        "properties": {
+          "contract_version": {
+            "type": "string",
+            "title": "Contract Version"
+          },
+          "family": {
+            "type": "string",
+            "const": "content_funnel",
+            "title": "Family"
+          },
+          "client_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Client Id"
+          },
+          "period": {
+            "$ref": "#/components/schemas/PeriodView"
+          },
+          "comparison_period": {
+            "type": "null",
+            "title": "Comparison Period"
+          },
+          "day_zone": {
+            "type": "string",
+            "const": "UTC",
+            "title": "Day Zone"
+          },
+          "basis": {
+            "type": "string",
+            "const": "conversion_date",
+            "title": "Basis"
+          },
+          "bases": {
+            "$ref": "#/components/schemas/ContentFunnelBases"
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "revision": {
+            "type": "string",
+            "title": "Revision"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportModelVersion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attribution": {
+            "$ref": "#/components/schemas/AttributionFreshness"
+          },
+          "finance": {
+            "type": "string",
+            "enum": [
+              "available",
+              "permission_unavailable"
+            ],
+            "title": "Finance"
+          },
+          "values": {
+            "$ref": "#/components/schemas/ValuesState"
+          },
+          "totals": {
+            "items": {
+              "$ref": "#/components/schemas/FunnelTotal"
+            },
+            "type": "array",
+            "title": "Totals"
+          },
+          "comparison": {
+            "type": "null",
+            "title": "Comparison"
+          },
+          "revenue": {
+            "$ref": "#/components/schemas/ContentFunnelRevenue"
+          },
+          "stages": {
+            "$ref": "#/components/schemas/ContentFunnelStages"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/ContentFunnelFreshness"
+          },
+          "health": {
+            "$ref": "#/components/schemas/ContentFunnelHealth"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ContentFunnelRow"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageView"
+          },
+          "dependencies": {
+            "items": {
+              "$ref": "#/components/schemas/Dependency"
+            },
+            "type": "array",
+            "title": "Dependencies"
+          }
+        },
+        "type": "object",
+        "required": [
+          "contract_version",
+          "family",
+          "client_id",
+          "period",
+          "comparison_period",
+          "day_zone",
+          "basis",
+          "bases",
+          "generated_at",
+          "revision",
+          "model_version",
+          "attribution",
+          "finance",
+          "values",
+          "totals",
+          "comparison",
+          "revenue",
+          "stages",
+          "freshness",
+          "health",
+          "rows",
+          "page",
+          "dependencies"
+        ],
+        "title": "ContentFunnelReportResult"
+      },
+      "ContentFunnelRevenue": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "available",
+              "permission_unavailable",
+              "not_ready",
+              "unavailable"
+            ],
+            "title": "State"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "ledger": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "available",
+                  "unavailable",
+                  "none"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ledger"
+          },
+          "items": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ContentFunnelRevenueItem"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "reason",
+          "ledger",
+          "items"
+        ],
+        "title": "ContentFunnelRevenue"
+      },
+      "ContentFunnelRevenueItem": {
+        "properties": {
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "exponent": {
+            "type": "integer",
+            "title": "Exponent"
+          },
+          "captured": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "refunded": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "charged_back": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "reversed": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "corrected": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "ledger_net": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "content_credit": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "unassigned_credit": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "unreconciled": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "reconciled",
+              "difference"
+            ],
+            "title": "State"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "currency",
+          "exponent",
+          "captured",
+          "refunded",
+          "charged_back",
+          "reversed",
+          "corrected",
+          "ledger_net",
+          "content_credit",
+          "unassigned_credit",
+          "unreconciled",
+          "state",
+          "reason"
+        ],
+        "title": "ContentFunnelRevenueItem"
+      },
+      "ContentFunnelRow": {
+        "properties": {
+          "recipient": {
+            "type": "string",
+            "enum": [
+              "campaign",
+              "direct",
+              "unknown"
+            ],
+            "title": "Recipient"
+          },
+          "group_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Ref"
+          },
+          "registered": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registered"
+          },
+          "content_items": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ContentFunnelItem"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Items"
+          },
+          "visits": {
+            "$ref": "#/components/schemas/FunnelVisits"
+          },
+          "leads": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CreditLeads"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sales": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CreditSales"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "recipient",
+          "group_ref",
+          "registered",
+          "content_items",
+          "visits",
+          "leads",
+          "sales"
+        ],
+        "title": "ContentFunnelRow"
+      },
+      "ContentFunnelSourcesCheck": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "available",
+              "permission_unavailable"
+            ],
+            "title": "State"
+          },
+          "reason": {
+            "type": "null",
+            "title": "Reason"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "items": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ContentFunnelQuietSource"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "reason",
+          "total",
+          "items"
+        ],
+        "title": "ContentFunnelSourcesCheck"
+      },
+      "ContentFunnelStageState": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "unsupported",
+              "unavailable"
+            ],
+            "title": "State"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "reason"
+        ],
+        "title": "ContentFunnelStageState"
+      },
+      "ContentFunnelStages": {
+        "properties": {
+          "bookings": {
+            "$ref": "#/components/schemas/ContentFunnelBookings"
+          },
+          "qualified_leads": {
+            "$ref": "#/components/schemas/ContentFunnelStageState"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bookings",
+          "qualified_leads"
+        ],
+        "title": "ContentFunnelStages"
+      },
+      "ContentFunnelStaleConnection": {
+        "properties": {
+          "connection_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Connection Id"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "streams": {
+            "items": {
+              "$ref": "#/components/schemas/ContentFunnelStaleStream"
+            },
+            "type": "array",
+            "title": "Streams"
+          }
+        },
+        "type": "object",
+        "required": [
+          "connection_id",
+          "provider",
+          "status",
+          "streams"
+        ],
+        "title": "ContentFunnelStaleConnection"
+      },
+      "ContentFunnelStaleStream": {
+        "properties": {
+          "stream": {
+            "type": "string",
+            "title": "Stream"
+          },
+          "freshness": {
+            "type": "string",
+            "enum": [
+              "stale",
+              "never_synced"
+            ],
+            "title": "Freshness"
+          },
+          "last_stream_success_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Stream Success At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stream",
+          "freshness",
+          "last_stream_success_at"
+        ],
+        "title": "ContentFunnelStaleStream"
+      },
+      "ContentFunnelStream": {
+        "properties": {
+          "stream": {
+            "type": "string",
+            "title": "Stream"
+          },
+          "freshness": {
+            "type": "string",
+            "enum": [
+              "fresh",
+              "stale",
+              "never_synced"
+            ],
+            "title": "Freshness"
+          },
+          "freshness_hours": {
+            "type": "integer",
+            "title": "Freshness Hours"
+          },
+          "last_stream_success_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Stream Success At"
+          },
+          "complete_through": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complete Through"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stream",
+          "freshness",
+          "freshness_hours",
+          "last_stream_success_at",
+          "complete_through"
+        ],
+        "title": "ContentFunnelStream"
+      },
+      "ContentFunnelUnsupportedCheck": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "const": "unsupported",
+            "title": "State"
+          },
+          "reason": {
+            "type": "string",
+            "const": "redirect_clicks_not_stored",
+            "title": "Reason"
+          },
+          "total": {
+            "type": "null",
+            "title": "Total"
+          },
+          "items": {
+            "type": "null",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "reason",
+          "total",
+          "items"
+        ],
+        "title": "ContentFunnelUnsupportedCheck"
       },
       "ContentInput": {
         "properties": {

@@ -471,10 +471,7 @@ def roas_csv(body: Mapping[str, Any], rows: Iterable[Mapping[str, Any]], total_r
     return builder.encode()
 
 
-def funnel_csv(
-    body: Mapping[str, Any], rows: Iterable[Mapping[str, Any]], total_rows: int
-) -> bytes:
-    builder = _builder(body, body["group_by"])
+def _funnel_head(builder: CsvBuilder, body: Mapping[str, Any]) -> None:
     _metadata(builder, body)
     for stage, basis in body["bases"].items():
         builder.add("metadata", metric="stage_basis", source=stage, detail=basis)
@@ -548,19 +545,30 @@ def funnel_csv(
             )
             for metric in ("sale_conversions", "associated", "unassociated"):
                 builder.add("total", **money_cells, metric=metric, count=entry[metric])
+
+
+def _funnel_row(builder: CsvBuilder, cells: Mapping[str, object], row: Mapping[str, Any]) -> None:
+    visits = row["visits"]
+    builder.add(
+        "value",
+        **cells,
+        metric="tracked_visits",
+        availability=visits["state"],
+        count=visits["count"],
+    )
+    credit_values(builder, cells, row["sales"], row["leads"])
+
+
+def funnel_csv(
+    body: Mapping[str, Any], rows: Iterable[Mapping[str, Any]], total_rows: int
+) -> bytes:
+    builder = _builder(body, body["group_by"])
+    _funnel_head(builder, body)
     comparison(builder, body.get("comparison") or (), "funnel")
     builder.reserve(total_rows)
     for row in rows:
         cells = group_cells(body, row)
-        visits = row["visits"]
-        builder.add(
-            "value",
-            **cells,
-            metric="tracked_visits",
-            availability=visits["state"],
-            count=visits["count"],
-        )
-        credit_values(builder, cells, row["sales"], row["leads"])
+        _funnel_row(builder, cells, row)
         for item in row["content_items"] or ():
             builder.add(
                 "value",
@@ -574,4 +582,183 @@ def funnel_csv(
     return builder.encode()
 
 
-SERIALIZERS = {"attribution": attribution_csv, "roas": roas_csv, "funnel": funnel_csv}
+REVENUE_VALUES = (
+    "captured",
+    "refunded",
+    "charged_back",
+    "reversed",
+    "corrected",
+    "ledger_net",
+    "content_credit",
+    "unassigned_credit",
+    "unreconciled",
+)
+
+
+def _content_blocks(builder: CsvBuilder, body: Mapping[str, Any]) -> None:
+    cells = _period_cells(body, "current")
+    revenue = body["revenue"]
+    builder.add(
+        "total",
+        **cells,
+        source="revenue",
+        metric="revenue",
+        status=revenue["state"],
+        reason=revenue["reason"],
+        detail=revenue["ledger"],
+    )
+    for item in revenue["items"] or ():
+        money_cells = {
+            **cells,
+            "source": "revenue",
+            "currency": item["currency"],
+            "exponent": item["exponent"],
+        }
+        for name in REVENUE_VALUES:
+            builder.add("total", **money_cells, metric=name, unit="money", **money(item[name]))
+        builder.add(
+            "total",
+            **money_cells,
+            metric="reconciliation",
+            status=item["state"],
+            reason=item["reason"],
+        )
+    bookings = body["stages"]["bookings"]
+    builder.add(
+        "total",
+        **cells,
+        source="bookings",
+        metric="bookings",
+        status=bookings["state"],
+        count=bookings["count"],
+    )
+    for source, metric, block in (
+        ("bookings", "bookings_by_content", bookings["by_content"]),
+        ("qualified_leads", "qualified_leads", body["stages"]["qualified_leads"]),
+    ):
+        builder.add(
+            "total",
+            **cells,
+            source=source,
+            metric=metric,
+            status=block["state"],
+            reason=block["reason"],
+        )
+    ledger = body["freshness"]["ledger"]
+    builder.add(
+        "status",
+        source="ledger",
+        metric="ledger_updated_at",
+        status=ledger["state"],
+        detail=ledger["ledger"],
+        timestamp=ledger["updated_at"],
+    )
+    builder.add(
+        "status",
+        source="ledger",
+        metric="ledger_last_received_at",
+        status=ledger["state"],
+        timestamp=ledger["last_received_at"],
+    )
+    for connection in body["freshness"]["connections"]:
+        for stream in connection["streams"]:
+            stream_cells = {
+                "source": connection["provider"],
+                "connection_id": connection["connection_id"],
+                "detail": stream["stream"],
+            }
+            builder.add(
+                "status",
+                **stream_cells,
+                metric="stream_freshness",
+                status=stream["freshness"],
+                timestamp=stream["last_stream_success_at"],
+            )
+            builder.add(
+                "status",
+                **stream_cells,
+                metric="stream_complete_through",
+                timestamp=stream["complete_through"],
+            )
+    health = body["health"]
+    for name in (
+        "sources_without_events",
+        "forms_with_failed_deliveries",
+        "stale_connections",
+        "links_without_visits",
+    ):
+        check = health[name]
+        builder.add(
+            "status",
+            source="health",
+            metric=name,
+            status=check["state"],
+            reason=check["reason"],
+            count=check["total"],
+        )
+    for item in health["sources_without_events"]["items"] or ():
+        builder.add(
+            "status",
+            source="health",
+            metric="source_without_events",
+            object_id=item["source_id"],
+            detail=item["kind"],
+        )
+    for item in health["forms_with_failed_deliveries"]["items"] or ():
+        for entry in item["deliveries"]:
+            builder.add(
+                "status",
+                source="health",
+                metric="form_delivery",
+                object_id=item["source_id"],
+                detail=item["kind"],
+                status=entry["outcome"],
+                reason=entry["reason"],
+                count=entry["count"],
+            )
+    for item in health["stale_connections"]["items"]:
+        for stream in item["streams"]:
+            builder.add(
+                "status",
+                source=item["provider"],
+                metric="stale_stream",
+                connection_id=item["connection_id"],
+                detail=stream["stream"],
+                status=stream["freshness"],
+                timestamp=stream["last_stream_success_at"],
+            )
+
+
+# The content funnel (021-A7): the funnel by content, then one identity line per item. Credit
+# is written once per row, and an item line carries no amount and no native value (those stay
+# in the social report's CSV).
+def content_funnel_csv(
+    body: Mapping[str, Any], rows: Iterable[Mapping[str, Any]], total_rows: int
+) -> bytes:
+    builder = _builder(body, "content")
+    _funnel_head(builder, body)
+    _content_blocks(builder, body)
+    builder.reserve(total_rows)
+    for row in rows:
+        cells = group_cells(body, row)
+        _funnel_row(builder, cells, row)
+        for item in row["content_items"] or ():
+            builder.add(
+                "value",
+                **cells,
+                metric="content_item",
+                connection_id=item["connection_id"],
+                object_id=item["content_id"],
+                source=item["provider"],
+                detail=item["stream"],
+                timestamp=item["published_at"],
+            )
+    return builder.encode()
+
+
+SERIALIZERS = {
+    "attribution": attribution_csv,
+    "roas": roas_csv,
+    "funnel": funnel_csv,
+    "content_funnel": content_funnel_csv,
+}
