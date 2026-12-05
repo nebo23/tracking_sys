@@ -89,7 +89,8 @@ async function clientWithFacts(testInfo: TestInfo) {
   return { owner, base: `/agencies/${agencyId}/clients/${clientId}`, days: `from=${analyzeDays.from}&to=${analyzeDays.to}&compare=true` };
 }
 
-// The pages of Analyze (018-C) and the three tabs of Attribution (018-E), with the days that hold the facts.
+// The pages of Analyze (018-C) and the report tabs of Attribution (018-E, and Content to sale of
+// 021-A7), with the days that hold the facts.
 const analyzePages = [
   ['', 'overview'],
   ['/content', 'content'],
@@ -97,6 +98,7 @@ const analyzePages = [
   ['/ad-spend', 'ad spend'],
   ['/attribution', 'attribution credit'],
   ['/attribution?tab=funnel', 'attribution funnel'],
+  ['/attribution?tab=content', 'attribution content to sale'],
   ['/attribution?tab=roas', 'attribution return on ad spend'],
 ] as const;
 
