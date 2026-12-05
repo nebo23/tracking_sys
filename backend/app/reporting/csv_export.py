@@ -42,6 +42,7 @@ FILENAMES = {
     "attribution": "report-attribution.csv",
     "roas": "report-roas.csv",
     "funnel": "report-funnel.csv",
+    "content_funnel": "report-content-funnel.csv",
 }
 TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:|/+-]{0,127}")
 DECIMAL = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?")
