@@ -107,6 +107,8 @@ def pay(authenticated_world, api):
     def deliver(source, body, secret=SECRET, at=None, headers=None, settings=None, message=None):
         raw = json.dumps(body).encode()
         client = public if settings is None else api.new_client(settings)
+        # Every live confirmation goes to the fake production API, never to Whop.
+        client.app.state.whop_transport = live_reader
         signed = sign(raw, secret, at, message) if headers is None else headers
         return client.post(
             source["callback_path"],
@@ -634,19 +636,112 @@ def test_a62_12_the_downgrade_refuses_stored_whop_state(pay):
         )
 
 
-def test_setup_from_an_empty_secret_and_reject_mislabelled_live_credentials(pay):
-    source = _source(pay, webhook_secret=None, api_key=SANDBOX_KEY)
+def test_a62_14_a_source_added_without_its_secret_waits_for_it_before_it_turns_on(pay):
+    source = _source(pay, webhook_secret=None, environment="sandbox", api_key=SANDBOX_KEY)
     assert source["status"] == "disabled"
+    assert source["callback_path"].startswith("/payments/whop/callback/ppk_")
+    with Session(pay.w.db.migration) as session:
+        purposes = session.scalars(
+            select(PaymentSourceSecret.purpose).where(
+                PaymentSourceSecret.source_id == UUID(source["id"])
+            )
+        ).all()
+    assert purposes == ["read"]
     target = pay.sources() + "/" + source["id"]
     body = event("payment.succeeded", payment(1))
+    # Nothing is received while the source has no secret and is off.
     assert pay.deliver(source, body).status_code == 401
-    assert pay.browser().patch(target, json={"status": "active"}).status_code == 409
+    refused = pay.browser().patch(target, json={"status": "active"})
+    assert (refused.status_code, refused.json()) == (409, {"error": "webhook_secret_required"})
+    saved = pay.browser().put(target + "/whop-keys", json={"webhook_secret": SECRET})
+    assert saved.status_code == 200, saved.text
+    turned = pay.browser().patch(target, json={"status": "active"})
+    assert (turned.status_code, turned.json()["status"]) == (200, "active")
+    assert pay.deliver(source, body).status_code == 200
+    assert pay.diagnostics() == [("test_mode", None)] and pay.evidence() == []
+
+
+def test_a62_15_a_live_source_with_a_key_that_production_refuses_posts_nothing_until_fixed(pay):
+    source = _source(pay, webhook_secret=None, api_key=SANDBOX_KEY)
+    target = pay.sources() + "/" + source["id"]
     assert (
         pay.browser().put(target + "/whop-keys", json={"webhook_secret": SECRET}).status_code == 200
     )
     assert pay.browser().patch(target, json={"status": "active"}).status_code == 200
-    assert pay.deliver(source, body).status_code == 503
-    assert pay.evidence() == []
+    body = event("payment.succeeded", payment(1))
+    refused = pay.deliver(source, body)
+    assert (refused.status_code, refused.json()) == (503, {"error": "read_key_rejected"})
+    assert pay.evidence() == [] and pay.diagnostics() == []
     assert pay.browser().put(target + "/whop-keys", json={"api_key": KEY}).status_code == 200
     assert pay.deliver(source, body).status_code == 200
     assert len(pay.evidence()) == 1
+
+
+def test_a62_16_a_live_sale_is_read_through_and_posts_once_across_an_outage(pay):
+    source = _source(pay)
+    calls = len(pay.live_reader.calls)
+    # The signed event says 999.00; production's copy says 125.00, and production decides.
+    body = event("payment.succeeded", payment(5, total="999.00"))
+    pay.live_reader.fail_next(503)
+    outage = pay.deliver(source, body)
+    assert (outage.status_code, outage.json()) == (503, {"error": "provider_unavailable"})
+    assert pay.evidence() == [] and pay.diagnostics() == []
+    # Whop delivers the same event again; the retry posts once, and later retries store nothing.
+    for _ in range(3):
+        assert pay.deliver(source, body).status_code == 200
+    [row] = pay.evidence()
+    assert (row.kind, row.operation_id, row.amount_minor) == ("sale", "pay_0000000000000005", 12500)
+    assert pay.diagnostics() == [("stored", None), ("duplicate", None), ("duplicate", None)]
+    requests = pay.live_reader.calls[calls:]
+    assert len(requests) == 4
+    assert all(url.endswith("/api/v1/payments/pay_0000000000000005") for _, url, _ in requests)
+    assert all(headers["Api-Version-Date"] == "2026-12-04-1" for _, _, headers in requests)
+    # The read-back finds the same delivery.
+    fake = FakeWhop()
+    fake.payments = [payment(5)]
+    assert pay.reconcile(source, fake).json()["outcomes"]["duplicate"] == 1
+    ledger = pay.ledger()["USD"]
+    assert (ledger["captured"], ledger["net"]) == ("125.00", "125.00")
+    assert pay.report()["USD"]["net"] == {"minor": 12500, "decimal": "125.00"}
+
+
+def test_a62_17_a_payment_unknown_to_production_or_of_another_business_posts_nothing(pay):
+    source = _source(pay)
+    pay.live_reader.payments.append(payment(60, account_id=OTHER_BUSINESS))
+    for body in (
+        event("payment.succeeded", payment(99)),  # 404 in production
+        event("payment.succeeded", payment(60)),  # production names another business
+        event("refund.created", refund(1, 98)),  # the parent payment is unknown
+        event("dispute.updated", dispute(1, 60, "lost")),  # the parent is another business's
+    ):
+        assert pay.deliver(source, body).status_code == 200
+    assert pay.evidence() == []
+    # With the source's key, a 404 and another business's copy both mean that the payment is not
+    # a live payment of the source's business.
+    assert pay.diagnostics() == [("unmapped", "account_mismatch")] * 4
+    assert pay.ledger() == {}
+
+
+def test_a62_18_sandbox_events_never_reach_production(pay):
+    sandbox = _source(pay, environment="sandbox", api_key=SANDBOX_KEY)
+    calls = len(pay.live_reader.calls)
+    for body in (
+        event("payment.succeeded", payment(7)),
+        event("refund.created", refund(1, 7)),
+        event("dispute.updated", dispute(1, 7, "lost")),
+    ):
+        assert pay.deliver(sandbox, body).status_code == 200
+    assert len(pay.live_reader.calls) == calls
+    assert pay.evidence() == [] and pay.diagnostics() == [("test_mode", None)] * 3
+
+
+def test_a62_19_an_event_of_another_api_version_posts_nothing(pay):
+    source = _source(pay)
+    calls = len(pay.live_reader.calls)
+    older = event("payment.succeeded", payment(8), version="2026-08-14")
+    unpinned = event("payment.succeeded", payment(8))
+    del unpinned["api_version_date"]
+    for body in (older, unpinned):
+        assert pay.deliver(source, body).status_code == 200
+    assert pay.diagnostics() == [("unmapped", "unsupported_event")] * 2
+    assert pay.evidence() == [] and len(pay.live_reader.calls) == calls

@@ -758,8 +758,13 @@ def receive_stripe(session: Session, source: PaymentSource, event: stripe.Stripe
     return _receive(session, source, stripe.map_event(event), event.delivery_digest)
 
 
-# 021-A6.2 (WA-8): record one verified Whop event of a source, mapped with the source's business
-# and environment (app.payments.whop), with one diagnostic row keyed by the webhook-id.
+# 021-A6.2 (WA-8, D-135): record one verified Whop event of a source, mapped with the source's
+# business and environment (app.payments.whop), with one diagnostic row keyed by the webhook-id.
+# A live event that would post is first confirmed by Whop's production API with the source's key,
+# before the revenue lock is taken; a sandbox event never calls it. A 404 or another business's
+# copy is a final outcome that posts nothing (account_mismatch). A failure of the API or a refused
+# key answers 503 and stores nothing, so that Whop delivers the event again and the retry posts
+# once.
 def receive_whop(
     session: Session,
     source: PaymentSource,
@@ -769,23 +774,24 @@ def receive_whop(
     transport: stripe.Transport | None = None,
 ) -> Mapped:
     business, environment = source.account_ref or "", source.environment or ""
-    mapped = whop.map_event(event, business, environment)
-    if mapped.posting is not None:
-        # Webhooks carry no sandbox flag. Confirm the payment against the live host
-        # before taking the revenue lock, including for refunds and disputes.
-        payment = mapped.posting.parent_operation_id or mapped.posting.operation_id
-        keys = live_secrets(session, settings, source, now, "read")
-        if not keys:
-            raise PaymentError("read_key_rejected", 503)
-        try:
-            confirmed = whop.WhopReader(keys[0], "live", transport=transport).confirms_payment(
-                payment, business
-            )
-        except stripe.ReadUnavailable:
-            raise PaymentError("provider_unavailable", 503) from None
-        if not confirmed:
-            # Retry an eventually consistent lookup without recording a final diagnostic.
-            raise PaymentError("payment_unconfirmed", 503)
+    target = whop.confirmation_target(event, business, environment)
+    if target is None:
+        return _receive(
+            session, source, whop.map_event(event, business, environment), event.delivery_digest
+        )
+    keys = live_secrets(session, settings, source, now, "read")
+    if not keys:
+        raise PaymentError("read_key_rejected", 503)
+    reader = whop.WhopReader(
+        keys[0], environment, transport=transport, timeout=whop.CONFIRM_TIMEOUT
+    )
+    try:
+        found = reader.payment(target)
+    except stripe.ReadRefused:
+        raise PaymentError("read_key_rejected", 503) from None
+    except stripe.ReadUnavailable:
+        raise PaymentError("provider_unavailable", 503) from None
+    mapped = whop.confirm(event, business, environment, found)
     return _receive(session, source, mapped, event.delivery_digest)
 
 

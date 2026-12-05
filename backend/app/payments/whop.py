@@ -1,8 +1,13 @@
 """Whop payments: Standard Webhooks signature, events, mapping and bounded reads (021-A6.2).
 
-GP-04 and WA-8 (D-122). The facts come from Whop's official pages, read on 2026-12-01 and again on
-2026-12-04 (specs/021-growth-backlog/fact-sheet-021-a6-2-whop.md). Nothing here logs a body,
-secret, key or answer.
+GP-04 and WA-8 (D-122), amended by D-135. The facts come from Whop's official pages, read on
+2026-12-01, 2026-12-04 and 2026-12-05 (specs/021-growth-backlog/fact-sheet-021-a6-2-whop.md).
+Nothing here logs a body, secret, key or answer.
+
+Version (D-135): every read sends Api-Version-Date API_VERSION_DATE, the dated version whose
+documentation this module implements (payments became native resources with account_id and
+money objects in 2026-09-02-1). A webhook must be pinned to the same version; an event of any other
+version, or without one, posts nothing (unsupported_event).
 
 verify() checks the Standard Webhooks headers Whop sends:
 - a webhook-id;
@@ -15,10 +20,11 @@ Whop signs the whole body, so every field of a verified event is trusted.
 
 map_event() turns a verified event into one 007-A posting or a closed outcome:
 - No Whop event says that it comes from the sandbox, so the source's environment decides: every
-  event of a sandbox source is test_mode and posts nothing (WA-8).
-- The event's account must be the source's business, or nothing posts (account_mismatch). That
-  is account_id, or company_id for a webhook pinned before 2026-08-14. A payment's own
-  account_id must be the source's business too.
+  event of a sandbox source is test_mode, posts nothing and is never checked against production
+  (WA-8).
+- The envelope's api_version_date must be API_VERSION_DATE (unsupported_event otherwise).
+- The event's account must be the source's business, or nothing posts (account_mismatch). A
+  payment's own account_id must be the source's business too.
 - payment.succeeded with status paid is one sale of its total, converted exactly from its
   decimal string. Other payment events and states post nothing.
 - A succeeded refund adjusts its own payment.
@@ -30,12 +36,24 @@ webhook-id. So a retry, a second event for one change and the same payment read 
 nothing new. Buyers, emails, memberships, products, plans, shipping addresses, payment methods,
 fees and metadata are never read.
 
+Live confirmation (D-135): before a live event posts, confirmation_target() names the payment
+that Whop's production API must confirm, and confirm() decides with the API's copy. A
+payment.succeeded is read through: its sale is mapped from the copy, as the read-back maps it,
+so both store the same delivery. A refund or a dispute posts only if its parent payment is the
+same business's payment in production. A payment that production does not know (404) or that
+belongs to another business posts nothing (account_mismatch): with the source's key, both mean
+that it is not a live payment of the source's business. A failure of the API raises, so that Whop
+delivers the event again and the retry posts once.
+
 WhopReader lists the payments created since a moment with the Account API key on the source's
 environment's host: GET /payments with first=100 and after=page_info.end_cursor, for a bounded
-number of pages. It shares the HTTP plumbing and read errors of app.payments.stripe.
+number of pages; a missing, empty, oversized or repeated cursor ends the read as truncated, never
+as complete. payment() reads one payment. It shares the HTTP plumbing and read errors of
+app.payments.stripe.
 """
 
 import base64
+import functools
 import hashlib
 import hmac
 import json
@@ -50,7 +68,15 @@ from typing import Any, Literal
 from app.advertising.currencies import EXPONENTS
 from app.ledger import Currency, EvidenceClass, Money, OperationKind
 from app.payments.paymob import Mapped, Posting
-from app.payments.stripe import Page, ReadRefused, ReadUnavailable, Reply, Transport, http_send
+from app.payments.stripe import (
+    TIMEOUT,
+    Page,
+    ReadRefused,
+    ReadUnavailable,
+    Reply,
+    Transport,
+    http_send,
+)
 
 Environment = Literal["live", "sandbox"]
 ENVIRONMENTS: tuple[Environment, ...] = ("live", "sandbox")
@@ -58,8 +84,12 @@ HOSTS: dict[str, str] = {
     "live": "https://api.whop.com/api/v1",
     "sandbox": "https://sandbox-api.whop.com/api/v1",
 }
+# The dated API version this module reads; a webhook must be pinned to it (D-135).
+API_VERSION_DATE = "2026-12-04-1"
 TOLERANCE = 300
 PAGE = 100
+# A live confirmation answers within Whop's 5-second budget for a webhook delivery.
+CONFIRM_TIMEOUT = 4.0
 MAX_SIGNATURE_HEADER = 2048
 # The Standard Webhooks headers Whop sends with every delivery.
 HEADERS = ("webhook-id", "webhook-timestamp", "webhook-signature")
@@ -108,6 +138,8 @@ class WhopEvent:
     account: str | None
     item: Mapping[str, Any]
     delivery_digest: str
+    # The envelope's api_version_date, the version that shaped the event (D-135).
+    version: str | None = None
 
 
 def _signatures(value: str | None) -> list[str]:
@@ -157,8 +189,16 @@ def verify(
     if not isinstance(kind, str) or not isinstance(item, dict):
         raise Unverifiable("invalid_body")
     account = payload.get("account_id", payload.get("company_id"))
+    version = payload.get("api_version_date")
     digest = hashlib.sha256(f"whop:v1:{message_id}".encode()).hexdigest()
-    return WhopEvent(message_id, kind, account if isinstance(account, str) else None, item, digest)
+    return WhopEvent(
+        message_id,
+        kind,
+        account if isinstance(account, str) else None,
+        item,
+        digest,
+        version if isinstance(version, str) else None,
+    )
 
 
 def _id(value: Any, pattern: re.Pattern[str]) -> str | None:
@@ -352,13 +392,23 @@ def map_dispute(item: Mapping[str, Any]) -> Mapped:
     )
 
 
-# One verified event of a source bound to `business` in `environment`: the sandbox first, then
-# the binding, then the object by the event's type.
-def map_event(event: WhopEvent, business: str, environment: str) -> Mapped:
+# The closed outcome of an event that cannot post whatever its object says, or None: the sandbox
+# first, then the version, then the binding.
+def _envelope(event: WhopEvent, business: str, environment: str) -> Mapped | None:
     if environment != "live":
         return Mapped("test_mode", None)
+    if event.version != API_VERSION_DATE:
+        return Mapped("unmapped", "unsupported_event")
     if event.account != business:
         return Mapped("unmapped", "account_mismatch")
+    return None
+
+
+# One verified event of a source bound to `business` in `environment`, from the event alone.
+def map_event(event: WhopEvent, business: str, environment: str) -> Mapped:
+    closed = _envelope(event, business, environment)
+    if closed is not None:
+        return closed
     if event.type in PAYMENT_EVENTS:
         reason = PAYMENT_EVENTS[event.type]
         return map_payment(event.item, business) if reason is None else Mapped("not_posted", reason)
@@ -369,6 +419,40 @@ def map_event(event: WhopEvent, business: str, environment: str) -> Mapped:
     return Mapped("unmapped", "unsupported_event")
 
 
+# The payment that Whop's production API must confirm before this event can post, or None: the
+# payment of a live payment.succeeded (read through), or the parent payment of a refund or a
+# dispute that would post (D-135).
+def confirmation_target(event: WhopEvent, business: str, environment: str) -> str | None:
+    if _envelope(event, business, environment) is not None:
+        return None
+    if event.type == "payment.succeeded":
+        return _id(event.item.get("id"), PAYMENT_ID)
+    mapped = map_event(event, business, environment)
+    return mapped.posting.parent_operation_id if mapped.posting is not None else None
+
+
+# The outcome of an event once its payment was read from Whop's production API: `found` is the
+# API's copy, or None when Whop answered 404. Nothing posts unless the copy is the same payment of
+# the same business; otherwise the payment is not a live payment of the source's business
+# (account_mismatch). A sale is mapped from the copy, as the read-back maps it, so that both store
+# the same delivery; a refund or a dispute keeps the event's mapping.
+def confirm(
+    event: WhopEvent, business: str, environment: str, found: Mapping[str, Any] | None
+) -> Mapped:
+    target = confirmation_target(event, business, environment)
+    if target is None:
+        return map_event(event, business, environment)
+    if found is None:
+        return Mapped("unmapped", "account_mismatch")
+    if found.get("id") != target or found.get("account_id") != business:
+        return Mapped("unmapped", "account_mismatch")
+    if event.type == "payment.succeeded":
+        if event.item.get("account_id") != business:
+            return Mapped("unmapped", "account_mismatch")
+        return map_payment(found, business)
+    return map_event(event, business, environment)
+
+
 # A payment read back with the source's key, mapped as payment.succeeded (WA-8).
 def map_read(item: Mapping[str, Any], business: str, environment: str) -> Mapped:
     if environment != "live":
@@ -377,7 +461,7 @@ def map_read(item: Mapping[str, Any], business: str, environment: str) -> Mapped
 
 
 class WhopReader:
-    """Lists the payments created since a moment, read-only, a bounded number of pages."""
+    """Reads one payment, or lists the payments created since a moment, read-only."""
 
     def __init__(
         self,
@@ -386,33 +470,42 @@ class WhopReader:
         *,
         transport: Transport | None = None,
         pages: int = 10,
+        timeout: float = TIMEOUT,
     ) -> None:
         self._key, self._host = key, HOSTS[environment]
-        self._transport, self._pages = transport, pages
+        self._send: Transport = transport or functools.partial(http_send, timeout=timeout)
+        self._pages = pages
 
     def __repr__(self) -> str:
         return "WhopReader()"
 
-    def _get(self, path: str, query: Mapping[str, str]) -> Reply:
+    def _get(self, path: str, query: Mapping[str, str] | None = None) -> Reply:
         headers = {
             "Authorization": f"Bearer {self._key}",
             "Accept": "application/json",
-            "Api-Version-Date": "2026-08-14",
+            "Api-Version-Date": API_VERSION_DATE,
         }
-        url = f"{self._host}{path}?{urllib.parse.urlencode(query)}"
-        return (self._transport or http_send)("GET", url, headers, None)
+        url = f"{self._host}{path}" + (f"?{urllib.parse.urlencode(query)}" if query else "")
+        return self._send("GET", url, headers, None)
 
-    def confirms_payment(self, payment: str, business: str) -> bool:
-        reply = self._get(f"/payments/{payment}", {})
+    # Whop's copy of one payment (GET /payments/{id}), or None when Whop answers 404. A refused key
+    # raises ReadRefused and any other failure ReadUnavailable.
+    def payment(self, payment: str) -> Mapping[str, Any] | None:
+        if not PAYMENT_ID.fullmatch(payment):
+            return None
+        reply = self._get(f"/payments/{payment}")
         if reply.status == 404:
-            return False
+            return None
+        if reply.status in (401, 403):
+            raise ReadRefused()
         if reply.status != 200 or not isinstance(reply.body, dict):
             raise ReadUnavailable()
-        return reply.body.get("id") == payment and reply.body.get("account_id") == business
+        return reply.body
 
     def payments(self, since: datetime) -> Page:
         items: list[Mapping[str, Any]] = []
         after: str | None = None
+        seen: set[str] = set()
         created_after = since.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
         for _ in range(self._pages):
             query = {"first": str(PAGE), "created_after": created_after}
@@ -435,7 +528,8 @@ class WhopReader:
                 return Page(items, False)
             if info.get("has_next_page") is not True or not isinstance(cursor, str):
                 return Page(items, True)
-            if not 0 < len(cursor) <= MAX_CURSOR or cursor == after:
+            if not 0 < len(cursor) <= MAX_CURSOR or cursor in seen:
                 return Page(items, True)
+            seen.add(cursor)
             after = cursor
         return Page(items, True)

@@ -98,14 +98,23 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     await dialog.getByLabel('API key').fill(key);
     await dialog.getByRole('button', { name: 'Add source' }).click();
     const setup = page.getByRole('dialog', { name: 'Set up Course sales in Whop' });
-    await expect(setup.getByText('sandbox.whop.com', { exact: true })).toBeVisible();
+    // The webhook is created through the sandbox's API, pinned to the version Connect reads (D-135).
+    await expect(setup.getByText('https://sandbox-api.whop.com/api/v1/webhooks', { exact: true })).toBeVisible();
+    await expect(setup.getByText('2026-12-04-1', { exact: true })).toHaveCount(2);
     const address = await setup.getByRole('textbox', { name: 'Callback address' }).inputValue();
     expect(address).toMatch(new RegExp(`^${stack.apiOrigin}/payments/whop/callback/ppk_`));
     await setup.getByRole('button', { name: 'Done' }).click();
     const source = page.getByRole('article', { name: 'Course sales' });
     await expect(source.getByText(business)).toBeVisible();
     await expect(source.getByText('Sandbox: tests only', { exact: true })).toBeVisible();
+    // Added without its secret, the source is off, and it cannot turn on before the secret is saved.
+    await expect(source.getByText('Off', { exact: true })).toBeVisible();
     const actions = source.getByRole('button', { name: 'Actions for Course sales' });
+    await actions.click();
+    await page.getByRole('menuitem', { name: 'Turn on' }).click();
+    await expect(source.getByText('Save the webhook secret first: choose Replace keys, paste the secret that starts with ws_, then choose Turn on.')).toBeVisible();
+    await expect(source.getByText('Off', { exact: true })).toBeVisible();
+    expect((await whopPost(address, secret, whopPayment(Date.now() - 1, business))).status).toBe(401);
     await actions.click();
     await page.getByRole('menuitem', { name: 'Replace keys' }).click();
     const keys = page.getByRole('dialog', { name: 'Replace the keys of Course sales' });
@@ -114,7 +123,8 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     await expect(keys).toBeHidden();
     await actions.click();
     await page.getByRole('menuitem', { name: 'Turn on' }).click();
-    await expect(source.getByRole('button', { name: 'Actions for Course sales' })).toBeVisible();
+    await expect(source.getByText('Receiving', { exact: true })).toBeVisible();
+    await expect(source.getByText(/Save the webhook secret first/)).toHaveCount(0);
     const sale = whopPayment(Date.now(), business);
     expect((await whopPost(address, secret, sale)).status).toBe(200);
     // Whop's retry of the same delivery is answered, and stores nothing new.

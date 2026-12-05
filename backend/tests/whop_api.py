@@ -20,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.payments.stripe import Reply
+from app.payments.whop import API_VERSION_DATE
 
 KEY = "whop-synthetic-api-key-0001"
 SANDBOX_KEY = "whop-synthetic-sandbox-key-0001"
@@ -97,12 +98,13 @@ def event(
     number: int = 1,
     account: str = BUSINESS,
     field: str = "account_id",
+    version: str = API_VERSION_DATE,
 ) -> dict:
     return {
         "id": f"evt_{kind.replace('.', '')}{number:010d}",
         "type": kind,
         "api_version": "v1",
-        "api_version_date": "2026-08-14",
+        "api_version_date": version,
         "timestamp": iso(CREATED + timedelta(seconds=5000 + number)),
         field: account,
         "data": dict(item),
@@ -151,6 +153,9 @@ class FakeWhop:
             return Reply(404, {})
         if headers.get("Authorization") != f"Bearer {self.key}":
             return Reply(401, {"error": {"message": "unauthorized"}})
+        # This fake serves the one dated version that Connect reads (D-135).
+        if headers.get("Api-Version-Date") != API_VERSION_DATE:
+            return Reply(400, {"error": {"message": "unsupported version"}})
         if parts.path.startswith("/api/v1/payments/"):
             payment_id = parts.path.rsplit("/", 1)[-1]
             found = next((item for item in self.payments if item["id"] == payment_id), None)

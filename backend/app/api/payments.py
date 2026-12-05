@@ -112,6 +112,8 @@ class WhopSourceInput(Input):
     name: Annotated[str, Field(min_length=1, max_length=200)]
     business_id: BusinessId
     environment: Literal["live", "sandbox"]
+    # D-135: without it the source starts disabled, so its webhook address can be registered
+    # first; turning it on needs a saved secret (409 webhook_secret_required).
     webhook_secret: WhopSecret | None = None
     api_key: WhopKey
     confirm_no_overlap: bool = False
@@ -238,7 +240,17 @@ def replace_payment_secret(
     return _view(source)
 
 
-@router.patch(SOURCES + "/{source_id}", response_model=PaymentSourceResponse)
+@router.patch(
+    SOURCES + "/{source_id}",
+    response_model=PaymentSourceResponse,
+    responses={
+        409: {
+            "model": ErrorResponse,
+            "description": "overlap_confirmation_required, or webhook_secret_required when a Whop "
+            "source is turned on before its webhook secret is saved (021-A6.2, D-135).",
+        }
+    },
+)
 def update_payment_source(
     agency_id: UUID,
     client_id: UUID,
@@ -542,7 +554,11 @@ def stripe_callback(
     response_model=CallbackReceived,
     responses={
         401: {"model": ErrorResponse, "description": "Invalid signature or unknown source."},
-        503: {"model": ErrorResponse, "description": "Whop sources are not enabled."},
+        503: {
+            "model": ErrorResponse,
+            "description": "Whop sources are not enabled, or Whop's production API could not "
+            "confirm a live payment (Whop delivers the event again).",
+        },
     },
     openapi_extra={
         "parameters": [

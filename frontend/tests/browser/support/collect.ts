@@ -182,13 +182,17 @@ export async function whopPost(address: string, secret: string, body: unknown): 
   });
 }
 
-/** A payment.succeeded event of a paid payment of 125.00 US dollars to one business (021-A6.2). */
+/**
+ * A payment.succeeded event of a paid payment of 125.00 US dollars to one business, from a webhook
+ * pinned to the API version Connect reads (021-A6.2, D-135).
+ */
 export function whopPayment(number: number, business: string): unknown {
   const created = new Date(Date.now() - 60_000).toISOString();
   return {
     id: `evt_${String(number).padStart(16, '0')}`,
     type: 'payment.succeeded',
     api_version: 'v1',
+    api_version_date: '2026-12-04-1',
     timestamp: new Date().toISOString(),
     account_id: business,
     data: {

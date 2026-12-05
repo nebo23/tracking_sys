@@ -37,7 +37,13 @@ const KEY = /^[!-~]{16,512}$/;
 const BUSINESS = /^biz_[A-Za-z0-9]{1,60}$/;
 /** The events the merchant's webhook sends (021-A6.2, WA-8). */
 const EVENTS = ['payment.succeeded', 'refund.created', 'refund.updated', 'dispute.created', 'dispute.updated'];
-const DASHBOARDS: Record<WhopEnvironment, string> = { live: 'whop.com', sandbox: 'sandbox.whop.com' };
+/** The dated API version Connect reads; the webhook is created with the same one (D-135). */
+const VERSION = '2026-12-04-1';
+/** Where the webhook is created with its version: Whop's dashboard cannot pin one (D-135). */
+const WEBHOOK_APIS: Record<WhopEnvironment, string> = {
+  live: 'https://api.whop.com/api/v1/webhooks',
+  sandbox: 'https://sandbox-api.whop.com/api/v1/webhooks',
+};
 
 const whopErrors = {
   validation_failed: 'integrations.whop.error.refused',
@@ -46,7 +52,7 @@ const whopErrors = {
   provider_unavailable: 'integrations.whop.error.provider',
   rate_limited: 'integrations.whop.error.often',
   source_inactive: 'integrations.whop.error.inactive',
-  webhook_secret_required: 'integrations.whop.secretHint',
+  webhook_secret_required: 'integrations.whop.error.secretRequired',
 } as const;
 
 const asksOverlap = (failure: unknown): boolean => isApiError(failure) && failure.code === 'overlap_confirmation_required';
@@ -86,7 +92,7 @@ function SecretFields({
         spellCheck={false}
         maxLength={253}
         label={<FormattedMessage id="integrations.whop.secret" />}
-        hint={<FormattedMessage id="integrations.whop.secretHint" />}
+        hint={<FormattedMessage id={creating ? 'integrations.whop.secretCreateHint' : 'integrations.whop.secretHint'} />}
         required={!optional && !creating}
         value={secret}
         onChange={setSecret}
@@ -334,16 +340,20 @@ function WhopSetup({ source, onClose }: { source: PaymentSource; onClose: () => 
       <CopyField id={`whop-setup-${source.id}`} label={<FormattedMessage id="integrations.callback" />} value={callbackAddress(source.callback_path)} />
       <ol className="a-steps">
         <li>
-          <FormattedMessage id="integrations.whop.setup.webhook" values={{ business: mono(source.account_ref ?? ''), dashboard: mono(DASHBOARDS[environment]) }} />
+          <FormattedMessage
+            id="integrations.whop.setup.webhook"
+            values={{ business: mono(source.account_ref ?? ''), api: mono(WEBHOOK_APIS[environment]), version: mono(VERSION) }}
+          />
         </li>
         <li>
           <FormattedMessage id="integrations.whop.setup.events" values={{ events: mono(EVENTS.join(', ')) }} />
         </li>
         <li>
-          <FormattedMessage id="integrations.whop.setup.secret" />
+          {/* A source added without its secret stays off until the secret is saved (D-135). */}
+          <FormattedMessage id={source.status === 'active' ? 'integrations.whop.setup.secret' : 'integrations.whop.setup.secretPending'} />
         </li>
         <li>
-          <FormattedMessage id="integrations.whop.setup.key" />
+          <FormattedMessage id="integrations.whop.setup.key" values={{ version: mono(VERSION) }} />
         </li>
         <li>
           <FormattedMessage id="integrations.whop.setup.test" />
