@@ -1,5 +1,5 @@
 # 019-quality-security — System quality, security, and release readiness
-Status: Draft; implementation is not approved. Level: L7. Prepared: 2026-10-28. English revision: 2026-10-29.
+Status: Draft; only slice 019-A is approved (D-136), the rest of the specification is not. Level: L7. Prepared: 2026-10-28. English revision: 2026-10-29.
 
 ## Sources
 Cross-cutting; PDF-082,084,085,099(audit),104..108. See the [feature register](../../docs/product/feature-register.md). Inclusion does not imply launch approval.
@@ -29,3 +29,5 @@ Open decisions: Q-004, Q-011, Q-012. See the [decision register](../../docs/plan
 
 ## Owner approval
 Detailed specification approval is pending. Record the owner decision, date, and scope boundaries before implementation.
+
+Slice 019-A was approved on 2026-12-05 (D-136): A-1 to A-3 of the [approval request](approval-request-019a.md) as recommended. Its scope is tests only: one backend integration module on disposable PostgreSQL and one browser journey in Chromium and Firefox. They cover acceptance criterion 1 and the duplicate-delivery part of criterion 2, with the synthetic Stripe as the payment provider and no application change, schema, migration or dependency. Its pull request stays open for the owner's review (D-131 does not merge it). The [evidence](evidence-019a.md) records the matrix, the commands and the results. The rest of the specification, including crash replay, load, restoration and owner acceptance testing, keeps its later slices and decisions, and Spec 019 is not complete after 019-A.
