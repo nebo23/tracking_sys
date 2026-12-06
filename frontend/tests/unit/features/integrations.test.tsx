@@ -1250,6 +1250,170 @@ describe('Whop payments (021-A6.2)', () => {
   });
 });
 
+describe('Kashier payments (021-A6.3)', () => {
+  const key = 'kashier-synthetic-payment-key-0001';
+  const kashier = {
+    id: 'abbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    provider: 'kashier',
+    region: 'egypt',
+    name: 'Kashier shop',
+    status: 'active',
+    callback_path: `/payments/kashier/callback/ppk_${'K'.repeat(43)}`,
+    live_integration_ids: [],
+    account_ref: 'MID-12345-678',
+    environment: 'live',
+    ...stamp,
+  };
+  const testMode = {
+    ...kashier,
+    id: 'abbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbc',
+    name: 'Kashier tests',
+    environment: 'test',
+    callback_path: `/payments/kashier/callback/ppk_${'T'.repeat(43)}`,
+  };
+  const article = async (name: string) => within((await screen.findByRole('heading', { name, level: 3 })).closest('article') as HTMLElement);
+
+  it('adds a source bound to a declared merchant and mode, keeps no key, and says that no amount counts yet', async () => {
+    const route = `POST ${base}/payment-sources/kashier`;
+    const server = fakeApi(serving({ [route]: json(201, testMode) }));
+    const user = userEvent.setup();
+    const { queryClient } = openApp(page);
+    const kashierCard = await card('Kashier payments');
+    expect(await kashierCard.findByText('No Kashier source yet')).toBeInTheDocument();
+    // The gate (D-136 (4)) is stated on the card itself, before any source exists.
+    expect(kashierCard.getByText('Amounts are not counted yet')).toBeInTheDocument();
+    expect(kashierCard.getByText(/payments received before then may never be counted\./)).toBeInTheDocument();
+    await user.click(kashierCard.getByRole('button', { name: 'Add Kashier source' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add Kashier source' }));
+    expect(dialog.getByRole('radio', { name: /^Test mode/ })).toBeChecked();
+    expect(dialog.getByText(/Kashier's events carry neither, so Connect cannot check them\./)).toBeInTheDocument();
+    expect(dialog.getByText(/It is not the Secret Key\./)).toBeInTheDocument();
+    await enter(user, dialog.getByLabelText('Name'), 'Kashier tests');
+    await enter(user, dialog.getByLabelText('Merchant ID'), 'mid-12345');
+    await enter(user, dialog.getByLabelText('Payment API Key'), 'short');
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    expect(await dialog.findByText('Enter the merchant ID that starts with MID-.')).toBeInTheDocument();
+    expect(dialog.getByText('Paste the Payment API Key: 8 to 256 characters without spaces.')).toBeInTheDocument();
+    expect(server.sent(route)).toHaveLength(0);
+    await user.clear(dialog.getByLabelText('Merchant ID'));
+    await enter(user, dialog.getByLabelText('Merchant ID'), 'MID-12345-678');
+    await user.clear(dialog.getByLabelText('Payment API Key'));
+    await enter(user, dialog.getByLabelText('Payment API Key'), key);
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    await waitFor(() =>
+      expect(server.sent(route)[0]?.body).toEqual({ name: 'Kashier tests', merchant_id: 'MID-12345-678', mode: 'test', payment_api_key: key, confirm_no_overlap: false }),
+    );
+    const setup = within(await screen.findByRole('dialog', { name: 'Set up Kashier tests in Kashier' }));
+    expect(setup.getByRole('textbox', { name: 'Callback address' })).toHaveValue(`http://127.0.0.1:8000${testMode.callback_path}`);
+    expect(setup.getByText(/in test mode, add a webhook with this address for the events/)).toBeInTheDocument();
+    expect(setup.getByText('pay, refund')).toBeInTheDocument();
+    expect(setup.getByText(/counts no amount until the amount unit is confirmed\. A partial refund matches no webhook subscription in Kashier\./)).toBeInTheDocument();
+    expect(cached(queryClient)).not.toContain(key);
+    expect(everythingStored()).not.toContain(key);
+  });
+
+  it('asks to confirm that a store does not record the same payments when the API asks', async () => {
+    let answers = 0;
+    const route = `POST ${base}/payment-sources/kashier`;
+    const server = fakeApi(serving({ [route]: () => (answers++ === 0 ? refused(409, 'overlap_confirmation_required') : json(201, kashier)) }));
+    const user = userEvent.setup();
+    openApp(page);
+    await user.click(await (await card('Kashier payments')).findByRole('button', { name: 'Add Kashier source' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add Kashier source' }));
+    await enter(user, dialog.getByLabelText('Name'), 'Kashier shop');
+    await enter(user, dialog.getByLabelText('Merchant ID'), 'MID-12345-678');
+    await user.click(dialog.getByRole('radio', { name: /^Live/ }));
+    await enter(user, dialog.getByLabelText('Payment API Key'), key);
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    const confirm = await dialog.findByRole('checkbox');
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    expect(server.sent(route)).toHaveLength(1);
+    await user.click(confirm);
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    await waitFor(() => expect(server.sent(route)[1]?.body).toMatchObject({ mode: 'live', confirm_no_overlap: true }));
+  });
+
+  it('lists live and test sources with the merchant as entered, and offers no read-back', async () => {
+    fakeApi(serving({ [`GET ${base}/payment-sources`]: json(200, [paymob, kashier, testMode]) }));
+    const user = userEvent.setup();
+    openApp(page);
+    const live = await article('Kashier shop');
+    expect(live.getByText('MID-12345-678')).toBeInTheDocument();
+    expect(live.getByText(/, as entered/)).toBeInTheDocument();
+    expect(live.getByText('Live')).toBeInTheDocument();
+    expect(live.getByText('Receiving')).toBeInTheDocument();
+    expect(live.getByRole('textbox', { name: 'Callback address' })).toHaveValue(`http://127.0.0.1:8000${kashier.callback_path}`);
+    expect((await article('Kashier tests')).getByText('Test mode: tests only')).toBeInTheDocument();
+    const menu = await menuOf(user, live, 'Kashier shop');
+    // Nothing in this unit reads Kashier (fact sheet section 4).
+    expect(menu.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['How to set up', 'Replace key', 'Rename', 'Turn off']);
+    await user.keyboard('{Escape}');
+    // Each card lists only its own provider's sources.
+    expect((await card('Paymob payments')).queryByText('Kashier shop')).toBeNull();
+    expect((await card('Kashier payments')).queryByText('Online shop')).toBeNull();
+  });
+
+  it('replaces the Payment API Key and keeps none of it', async () => {
+    const route = `PUT ${base}/payment-sources/${kashier.id}/kashier-key`;
+    const server = fakeApi(serving({ [`GET ${base}/payment-sources`]: json(200, [kashier]), [route]: json(200, kashier) }));
+    const user = userEvent.setup();
+    const { queryClient } = openApp(page);
+    const source = await article('Kashier shop');
+    await user.click((await menuOf(user, source, 'Kashier shop')).getByRole('menuitem', { name: 'Replace key' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Replace the Payment API Key of Kashier shop' }));
+    expect(dialog.getByText(/The current key keeps working for 24 hours/)).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Replace key' }));
+    expect(await dialog.findByText('This field is needed.')).toBeInTheDocument();
+    expect(server.sent(route)).toHaveLength(0);
+    await enter(user, dialog.getByLabelText('Payment API Key'), key);
+    await user.click(dialog.getByRole('button', { name: 'Replace key' }));
+    await waitFor(() => expect(server.sent(route)[0]?.body).toEqual({ payment_api_key: key }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Replace the Payment API Key of Kashier shop' })).toBeNull());
+    expect(cached(queryClient)).not.toContain(key);
+    expect(everythingStored()).not.toContain(key);
+  });
+
+  it('asks before turning a source off, and about a store when it turns on again', async () => {
+    let on = true;
+    let answers = 0;
+    const route = `PATCH ${base}/payment-sources/${kashier.id}`;
+    const server = fakeApi(
+      serving({
+        [`GET ${base}/payment-sources`]: () => json(200, [on ? kashier : { ...kashier, status: 'disabled' }]),
+        [route]: (request) => {
+          const body = request.body as { status: string };
+          if (body.status === 'disabled') {
+            on = false;
+            return json(200, { ...kashier, status: 'disabled' });
+          }
+          if (answers++ === 0) return refused(409, 'overlap_confirmation_required');
+          on = true;
+          return json(200, kashier);
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    openApp(page);
+    const source = await article('Kashier shop');
+    await user.click((await menuOf(user, source, 'Kashier shop')).getByRole('menuitem', { name: 'Turn off' }));
+    const off = within(await screen.findByRole('alertdialog', { name: 'Turn Kashier shop off?' }));
+    expect(off.getByText("Kashier's events to this source stop being recorded and are refused.")).toBeInTheDocument();
+    await user.click(off.getByRole('button', { name: 'Turn off' }));
+    await waitFor(() => expect(server.sent(route)[0]?.body).toEqual({ status: 'disabled', confirm_no_overlap: false }));
+    expect(await source.findByText('Off')).toBeInTheDocument();
+    await user.click((await menuOf(user, source, 'Kashier shop')).getByRole('menuitem', { name: 'Turn on' }));
+    const ask = within(await screen.findByRole('alertdialog', { name: 'Turn Kashier shop on?' }));
+    await user.click(ask.getByRole('button', { name: 'Confirm and turn on' }));
+    await waitFor(() => expect(server.sent(route)).toHaveLength(3));
+    expect(server.sent(route).map((request) => request.body)).toEqual([
+      { status: 'disabled', confirm_no_overlap: false },
+      { status: 'active', confirm_no_overlap: false },
+      { status: 'active', confirm_no_overlap: true },
+    ]);
+    expect(await source.findByText('Receiving')).toBeInTheDocument();
+  });
+});
+
 describe('the reasons of a payment read-back (O-4, D-136)', () => {
   it('have a sentence in English and Arabic for every code the Stripe and Whop mappers give', () => {
     const found = new Set<string>();

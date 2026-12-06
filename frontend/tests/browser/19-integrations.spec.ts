@@ -14,6 +14,8 @@ import {
   stripePost,
   whopPayment,
   whopPost,
+  kashierPost,
+  kashierTransaction,
   highLevelOpportunity,
   highLevelPost,
   signedPost,
@@ -153,6 +155,38 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     expect((await whopPost(address, `${secret}x`, whopPayment(Date.now() + 1, business))).status).toBe(401);
     const content = await page.content();
     expect(content).not.toContain(secret);
+    expect(content).not.toContain(key);
+  });
+
+  await test.step('a Kashier source is verified with its key and counts no amount yet (021-A6.3)', async () => {
+    const key = `kashier-synthetic-${randomBytes(12).toString('hex')}`;
+    const merchant = 'MID-19019-019';
+    await page.getByRole('region', { name: 'Kashier payments' }).getByRole('button', { name: 'Add Kashier source' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add Kashier source' });
+    await expect(dialog.getByText('Amounts are not counted yet', { exact: true })).toBeVisible();
+    await dialog.getByLabel('Name').fill('Kashier shop');
+    await dialog.getByLabel('Merchant ID').fill(merchant);
+    await expect(dialog.getByRole('radio', { name: /^Test mode/ })).toBeChecked();
+    await dialog.getByRole('radio', { name: /^Live/ }).check();
+    await dialog.getByLabel('Payment API Key').fill(key);
+    await dialog.getByRole('button', { name: 'Add source' }).click();
+    const setup = page.getByRole('dialog', { name: 'Set up Kashier shop in Kashier' });
+    await expect(setup.getByText('pay, refund', { exact: true })).toBeVisible();
+    const address = await setup.getByRole('textbox', { name: 'Callback address' }).inputValue();
+    expect(address).toMatch(new RegExp(`^${stack.apiOrigin}/payments/kashier/callback/ppk_`));
+    await setup.getByRole('button', { name: 'Done' }).click();
+    const source = page.getByRole('article', { name: 'Kashier shop' });
+    await expect(source.getByText(merchant, { exact: true })).toBeVisible();
+    await expect(source.getByText('Live', { exact: true })).toBeVisible();
+    await expect(source.getByText('Receiving', { exact: true })).toBeVisible();
+    // Kashier asks for an empty 200. The gate holds the sale, and a repeat is answered the same way.
+    const sale = kashierTransaction(1);
+    const received = await kashierPost(address, key, sale);
+    expect(received.status).toBe(200);
+    expect(await received.text()).toBe('');
+    expect((await kashierPost(address, key, sale)).status).toBe(200);
+    expect((await kashierPost(address, `${key}x`, kashierTransaction(2))).status).toBe(401);
+    const content = await page.content();
     expect(content).not.toContain(key);
   });
 

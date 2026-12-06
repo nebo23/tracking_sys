@@ -25,6 +25,7 @@ import { RowMenu, type RowAction } from '@/components/RowMenu';
 import type { MessageId } from '@/i18n';
 import { focusFirstInvalid } from '@/lib/focusFirstInvalid';
 
+import { KashierCard } from './KashierCard';
 import { callbackAddress, IntegrationCard, NAME_MAX, NameDialog, nameError, OnOff, SecretDialog, secretError } from './shared';
 import { StripeCard } from './StripeCard';
 import { WhopCard } from './WhopCard';
@@ -411,13 +412,14 @@ function PaymobCard() {
   );
 }
 
-/** The client's payment processors: Paymob, Stripe (021-A6.1) and Whop (021-A6.2). */
+/** The client's payment processors: Paymob, Stripe (021-A6.1), Whop (021-A6.2) and Kashier (021-A6.3). */
 export function PaymentsTab() {
   return (
     <div className="l-stack l-stack--loose">
       <PaymobCard />
       <StripeCard />
       <WhopCard />
+      <KashierCard />
     </div>
   );
 }

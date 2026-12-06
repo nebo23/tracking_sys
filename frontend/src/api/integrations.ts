@@ -113,6 +113,25 @@ export function replaceWhopKeys(agencyId: string, clientId: string, sourceId: st
 /** Reads back the payments of the last days with the source's API key (the same route as Stripe's). */
 export const reconcileWhopSource = reconcileStripeSource;
 
+// 021-A6.3 (D-122 WA-9, D-136): Kashier sources bound to a declared merchant and mode, and their key.
+export type KashierSourceInput = components['schemas']['KashierSourceInput'];
+export type KashierMode = KashierSourceInput['mode'];
+
+/** Adds a Kashier source; the Payment API Key is sealed and never shown again. */
+export function createKashierSource(agencyId: string, clientId: string, input: KashierSourceInput) {
+  return call(api.POST('/agencies/{agency_id}/clients/{client_id}/payment-sources/kashier', { params: { path: scope(agencyId, clientId) }, body: input }));
+}
+
+/** Replaces the Payment API Key; the previous one works 24 hours more. */
+export function replaceKashierKey(agencyId: string, clientId: string, sourceId: string, paymentApiKey: string) {
+  return call(
+    api.PUT('/agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}/kashier-key', {
+      params: { path: { ...scope(agencyId, clientId), source_id: sourceId } },
+      body: { payment_api_key: paymentApiKey },
+    }),
+  );
+}
+
 // ------------------------------------------------------ Bookings and the CRM --
 export const integrationSourcesQuery = (agencyId: string, clientId: string) =>
   queryOptions({

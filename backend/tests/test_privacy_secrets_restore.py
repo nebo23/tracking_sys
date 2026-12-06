@@ -117,7 +117,7 @@ def test_destroying_a_reference_removes_the_ciphertext():
 def test_connector_rules_block_their_features_until_reverified():
     today = date(2026, 11, 4)
     connector_rules = [rule for rule in providers.RULES if rule.provider != "google"]
-    assert len(connector_rules) == 29
+    assert len(connector_rules) == 30
     # Specification 010-C (D-055) re-verified the Meta platform data and Instagram Login rows,
     # 011-C (D-060) the two YouTube rows, and 014-D (D-064) the Meta Conversions API row and the
     # new Meta Marketing API row, and 015-B (D-067) the payment processor row and the new Paymob
@@ -125,8 +125,9 @@ def test_connector_rules_block_their_features_until_reverified():
     # Business Discovery row, and 021-A3.1 (D-122) the Tally row, and 021-A3.2 (D-122 WA-2)
     # the two Typeform rows, and 021-A3.3 (D-122 WA-3) the ClickFunnels row, and 021-A4.1 (D-122
     # WA-4) the two Calendly rows, and 021-A4.2 (D-122 WA-5) the two HighLevel rows, and 021-A6.1
-    # (D-122 WA-7) the Stripe row, and 021-A6.2 (D-122 WA-8) the Whop row; every other connector
-    # row stays stale and blocking until its own specification.
+    # (D-122 WA-7) the Stripe row, and 021-A6.2 (D-122 WA-8) the Whop row, and 021-A6.3 (D-122
+    # WA-9) the Kashier row; every other connector row stays stale and blocking until its own
+    # specification.
     reviews = {
         "meta.platform_data": (date(2026, 11, 17), date(2027, 11, 17)),
         "instagram.login_api": (date(2026, 11, 17), date(2027, 11, 17)),
@@ -153,6 +154,7 @@ def test_connector_rules_block_their_features_until_reverified():
         "gohighlevel.webhooks": (date(2026, 12, 1), date(2027, 12, 1)),
         "stripe.payments": (date(2026, 12, 1), date(2027, 12, 1)),
         "whop.payments": (date(2026, 12, 4), date(2027, 12, 4)),
+        "kashier.payments": (date(2026, 12, 5), date(2027, 12, 5)),
     }
     reverified = set(reviews)
     assert {rule.rule_id for rule in connector_rules if rule.rule_id not in reverified} == {

@@ -117,6 +117,9 @@ function SecretFields({
   );
 }
 
+/** A Whop source is bound to live or sandbox (0045); the shared response type also names Kashier's test mode. */
+const environmentOf = (source: PaymentSource): WhopEnvironment => (source.environment === 'sandbox' ? 'sandbox' : 'live');
+
 /** Live or sandbox, chosen once: every event of a sandbox source is a test (WA-8). */
 function EnvironmentLabel({ environment }: { environment: WhopEnvironment }) {
   return environment === 'sandbox' ? (
@@ -327,7 +330,7 @@ function KeysDialog({ source, onClose }: { source: PaymentSource; onClose: () =>
 /** What to set in Whop: the webhook, its events and the API key's permission (021-A6.2). */
 function WhopSetup({ source, onClose }: { source: PaymentSource; onClose: () => void }) {
   const mono = (text: string) => <span className="u-mono u-ltr a-break">{text}</span>;
-  const environment = source.environment ?? 'live';
+  const environment = environmentOf(source);
   return (
     <FormDialog
       isOpen
@@ -424,7 +427,7 @@ function WhopSourceCard({ source, onSetup }: { source: PaymentSource; onSetup: (
           </div>
         </div>
         <div className="l-cluster">
-          <EnvironmentLabel environment={source.environment ?? 'live'} />
+          <EnvironmentLabel environment={environmentOf(source)} />
           <OnOff on={active} onWord="integrations.state.receiving" />
           <RowMenu label={intl.formatMessage({ id: 'links.actionsForNamed' }, { name: source.name })} actions={actions} />
         </div>
