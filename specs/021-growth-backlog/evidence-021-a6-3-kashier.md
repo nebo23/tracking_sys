@@ -7,7 +7,7 @@ Date: 2026-12-06, Africa/Cairo.
 - D-136 (1) and (4): Kashier events are verified over `signatureKeys` with the Payment API Key of the source's mode; no Kashier amount posts until its unit is confirmed by reliable documentary evidence or by a test-mode check the owner agrees to; merchant, mode and original-order bindings hold, and nothing is counted twice.
 - D-136 (3): within these scopes the implementing model verifies, commits, pushes, and opens or updates pull requests after successful checks. It does not merge.
 
-**Branch:** `codex/spec-021a63-kashier`. It started from `f1d7dd5`, the D-136 record on top of `main` at `28746d5` and the 019-A preparation (`08a691f`); both reached `main` with PR 44 at `4b898e4`. It then took the head of the read-back reasons ([PR 45](https://github.com/nebo23/tracking_sys/pull/45), `ef4b90a`), which holds `main` at `4b898e4`. Both change the payment cards, the message files, the integrations unit tests and journey 19. PR 45 was still open on 2026-12-06, so this branch is stacked on it, and its diff against `main` shows PR 45's changes until PR 45 merges.
+**Branch:** `codex/spec-021a63-kashier`. It started from `f1d7dd5`, the D-136 record on top of `main` at `28746d5` and the 019-A preparation (`08a691f`); both reached `main` with PR 44 at `4b898e4`. It then took the head of the read-back reasons ([PR 45](https://github.com/nebo23/tracking_sys/pull/45), `ef4b90a`), which holds `main` at `4b898e4`. Both change the payment cards, the message files, the integrations unit tests and journey 19. PR 45 subsequently merged at `71430a5`. This review incorporates that commit and reconciles the execution tracker.
 
 | Commit | Content |
 |---|---|
@@ -49,11 +49,11 @@ Also covered:
 - **a63_02:** roles, tenants, the switch, and the read-back's 409 `provider_mismatch`;
 - **a63_10:** the route's 64 KiB bound, between the 16 KiB default and the 413 above it.
 
-**Mutants.** The mutation check is not run yet; it waits for memory (section 3). Each of its 19 mutants breaks one rule of the contract and must make a contract or integration case fail. Among them: the signed keys left unsorted, a slash left unencoded, numbers reformatted, the test mode taken from the wrong value, the overlap check removed, a key accepted for another provider's source, a body in the callback's answer, `sandbox` allowed by the migration, and the 64 KiB route bound removed.
+**Mutants.** K1 through K12 were caught by the contract suite during the review. K13 through K19 still require the disposable database. Each of its 19 mutants breaks one rule of the contract and must make a contract or integration case fail. Among them: the signed keys left unsorted, a slash left unencoded, numbers reformatted, the test mode taken from the wrong value, the overlap check removed, a key accepted for another provider's source, a body in the callback's answer, `sandbox` allowed by the migration, and the 64 KiB route bound removed.
 
 ## 3. Checks run on this workstation
 
-**Status of the checks: incomplete.** On 2026-12-06 at 00:57 (Africa/Cairo), the system stopped the full integration run in the background because the workstation was critically low on memory. It is not restarted without the owner's word, so the pull request is not opened yet.
+**Status of the checks: incomplete.** On 2026-12-06 at 00:57 (Africa/Cairo), the system stopped the full integration run in the background because the workstation was critically low on memory. The owner subsequently requested completion of the checks and a conditional merge. The review results below supersede the initial interruption report.
 
 **Setup.**
 - The integration modules ran against the disposable PostgreSQL `tracking-kashier-test` (image `postgres:18.6-bookworm`) on 127.0.0.1:55433.
@@ -71,7 +71,24 @@ Also covered:
 | The 3 tracker browser journeys | Not re-run: `packages/` is unchanged against `main` |
 | Frontend: the integrations and i18n unit files, at `3a7fa22` | 63 passed |
 | Journey 19 (integrations), at `3a7fa22` | Chromium and Firefox passed. The axe scan of the whole page, with the Kashier card, passed in the light and dark themes |
-| Still to run when memory allows | • batches 09 and 10;<br>• the mutation check (K1 to K19);<br>• the full frontend unit suite;<br>• `typecheck`, `lint`, `build`, `build:check` and `api:check`;<br>• journeys 10 (accessibility) and 28 (stores) in both browsers, because the Payments tab now always shows the gate notice |
+| Outstanding at the initial interruption | • batches 09 and 10;<br>• the mutation check (K1 to K19);<br>• the full frontend unit suite;<br>• `typecheck`, `lint`, `build`, `build:check` and `api:check`;<br>• journeys 10 (accessibility) and 28 (stores) in both browsers, because the Payments tab now always shows the gate notice |
+
+### Subsequent review on 2026-12-06
+
+The reviewer reconciled the branch with main at `71430a5` and corrected a signature-verification error. A signed text value that cannot be encoded as UTF-8 now follows the existing invalid-body handling. The route translates that result to HTTP 401. A regression covers this case.
+
+| Check | Review result |
+|---|---|
+| Kashier contract suite on the corrected code | 94 passed |
+| Backend lint and format | Both passed across the backend |
+| Frontend unit suite | 878 passed across 45 files with one worker |
+| Frontend static and build checks | TypeScript, ESLint, the production build, bundle checks and generated API types passed |
+| Mutation checks | K1 through K12 each produced an assertion failure in the contract suite on a separate test copy |
+| Integration batches 09 and 10, K13 through K19 | Pending on disposable PostgreSQL. Docker access and outbound loopback connections were denied in the review environment |
+| Browser journeys 10 and 28, Chromium and Firefox | The tests were discovered. Stack setup stopped before browser assertions because Docker access was denied |
+| Backend unit suite | The initial run passed 1,461 cases before the new regression. The review environment also prevents checks using local network services from passing. A full clean rerun remains outstanding |
+
+The earlier integration summaries and journey 19 apply to the commits identified above.
 
 ## 4. Not covered here
 

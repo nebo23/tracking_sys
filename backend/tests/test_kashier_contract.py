@@ -166,6 +166,7 @@ def test_the_signature_needs_one_live_key() -> None:
     [
         b"",
         b"not json",
+        json.dumps({"data": {"note": chr(0xD800), "signatureKeys": ["note"]}}).encode(),
         b"[]",
         b'{"event":"pay"}',
         b'{"event":"pay","data":[]}',

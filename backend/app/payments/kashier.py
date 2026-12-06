@@ -119,7 +119,10 @@ def verify(body: bytes, signature: str | None, keys: Iterable[str]) -> KashierEv
     data = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(data, dict):
         raise Unverifiable("invalid_body")
-    message, present = signed_string(data)
+    try:
+        message, present = signed_string(data)
+    except UnicodeEncodeError as error:
+        raise Unverifiable("invalid_body") from error
     received = signature.lower()
     matched = False
     for key in keys:

@@ -11,7 +11,7 @@ Approved: GP-04 and WA-9 (D-122), with the conditions of D-136 (1) and (4):
 - A refund adjusts only a sale of its own `kashierOrderId`.
 - Merchant, environment and original-order bindings hold, and nothing is counted twice.
 
-Status: revision 2, on `codex/spec-021a63-kashier`. The branch is stacked on the head of the read-back reasons ([PR 45](https://github.com/nebo23/tracking_sys/pull/45), `ef4b90a`), because both touch the payment cards, the message files, the integrations unit tests and journey 19. No Kashier account was used, and Kashier was not called.
+Status: revision 2, on `codex/spec-021a63-kashier`. The branch incorporates the read-back reasons from [PR 45](https://github.com/nebo23/tracking_sys/pull/45), merged on main at `71430a5`. No Kashier account was used, and Kashier was not called.
 - The documentation still does not state the unit of the webhook `amount` (section 2).
 - The third reading found that Kashier does not sign a webhook's operation (`event`) (section 1, item 4).
 - The unit is built with every amount gated (section 4).
