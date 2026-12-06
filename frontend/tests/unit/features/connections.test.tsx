@@ -477,6 +477,19 @@ describe('form, booking and CRM accounts (W3, D-138 4.8)', () => {
     expect(pendingConnection.get()).toEqual({ agencyId: agency.id, clientId: client.id });
   });
 
+  it('shows an account that is being removed without actions', async () => {
+    const leaving = { ...typeform, status: 'disconnecting' as const, actions: { reconnect: false, disconnect: false } };
+    fakeApi(serving([connection(), leaving, calendly, highlevel]));
+    openApp(connectionsPath);
+
+    const accounts = await section();
+    const forms = row(accounts, 'Olive forms');
+    expect(forms.getByText('Disconnecting')).toBeInTheDocument();
+    expect(forms.queryByRole('button')).not.toBeInTheDocument();
+    // The others keep what the API allows them.
+    expect(row(accounts, 'Olive calls').getByRole('button', { name: 'Disconnect' })).toBeInTheDocument();
+  });
+
   it.each(['analyst', 'client_viewer'] as const)('lets a %s see them, change nothing and open only the tabs it may', async (role) => {
     const readOnly = three.map((item) => ({ ...item, actions: { reconnect: false, disconnect: false } }));
     fakeApi(asRole(role, serving(readOnly)));
