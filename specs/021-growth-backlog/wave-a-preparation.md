@@ -179,7 +179,7 @@ WA-6 asks how to read the documentation. Migration: a number allocated when the 
 
 **Re-check of 2026-12-06 (D-136).** Each page was requested once.
 - The External Request article at both help-center addresses, and the help center's front page, answered HTTP 403 again.
-- `api.manychat.com/swagger` answers with a JavaScript shell (only the title "Manychat API"), so a browser is needed to read it.
+- `api.manychat.com/swagger` answers with a JavaScript shell (only the title "Manychat API"), so a browser is needed to read it. The second reading below rendered it.
 - `manychat.github.io/dynamic_block_docs/` is readable but documents Dynamic Block replies, a different feature. It mentions no signature, secret or fixed address, so it settles nothing about the custom sender.
 
 None of the eight facts is verified. The owner is asked for these pages, read in a real browser or saved as copies:
@@ -192,6 +192,22 @@ None of the eight facts is verified. The owner is asked for these pages, read in
 3. **The help page that lists the system fields about ads and entry points.** For example an ad ID, a reference address or parameter, and growth tool or trigger names. It shows the referral data a flow can pass.
 
 Until then nothing is built and no API is assumed.
+
+**Second reading of 2026-12-06 (D-137).** A headless Chromium with a new, empty profile loaded each page once.
+- `api.manychat.com/swagger` rendered. Its Page API definition, `https://api.manychat.com/swagger/compileJson?type=Page_API` (OpenAPI 3.0.0, version `beta`), states:
+  - authentication by the security scheme `Bearer`, an HTTP bearer token in `Authorization`;
+  - paths that start with `/fb/`. The definition's `servers` entry is empty, so the base address `https://api.manychat.com` is inferred from the host that serves it; it is not stated;
+  - `GET /fb/subscriber/getInfo`, with `subscriber_id` (an integer), and "Limit: 10 queries per second". The other paths state 10 to 100 queries per second; `POST /fb/sending/sendFlow` states 20 per second and 100 per subscriber per hour;
+  - a `Subscriber` schema with no ad, referral or entry-point field. It holds names, gender, profile picture, locale, language, time zone, phone, email, WhatsApp and Instagram identifiers, the last input text, the last interaction and seen times, custom fields and tags;
+  - a link to the help article "API Manychat".
+- The help center answered with a Cloudflare verification page ("Performing security verification"). It was not pursued.
+
+So the API reference (the second page of the list above) is read in part: the key header, the subscriber read and its limit, with the base address inferred. The help article and the system fields stay unread, and they carry the A5 contract: whether a flow's External Request can send a per-source secret header, its timeouts and retries, and which referral values a flow can insert. The API is no substitute: its subscriber carries personal fields that A5 must not keep, and no ad reference. A web search on 2026-12-06 named these official pages; their text was not read:
+- "Dev Tools: External request", `https://help.manychat.com/hc/en-us/articles/14281285374364-Dev-Tools-External-request`;
+- "Dev Tools: Basics", `https://help.manychat.com/hc/en-us/articles/14281252007580-Dev-Tools-Basics`;
+- "API Manychat", `https://help.manychat.com/hc/en-us/articles/14959510331420-API-Manychat`.
+
+The search did not find the page that lists the system fields about ads and entry points. A5 is not built in the Wave A completion branch; the owner's choice is item 4.1 of the [completion request](wave-a-completion.md).
 
 ## 8. A6.1 Stripe
 
@@ -288,13 +304,26 @@ Paymob's developer portal (`developers.paymob.com`) answers only through JavaScr
 - Its `/egypt` and `/egypt/api-reference` paths return the portal's "Page not found".
 - `docs.paymob.com` presents a certificate for `*.paymob.ae` and `paymob.ae` only, so the connection fails verification. It is not bypassed.
 
-The portal can be rendered by a headless browser with a scratch profile, as Meta's help pages were on 2026-11-20, once the workstation's memory allows. Otherwise the owner saves the pages for:
+**Second reading of 2026-12-06 (D-137).** A headless Chromium with a new, empty profile received `403 Forbidden` from `developers.paymob.com`. It was not retried. A web search on 2026-12-06 named these official pages; their text was not read:
+- the Checkout API guide, whose sections include "Retrieve Transaction With Order ID" and the retrieval by transaction ID and by merchant order ID, `https://developers.paymob.com/guides/checkout-api`;
+- the FAQs, which point to a "Transaction Inquiry API" section, `https://developers.paymob.com/paymob-docs/need-help/faqs`;
+- the transaction callbacks, `https://developers.paymob.com/paymob-docs/manage-callback/transaction-callbacks`;
+- the HMAC of the transaction callback, `https://developers.paymob.com/paymob-docs/developers/webhook-callbacks-and-hmac/hmac/hmac-transaction-callback`.
+
+The owner is asked for these pages, saved from a real browser or pasted, covering:
 - the transaction inquiry by order ID or merchant order ID;
 - the retrieval of a transaction;
 - the authentication (a token or the secret key);
 - the test and live modes.
 
-Nothing is built before then.
+Nothing is built before then. A6.4 is not built in the Wave A completion branch; the owner's choice is item 4.2 of the [completion request](wave-a-completion.md).
+
+**A case that A6.4 must pass.** A transaction never counts twice when its signed callback and a read both find it, as `test_a61_09` and `test_a62_03` prove for Stripe and Whop. A6.4 adds an integration case with:
+- a sale delivered by its callback and then read: the read stores nothing new;
+- a sale read first and then delivered: the callback stores nothing new;
+- a refund delivered and read, in either order: it adjusts its own order once (D-070).
+
+The case is not written: no reader exists yet.
 
 ## 12. A7 content revenue and tracking health
 
