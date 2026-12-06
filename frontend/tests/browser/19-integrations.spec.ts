@@ -459,6 +459,28 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     expect(await axe(page, 'owner, English, the deliveries of a source')).toEqual([]);
   });
 
+  await test.step('the Connections page lists the form, booking and CRM accounts apart, each with its tab (W3, D-138 4.8)', async () => {
+    await page.goto(`/agencies/${agencyId}/clients/${clientId}/connections`);
+    const accounts = page.getByRole('region', { name: 'Form, booking and CRM accounts' });
+    for (const [label, name, tab] of [
+      ['Olive calls', 'Sample Calendly', 'Bookings and CRM'],
+      ['Olive forms', 'Sample Typeform', 'Forms'],
+      ['Olive sales', 'Sample HighLevel', 'Bookings and CRM'],
+    ] as const) {
+      const row = rowWith(page, label);
+      await expect(row.getByText(name, { exact: true })).toBeVisible();
+      await expect(row.getByRole('link', { name: tab })).toBeVisible();
+      await expect(row.getByRole('button', { name: 'Disconnect' })).toBeVisible();
+      // None of them is a card of the account grid.
+      await expect(page.getByRole('heading', { name, level: 2 })).toHaveCount(0);
+    }
+    await expect(accounts.getByRole('row')).toHaveCount(4);
+    expect(await axe(page, 'owner, Connections, form, booking and CRM accounts')).toEqual([]);
+    await rowWith(page, 'Olive sales').getByRole('link', { name: 'Bookings and CRM' }).click();
+    await expect(page).toHaveURL(/\/integrations\?tab=bookings/);
+    await expect(page.getByRole('region', { name: 'HighLevel CRM' })).toBeVisible();
+  });
+
   await test.step('a WhatsApp number waits for the Connect operator', async () => {
     await page.getByRole('tab', { name: 'WhatsApp' }).click();
     await page.getByRole('button', { name: 'Register number' }).click();
