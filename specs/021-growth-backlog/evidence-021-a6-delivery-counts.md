@@ -93,6 +93,8 @@ The integration modules ran against the disposable PostgreSQL `tracking-w1-test`
 | Journey 19 (integrations), `--trace off` | Chromium 1 of 1 passed, Firefox 1 of 1 passed |
 | Mutation check | 10 of 10 caught (section 4) |
 
+**The tested tree.** The 17 integration batches, the backend mutants and journey 19 ran on a tree whose application code equals `926e725`. After them, only the standing case of W1-04 (rerun: 5 passed, 1 skipped), the name of one frontend case and the typed loop of the rule test changed; the frontend unit suite, `typecheck` and `lint` ran again after those changes. `35378e1` and later commits change documents only.
+
 Batch 15 has the existing pydantic `UnsupportedFieldAttributeWarning` (an `alias` of `Origin` without effect), which predates this branch.
 
 ## 6. Not run here, and why
@@ -101,6 +103,11 @@ Batch 15 has the existing pydantic `UnsupportedFieldAttributeWarning` (an `alias
 - **Journey 19's new step at the base** was not run. It looks for a block that does not exist at `82890a5`; the unit cases prove the failure at the base.
 - **No live check.** The delivery counts read only Connect's own diagnostics, and no provider is called. In the owner's sandbox checks, every Stripe and Whop delivery is a test and shows under Test mode; the live-check guides say so.
 
-## 7. The distinct code that 4.3 does not build
+## 7. Notes
+
+- **A reason belongs to an outcome that was not counted.** The check `valid_reason` of `payment_callback_diagnostics` would accept a reason on a `stored` or `duplicate` row, but no code writes one: every posting is recorded as `Mapped(outcome, None, posting)`, so the reason of a stored or repeated delivery is always empty. `PaymentDeliveryReason.outcome` is therefore `not_posted`, `unmapped` or `test_mode`.
+- **The read-back writes no diagnostic row.** Read the last 30 days posts through the same mapping but records no delivery, so its objects never appear in these counts.
+
+## 8. The distinct code that 4.3 does not build
 
 The diagnostics give a failed payment and a refund that failed after it succeeded the same `failed` reason, and the shared sentence names both cases. That is enough for the card: the count tells the owner that something failed, and the provider's dashboard tells which. A distinct code would change `valid_reason`, a migration that D-138 does not approve, so it is not built. If the owner wants the two cases counted apart, the proposal is an additive migration that adds `refund_failed` to `valid_reason`, with the Stripe and Whop mappers giving it to a refund that failed after it succeeded.
