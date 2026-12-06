@@ -50,6 +50,8 @@ Only these values, never a key, a card number, a customer's details or a whole p
 
 The fact sheet's decision rule (section 3) turns the answer into a proposal: minor or major units, how the operation is confirmed, whether partial refunds need the order read, and how the mode is checked. The owner's decision on that proposal is recorded, and the gate opens only through a reviewed code change, never through a setting. Until then every Kashier delivery is recorded without its amount, and **payments received before the gate opens may never be counted**.
 
+Meanwhile the source's card shows Deliveries in the last 30 days. A test-mode source counts its deliveries under Test mode, never counted. A live source counts a successful payment under "Held until a test confirms the unit of Kashier's amounts" ([contract](../../../specs/021-growth-backlog/contract-021-a6-delivery-counts.md)).
+
 ## Removing access
 
 Delete the test webhook, and revoke the test Secret Key if it was created for this check.

@@ -28,6 +28,9 @@ Each source names the merchant's live integration IDs (D-070), and only a callba
 integration_id is among them can post. A refund or void whose parent sale is already stored
 posts only when both carry the same signed order ID; otherwise it is unmapped (invalid_parent)
 and stores nothing. Nothing here calls Paymob.
+
+W1 of the Wave A completion (D-138 4.4): delivery_counts reads the counts of one source's
+diagnostic rows over their 30-day retention for Owners and Admins, by outcome and reason.
 """
 
 import re
@@ -50,7 +53,7 @@ from app.models import (
     PaymentSourceSecret,
     RevenueEvidence,
 )
-from app.models.payments import MAX_LIVE_INTEGRATIONS
+from app.models.payments import MAX_LIVE_INTEGRATIONS, OUTCOMES
 from app.payments import kashier, stripe, whop
 from app.payments.paymob import REGIONS, Mapped, Posting, Verified, map_transaction, same_order
 from app.privacy.providers import feature_allowed, rule
@@ -75,6 +78,16 @@ KASHIER_CALLBACK_PATH = "/payments/kashier/callback/{public_key}"
 # 021-A6.1: the reconciliation window and how often one source may be read back.
 RECONCILE_DAYS = 30
 RECONCILE_EVERY_SECONDS = 600
+# W1 (D-138 4.4): the delivery counts cover the diagnostics' retention (015 D14).
+DIAGNOSTIC_DAYS = 30
+
+
+@dataclass(frozen=True)
+class DeliveryCounts:
+    # Every outcome of OUTCOMES with its count, 0 included.
+    counts: dict[str, int]
+    # (outcome, reason, count) for every pair with a closed reason, sorted by outcome, then reason.
+    reasons: tuple[tuple[str, str, int], ...]
 
 
 class PaymentError(Exception):
@@ -371,6 +384,47 @@ class PaymentSourceAdmin(TenancyService):
                 .limit(100)
             )
         )
+
+    # W1 of the Wave A completion (D-138 4.4): the counts of one source's verified deliveries
+    # over the diagnostics' retention, by outcome and by outcome and reason. A read: no write
+    # path, no row lock and no audit. The cutoff is bound from one reading of the clock, so the
+    # received_at index can serve it. Never an amount, an identifier or a single delivery.
+    def delivery_counts(self, agency_id: UUID, client_id: UUID, source_id: UUID) -> DeliveryCounts:
+        self._manager(agency_id)
+        self.get_client(agency_id, client_id)
+        source = self.session.scalar(
+            select(PaymentSource.id).where(
+                PaymentSource.agency_id == agency_id,
+                PaymentSource.client_id == client_id,
+                PaymentSource.id == source_id,
+            )
+        )
+        if source is None:
+            raise AccessDenied()
+        cutoff = self.session.scalar(select(func.clock_timestamp())) - timedelta(
+            days=DIAGNOSTIC_DAYS
+        )
+        rows = self.session.execute(
+            select(
+                PaymentCallbackDiagnostic.outcome,
+                PaymentCallbackDiagnostic.reason,
+                func.count(),
+            )
+            .where(
+                PaymentCallbackDiagnostic.agency_id == agency_id,
+                PaymentCallbackDiagnostic.client_id == client_id,
+                PaymentCallbackDiagnostic.source_id == source_id,
+                PaymentCallbackDiagnostic.received_at >= cutoff,
+            )
+            .group_by(PaymentCallbackDiagnostic.outcome, PaymentCallbackDiagnostic.reason)
+        ).all()
+        counts = dict.fromkeys(OUTCOMES, 0)
+        reasons: list[tuple[str, str, int]] = []
+        for outcome, reason, count in rows:
+            counts[outcome] += count
+            if reason is not None:
+                reasons.append((outcome, reason, count))
+        return DeliveryCounts(counts, tuple(sorted(reasons)))
 
     # A new merchant secret version; the previous versions stay valid for SECRET_OVERLAP.
     def replace_secret(
