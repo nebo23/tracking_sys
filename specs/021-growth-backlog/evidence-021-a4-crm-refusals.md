@@ -7,7 +7,7 @@ Date: 2026-12-06, Africa/Cairo.
 - W4 of the [implementation prompt](implementation-prompt-021-wave-a-completion.md).
 - The [contract](contract-021-a4-crm-refusals.md), written and pushed before any code.
 
-**Branch:** `codex/spec-021a4-crm-refusals`, stacked on W1 (`dd818d3`, PR 48) and brought up to date with `main` after PR 48 and PR 49 merged. Migration `0047_crm_deal_keys`.
+**Branch:** `codex/spec-021a4-crm-refusals`, stacked on W1 (`dd818d3`, PR 48) and brought up to date with `main` after PR 48 and PR 49 merged. Migration `0047_crm_deal_keys`. Its pull request is [PR 50](https://github.com/nebo23/tracking_sys/pull/50).
 
 | Commit | Content |
 |---|---|
@@ -19,7 +19,8 @@ Date: 2026-12-06, Africa/Cairo.
 | `ace87c6` | W4-10 also checks that a sibling source's counts stay its own |
 | `dfd67bb` | The delivery counts and the keyed deal ID in the integrations guide |
 | `bd5a380` | `main` at `9a58402` (PR 48 and PR 49) merged in; journey 19 runs W4's step, then W3's |
-| The commit that adds this row | The tracker row and this evidence |
+| `a4249c5` | The tracker row and this evidence |
+| The commit that adds this row | Pull request 50 named here and in the tracker |
 
 ## 1. What changed
 
