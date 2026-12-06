@@ -106,6 +106,7 @@ Backend integration (`test_payment_delivery_counts.py`, disposable PostgreSQL):
 - **The window.** Rows at 30 days minus a minute count; rows at 30 days plus a minute do not.
 - **Isolation.** The same codes in another client's source and in another agency's source never appear. Another agency's Owner and a source of another client get `403`.
 - **Roles.** A Member and a client viewer get `403`.
+- **Standing.** An agency on hold still reads its counts; a suspended agency gets `403`, like a stranger.
 - **Empty.** A source with no delivery answers all zeros and no reasons.
 - **No identifiers.** The answer's JSON holds none of the test's IDs, digests or amounts.
 - **The measurement** of section 5, opt in.
