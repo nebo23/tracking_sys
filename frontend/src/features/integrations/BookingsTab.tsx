@@ -36,7 +36,7 @@ import { focusFirstInvalid } from '@/lib/focusFirstInvalid';
 
 import { CalendlyCard } from './CalendlyCard';
 import { HighLevelCard } from './HighLevelCard';
-import { callbackAddress, Figures, IntegrationCard, NAME_MAX, NameDialog, nameError, OnOff, SecretDialog, secretError } from './shared';
+import { callbackAddress, Figures, IntegrationCard, IntegrationDeliveryCounts, NAME_MAX, NameDialog, nameError, OnOff, SecretDialog, secretError } from './shared';
 
 const RULE_TEXT_MAX = 128;
 
@@ -258,6 +258,7 @@ function SourcesCard() {
                     <span className="c-table__sub">
                       <FormattedMessage id={source.kind === 'cal_com' ? 'integrations.kind.cal_com' : 'integrations.kind.signed_webhook'} />
                     </span>
+                    <IntegrationDeliveryCounts sourceId={source.id} />
                   </td>
                   <td>
                     <OnOff on={source.status === 'active'} onWord="integrations.state.receiving" />
