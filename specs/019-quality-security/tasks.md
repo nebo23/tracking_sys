@@ -23,4 +23,4 @@ Status: Not completed; this is a review checklist, not an implementation instruc
 - [x] Browser journey 30 for agency A in Chromium and Firefox (`frontend/tests/browser/30-acceptance.spec.ts`).
 - [x] Sensitivity check: nine mutants of the chain, all caught.
 - [x] Record the [evidence](evidence-019a.md), including what was not verified.
-- [ ] Owner review of the pull request; the merge is the owner's decision.
+- [x] Owner review of the pull request; the merge is the owner's decision: merged in PR 43 at `bb3af87` under D-138 after Claude's [merge review](merge-review-019a.md).

@@ -1,11 +1,11 @@
 # Spec 021 Wave A: completion status, follow-ups and the decision request
 
-Prepared: 2026-12-06 under D-137 on `codex/spec-021a-wave-a-completion`. The branch starts at the head of `codex/spec-021a63-kashier` (`a886580`, PR 46), because D-137 and the A6.3 tracker rows exist only on that branch. Its pull request targets that branch.
+Prepared: 2026-12-06 under D-137 on `codex/spec-021a-wave-a-completion`. The branch starts at the head of `codex/spec-021a63-kashier` (`a886580`, PR 46), because D-137 and the A6.3 tracker rows exist only on that branch. Its pull request targets that branch. After PR 46 merged, this pull request (PR 47) was retargeted to `main` and merged under D-138 (section 7).
 
 **Wave A is not complete.**
-- A6.3 (Kashier) waits for the owner's review in PR 46, which D-137 holds open.
-- A5 (ManyChat) and A6.4 (Paymob reads) are not built. The pages that settle their contracts could not be read on 2026-12-06, and WA-6 and WA-10 stay deferred (D-122).
-- Section 4 asks for the decisions that the remaining follow-ups need. Merging this document approves none of them.
+- A6.3 (Kashier) merged in PR 46 under D-138. Its counting stays gated until the owner's test-mode values (W7 of the [implementation prompt](implementation-prompt-021-wave-a-completion.md)).
+- A5 (ManyChat) and A6.4 (Paymob reads) are not built. The pages that settle their contracts could not be read on 2026-12-06. The owner supplies them, and their contracts are approved in advance (D-138).
+- Section 4 asked for the decisions that the remaining follow-ups need. Merging this document approved none of them; section 7 records the owner's answers (D-138).
 
 ## 1. The tracker against the code and GitHub
 
@@ -169,8 +169,17 @@ Each item gives a recommendation and an alternative. A migration number is alloc
 
 ## 6. For the owner, without a decision
 
-- **Review.** Review PR 46 and this branch's pull request; neither is merged without the owner (D-137).
+- **Review.** Done: the owner had both pull requests merged under D-138 (section 7).
 - **Kashier.** The Kashier test-mode experiment ([guide](../../docs/engineering/live-checks/kashier.md)), with no real payment.
 - **Sandbox checks.** Stripe and Whop in their sandboxes only ([Stripe](../../docs/engineering/live-checks/stripe.md), [Whop](../../docs/engineering/live-checks/whop.md)). A sandbox read lists nothing under Not counted, because test mode is decided first.
 - **Calendly.** The live check on the owner's free account (D-133 (2), [guide](../../docs/engineering/live-checks/calendly.md)).
-- **The native `tracking_sys`.** It moves only to migrations merged on `main`, after a verified backup, by the owner. `0046` comes only after PR 46 merges.
+- **The native `tracking_sys`.** It moves only to migrations merged on `main`, after a verified backup, by the owner. `0046` is on `main` since PR 46 merged (D-138).
+
+## 7. The owner's answers (D-138, 2026-12-06)
+
+The owner reviewed this request with Claude on 2026-12-06 and answered:
+- **Merges.** After Claude's [merge review](merge-review-021-a6-3-wave-a-completion.md), PR 46 merged at `1ad57f3`, and this pull request (PR 47) merges with D-138. PR 43 (019-A) merged at `bb3af87`.
+- **4.1 and 4.2.** The owner supplies the ManyChat and Paymob pages, saved from a browser or pasted. The A5 and A6.4 contracts of the [preparation](wave-a-preparation.md) (sections 7 and 11) and their migrations are approved in advance. A documented fact that changes an approved decision comes back to the owner.
+- **4.3 to 4.9.** Approved as recommended.
+- **Kashier.** The decision rule of section 3 of the [fact sheet](fact-sheet-021-a6-3-kashier.md) is approved in advance. The gate opens in one reviewed pull request once the owner's values arrive. A value outside the rule's table comes back to the owner, and nothing posts meanwhile.
+- **Next.** The [implementation prompt](implementation-prompt-021-wave-a-completion.md) orders the remaining work as units W1 to W8. Wave A stays incomplete until every row is merged or explicitly deferred by the owner.
