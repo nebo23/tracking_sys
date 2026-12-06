@@ -408,6 +408,8 @@ def test_w4_10_an_empty_window_and_an_answer_without_identifiers(lab):
     off = lab.browser().patch(lab.sources() + f"/{busy['id']}", json={"status": "disabled"})
     assert off.status_code == 200, off.text
     assert _ok(lab.counts(busy))["outcomes"] == result["outcomes"]
+    # Another source of the same client still shows only its own deliveries.
+    assert _ok(lab.counts(quiet)) == {"days": 30, "outcomes": ZERO, "reasons": []}
 
 
 def test_w4_11_a_missing_keyring_refuses_a_deal_change_so_the_sender_retries(lab):
