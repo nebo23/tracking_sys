@@ -7,14 +7,16 @@ Date: 2026-12-06, Africa/Cairo.
 - W1 of the [implementation prompt](implementation-prompt-021-wave-a-completion.md).
 - The [contract](contract-021-a6-delivery-counts.md), written and pushed before any code.
 
-**Branch:** `codex/spec-021a6-delivery-counts`, from `main` at `82890a5`. No migration.
+**Branch:** `codex/spec-021a6-delivery-counts`, from `main` at `82890a5`. No migration. Its pull request is [PR 48](https://github.com/nebo23/tracking_sys/pull/48).
 
 | Commit | Content |
 |---|---|
 | `198136a` | The contract: the route, the closed codes, the sentences, the card, the measurement and its stop threshold |
 | `6e28b33` | Backend: the route and service, the OpenAPI snapshot, the integration cases and the contract's corrected sentence on a closing agency |
 | `926e725` | Frontend: the card block, the sentences in English and Arabic, the client types, the unit and rule tests, and the step of journey 19 |
-| The commit that adds this file | The documents, the tracker row, the contract's standing case and this evidence |
+| `35378e1` | The documents, the tracker row, the contract's standing case and this evidence |
+| `9b75c6b` | The delivery steps the Stripe and Whop guides count, the tested tree and the notes |
+| The commit that adds this row | Pull request 48 named here and in the tracker |
 
 ## 1. What changed
 
