@@ -43,7 +43,7 @@ from app.services.tenancy import tenancy_transaction
 
 pytestmark = pytest.mark.integration
 CONFIG = Config(str(BACKEND_ROOT / "alembic.ini"))
-HEAD = "0046_kashier_payments"
+HEAD = "0047_crm_deal_keys"
 PREVIOUS = "0030_reporting_indexes"
 NEW_TABLES = ("saas_plans", "agency_plan_assignments", "agency_closures", "user_agreements")
 DEVELOPMENT = {

@@ -32253,6 +32253,183 @@
         }
       }
     },
+    "/agencies/{agency_id}/clients/{client_id}/integration-sources/{source_id}/delivery-counts": {
+      "get": {
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Integration Delivery Counts",
+        "operationId": "integration_delivery_counts_agencies__agency_id__clients__client_id__integration_sources__source_id__delivery_counts_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SecureSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "agency_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Agency Id"
+            }
+          },
+          {
+            "name": "client_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Client Id"
+            }
+          },
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Source Id"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required for mutations.",
+              "title": "Origin"
+            },
+            "description": "Required for mutations."
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Session-bound token from login or /auth/me; required for mutations.",
+              "title": "X-Csrf-Token"
+            },
+            "description": "Session-bound token from login or /auth/me; required for mutations."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationDeliveryCounts"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/agencies/{agency_id}/clients/{client_id}/integration-sources/{source_id}/secret": {
       "put": {
         "tags": [
@@ -41705,10 +41882,6 @@
             "format": "uuid",
             "title": "Id"
           },
-          "deal_ref": {
-            "type": "string",
-            "title": "Deal Ref"
-          },
           "pipeline": {
             "type": "string",
             "title": "Pipeline"
@@ -41780,7 +41953,6 @@
         "type": "object",
         "required": [
           "id",
-          "deal_ref",
           "pipeline",
           "stage",
           "previous_stage",
@@ -44387,6 +44559,91 @@
           "committed_at"
         ],
         "title": "ImportRecord"
+      },
+      "IntegrationDeliveryCounts": {
+        "properties": {
+          "days": {
+            "type": "integer",
+            "title": "Days"
+          },
+          "outcomes": {
+            "$ref": "#/components/schemas/IntegrationOutcomeCounts"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/IntegrationDeliveryReason"
+            },
+            "type": "array",
+            "title": "Reasons"
+          }
+        },
+        "type": "object",
+        "required": [
+          "days",
+          "outcomes",
+          "reasons"
+        ],
+        "title": "IntegrationDeliveryCounts"
+      },
+      "IntegrationDeliveryReason": {
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "ignored",
+              "invalid"
+            ],
+            "title": "Outcome"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "unsupported_event",
+              "invalid_booking",
+              "invalid_deal",
+              "invalid_submission",
+              "form_mismatch",
+              "read_failed",
+              "object_missing",
+              "location_mismatch"
+            ],
+            "title": "Reason"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "outcome",
+          "reason",
+          "count"
+        ],
+        "title": "IntegrationDeliveryReason"
+      },
+      "IntegrationOutcomeCounts": {
+        "properties": {
+          "applied": {
+            "type": "integer",
+            "title": "Applied"
+          },
+          "ignored": {
+            "type": "integer",
+            "title": "Ignored"
+          },
+          "invalid": {
+            "type": "integer",
+            "title": "Invalid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "applied",
+          "ignored",
+          "invalid"
+        ],
+        "title": "IntegrationOutcomeCounts"
       },
       "InvitationInput": {
         "properties": {

@@ -2673,6 +2673,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agencies/{agency_id}/clients/{client_id}/integration-sources/{source_id}/delivery-counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Integration Delivery Counts */
+        get: operations["integration_delivery_counts_agencies__agency_id__clients__client_id__integration_sources__source_id__delivery_counts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agencies/{agency_id}/clients/{client_id}/integration-sources/{source_id}/secret": {
         parameters: {
             query?: never;
@@ -4990,8 +5007,6 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /** Deal Ref */
-            deal_ref: string;
             /** Pipeline */
             pipeline: string;
             /** Stage */
@@ -5970,6 +5985,38 @@ export interface components {
              * Format: date-time
              */
             committed_at: string;
+        };
+        /** IntegrationDeliveryCounts */
+        IntegrationDeliveryCounts: {
+            /** Days */
+            days: number;
+            outcomes: components["schemas"]["IntegrationOutcomeCounts"];
+            /** Reasons */
+            reasons: components["schemas"]["IntegrationDeliveryReason"][];
+        };
+        /** IntegrationDeliveryReason */
+        IntegrationDeliveryReason: {
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "ignored" | "invalid";
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "unsupported_event" | "invalid_booking" | "invalid_deal" | "invalid_submission" | "form_mismatch" | "read_failed" | "object_missing" | "location_mismatch";
+            /** Count */
+            count: number;
+        };
+        /** IntegrationOutcomeCounts */
+        IntegrationOutcomeCounts: {
+            /** Applied */
+            applied: number;
+            /** Ignored */
+            ignored: number;
+            /** Invalid */
+            invalid: number;
         };
         /** InvitationInput */
         InvitationInput: {
@@ -28789,6 +28836,107 @@ export interface operations {
                 };
             };
             /** @description Typeform is unavailable or not enabled. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    integration_delivery_counts_agencies__agency_id__clients__client_id__integration_sources__source_id__delivery_counts_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for mutations. */
+                Origin?: string | null;
+                /** @description Session-bound token from login or /auth/me; required for mutations. */
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                agency_id: string;
+                client_id: string;
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationDeliveryCounts"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

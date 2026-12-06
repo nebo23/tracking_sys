@@ -80,7 +80,7 @@ reasons: [ IntegrationDeliveryReason { outcome: "ignored" | "invalid", reason: <
   - makes `deal_ref` nullable, with `valid_text` allowing a null `deal_ref`;
   - adds the check `one_deal_ref`: `num_nonnulls(deal_ref, deal_key) = 1`;
   - adds the unique constraint `uq_crm_deals_deal_key` on `(source_id, deal_key)`, and keeps `uq_crm_deals_deal` for the rows that still hold a plain ID;
-  - grants the new column to the roles that hold the table's other columns.
+  - grants the runtime role `UPDATE (deal_key, deal_ref)`, which 0024 withheld so that a deal's identity stayed fixed. The trigger `crm_deals_ref_guard` keeps it fixed for every role: it refuses any change of `deal_key` once set, and any change of `deal_ref` other than clearing it. The only update left is the conversion below. INSERT and SELECT are table-wide already, and `tracking_lifecycle` keeps `SELECT (id, updated_at)` and `DELETE`.
   
   It needs no key: no row is rewritten.
 - **Existing rows convert on their next delivery.** When a deal change finds no row by its key, it looks for a row of the same source whose plain `deal_ref` equals the received ID. If one exists, the change sets that row's `deal_key` and clears its `deal_ref` in the same transaction, under the client lock and the row lock, then applies as usual. So the same deal stays one deal across the upgrade.
@@ -108,7 +108,7 @@ Backend integration (`test_crm_refusals.py`, disposable PostgreSQL):
 - **Roles and standing.** An Analyst and a client viewer get `403`; on hold the counts stay readable; a suspended agency gets `403`.
 - **The counts.** Each refusal reason through the real paths, the 30-day window (a minute inside and a minute outside), the sums, an empty window, and no identifiers in the answer.
 - **The purge.** The offboarding purge removes the keyed deals and the delivery rows; the export of a keyed deal has an empty `deal_ref` and no `deal_key`.
-- **The migration** up from `0046` and down to it, with the downgrade refused while a keyed row exists.
+- **The migration** up from `0046` and down to it, with the downgrade refused while a keyed row exists; the runtime role's privileges; the trigger refusing a changed key and a new plain ID, while allowing the conversion.
 - **The measurement** of section 5, opt in.
 
 Frontend: unit cases of the block on the Calendly, HighLevel and sources cards; nothing for an all-zero answer; the quiet line; no request for non-managers; the rule test that reads `REFUSAL_REASONS`; journey 19 in Chromium and Firefox, with a step in which a signed deal change that Connect cannot read appears under Not counted on its source.

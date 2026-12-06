@@ -24,7 +24,7 @@ from app.models import AttributionModelVersion, AuditEvent, RevenueEvidence
 
 pytestmark = pytest.mark.integration
 CONFIG = Config(str(BACKEND_ROOT / "alembic.ini"))
-HEAD = "0046_kashier_payments"
+HEAD = "0047_crm_deal_keys"
 TABLES = (
     "attribution_model_versions",
     "attribution_conversions",
