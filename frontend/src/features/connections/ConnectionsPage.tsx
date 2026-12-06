@@ -18,8 +18,9 @@ import { PublicProfilesSection } from '../publicProfiles/PublicProfilesSection';
 import { ConnectDialog } from './ConnectDialog';
 import { ConnectionCard } from './ConnectionCard';
 import { connectionErrors } from './errors';
+import { IntegrationAccountsSection } from './IntegrationAccountsSection';
 import { ProviderMark, useProviderName } from './ProviderMark';
-import { isReader } from './providers';
+import { isIntegrationAccount, isReader } from './providers';
 import { returnErrorMessage } from './returnErrors';
 
 const route = getRouteApi('/workspace/agencies/$agencyId/clients/$clientId/connections');
@@ -69,7 +70,10 @@ export function ConnectionsPage() {
 
   // The agency's reader of public profiles (021-IG-P) is shown in its own section, not with the accounts.
   const readers = (connections.data ?? []).filter((connection) => isReader(connection.provider));
-  const live = (connections.data ?? []).filter((connection) => connection.status !== 'disconnected' && !isReader(connection.provider));
+  // Form, booking and CRM accounts (D-138 4.8) have a section of their own too.
+  const current = (connections.data ?? []).filter((connection) => connection.status !== 'disconnected' && !isReader(connection.provider));
+  const live = current.filter((connection) => !isIntegrationAccount(connection.provider));
+  const integrationAccounts = current.filter((connection) => isIntegrationAccount(connection.provider));
   const past = (connections.data ?? []).filter((connection) => connection.status === 'disconnected');
 
   const connectButton = manager ? (
@@ -145,6 +149,8 @@ export function ConnectionsPage() {
           ))}
         </section>
       ) : null}
+
+      <IntegrationAccountsSection agencyId={agencyId} clientId={clientId} manager={manager} connections={integrationAccounts} />
 
       {connections.isSuccess ? (
         <PublicProfilesSection agencyId={agencyId} clientId={clientId} clientName={client.name} manager={manager} readers={readers} />

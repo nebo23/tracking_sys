@@ -22,7 +22,7 @@ import { StorePayments } from './StorePayments';
 import { StreamLabel, SyncDialog, type SyncRequested } from './SyncDialog';
 import { anythingToRequest, coveragePollInterval, hasOpenRun } from './syncRules';
 
-function StatusBadge({ connection }: { connection: Connection }) {
+export function StatusBadge({ connection }: { connection: Connection }) {
   if (connection.status === 'reconnect_required') {
     return (
       <Badge tone="danger" icon="circle-alert">
