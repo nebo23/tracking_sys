@@ -92,7 +92,7 @@ The integration modules ran against the disposable PostgreSQL `tracking-w1-test`
 | Frontend `typecheck`, `lint`, `api:check` | Passed. The contract types match `contracts/openapi.json` |
 | Frontend unit suite | 45 files, 882 tests passed |
 | Frontend `build`, `build:check` | Passed: 164 files, 3,531 KiB. The build gives only the existing chunk-size warning, and the bundle check found no secret, key, token or backend setting |
-| Journey 19 (integrations), `--trace off` | Chromium 1 of 1 passed, Firefox 1 of 1 passed |
+| Journey 19 (integrations), `--trace off` | Chromium 1 of 1 passed, Firefox 1 of 1 passed. Three later Firefox runs on this tree, while W3 was verified with 1.6 GB of free memory: 1 passed, 2 failed. Both failures reached the 90-second test timeout in steps before W1's step (the Calendly connection, and the signed webhook source), with the page still waiting on an earlier dialog. W3's tree fails the same way (section 7) |
 | Mutation check | 10 of 10 caught (section 4) |
 
 **The tested tree.** The 17 integration batches, the backend mutants and journey 19 ran on a tree whose application code equals `926e725`. After them, only the standing case of W1-04 (rerun: 5 passed, 1 skipped), the name of one frontend case and the typed loop of the rule test changed; the frontend unit suite, `typecheck` and `lint` ran again after those changes. `35378e1` and later commits change documents only.
@@ -107,6 +107,7 @@ Batch 15 has the existing pydantic `UnsupportedFieldAttributeWarning` (an `alias
 
 ## 7. Notes
 
+- **Journey 19 in Firefox is intermittent on this workstation.** With little free memory, the whole journey can exceed its 90-second test timeout in a step that W1 does not touch. The failures do not depend on W1: they occur before its step and on W3's tree too. They join the intermittent-test follow-ups of T.F; the reviewer's run is the check.
 - **A reason belongs to an outcome that was not counted.** The check `valid_reason` of `payment_callback_diagnostics` would accept a reason on a `stored` or `duplicate` row, but no code writes one: every posting is recorded as `Mapped(outcome, None, posting)`, so the reason of a stored or repeated delivery is always empty. `PaymentDeliveryReason.outcome` is therefore `not_posted`, `unmapped` or `test_mode`.
 - **The read-back writes no diagnostic row.** Read the last 30 days posts through the same mapping but records no delivery, so its objects never appear in these counts.
 
