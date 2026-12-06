@@ -2,8 +2,9 @@
 
 A deal received since migration 0047 is stored by deal_key, the keyed digest of its ID under the
 client's matching key, and its plain ID is not stored. These helpers compute the key of a known
-synthetic ID with the service's own domain. They read the client's existing matching key and never
-create one, so a test that asks before any deal arrived fails instead of creating state.
+synthetic ID. The domain is written here rather than imported, so a change of the service's domain
+fails the tests. They read the client's existing matching key and never create one, so a test that
+asks before any deal arrived fails instead of creating state.
 """
 
 from uuid import UUID
@@ -16,7 +17,8 @@ from app.config import Settings
 from app.models import CrmDeal, IntegrationSource
 from app.privacy.deletion import keyed_identifier
 from app.services.identity import matching_key
-from app.services.integrations import DEAL_DOMAIN
+
+DEAL_DOMAIN = "crm_deal:v1"
 
 
 def deal_key_of(engine: Engine, settings: Settings, source_id: UUID | str, deal_id: str) -> str:
