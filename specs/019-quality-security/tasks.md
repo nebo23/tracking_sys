@@ -16,3 +16,11 @@ Status: Not completed; this is a review checklist, not an implementation instruc
 - [ ] Present a reviewable result to the owner.
 - [ ] Obtain owner review and upload approval, then push and create or update a PR (D-012).
 - [ ] Record owner acceptance before progressing to dependent work.
+
+## Slice 019-A (D-136)
+- [x] Approve the slice: A-1 to A-3 of the [approval request](approval-request-019a.md).
+- [x] Backend integration module: two agencies run the whole chain with different amounts, each payment and refund is delivered twice, and the agencies stay isolated (`backend/tests/integration/test_acceptance_journey.py`).
+- [x] Browser journey 30 for agency A in Chromium and Firefox (`frontend/tests/browser/30-acceptance.spec.ts`).
+- [x] Sensitivity check: nine mutants of the chain, all caught.
+- [x] Record the [evidence](evidence-019a.md), including what was not verified.
+- [ ] Owner review of the pull request; the merge is the owner's decision.
