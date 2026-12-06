@@ -7,14 +7,15 @@ Date: 2026-12-06, Africa/Cairo.
 - W3 of the [implementation prompt](implementation-prompt-021-wave-a-completion.md).
 - The [contract](contract-021-a3-connections-section.md), written and pushed before any code.
 
-**Branch:** `codex/spec-021a3-connections-section`, from `main` at `82890a5`. Frontend only: no API, contract, schema, migration, dependency, setting or provider call.
+**Branch:** `codex/spec-021a3-connections-section`, from `main` at `82890a5`. Frontend only: no API, contract, schema, migration, dependency, setting or provider call. Its pull request is [PR 49](https://github.com/nebo23/tracking_sys/pull/49).
 
 | Commit | Content |
 |---|---|
 | `53aee44` | The contract: the section, its rows, the roles, what it does not do, and the verification |
 | `b921738` | The section, the grid's exclusion, the ClickFunnels sentence in English and Arabic, the unit cases and the step of journey 19 |
 | `9056b9c` | The case of an account being removed, which shows Disconnecting without actions |
-| The commit that adds this evidence | The contract's words aligned with the build (Disconnecting, Analysts), the tracker rows and this evidence |
+| `68f8b2e` | The contract's words aligned with the build (Disconnecting, Analysts), the tracker rows and this evidence |
+| The commit that adds this row | Pull request 49 named here and in the tracker |
 
 ## 1. What changed
 
