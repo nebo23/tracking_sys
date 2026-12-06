@@ -162,6 +162,8 @@ def test_ov07_offboarding_disconnects_revokes_and_disables_once(
         "invitations_revoked": 1,
         "report_exports_revoked": 1,
         "agency_exports_failed": 1,
+        # The webhook, Paymob and Cal.com sources. The Typeform source is disabled earlier, with
+        # its connection (start_disconnect), so this step does not count it.
         "sources_disabled": 3,
         "destinations_disabled": 1,
         "whatsapp_numbers_disabled": 2,
@@ -181,6 +183,7 @@ def test_ov07_offboarding_disconnects_revokes_and_disables_once(
     for model, key in (
         (PaymentSource, ids.payment),
         (IntegrationSource, ids.integration),
+        (IntegrationSource, ids.forms_source),
         (IngestionSource, ids.webhook),
     ):
         assert _get(w.db, model, key).status == "disabled"

@@ -513,3 +513,26 @@ def test_a61_13_the_read_back_says_why_each_object_was_not_counted(pay):
     reasons = json.dumps(result["reasons"])
     assert not any(part in reasons for part in ("ch_", "re_", "du_", "12500", "kwd", "egp"))
     assert [(row.kind, row.operation_id) for row in pay.evidence()] == [("sale", charge(20)["id"])]
+
+
+def test_a61_14_a_refund_that_fails_after_it_succeeded_stays_posted(pay):
+    # O-2 of the A6.1 merge review stays the owner's open decision (D-134, D-136 (4), D-137).
+    # Stripe can report a refund as succeeded and later send refund.failed for the same refund.
+    # Until the owner decides, the refund posted when it succeeded stays and the failure posts
+    # nothing. This pins the current behavior, so that the decision changes it explicitly.
+    source = _source(pay)
+    sale = event("charge.succeeded", charge(30, amount=12500), number=30)
+    succeeded = event("refund.created", refund(12, 30, amount=2500), number=31)
+    failed = event("refund.failed", refund(12, 30, amount=2500, status="failed"), number=32)
+    for body in (sale, succeeded, failed):
+        assert pay.deliver(source, body).status_code == 200
+    rows = pay.evidence()
+    assert [(row.kind, row.operation_id, row.parent_operation_id) for row in rows] == [
+        ("sale", charge(30)["id"], None),
+        ("refund", refund(12, 30)["id"], charge(30)["id"]),
+    ]
+    assert pay.diagnostics() == [("stored", None), ("stored", None), ("not_posted", "failed")]
+    report = pay.browser().get(f"/agencies/{pay.w.a}/clients/{pay.w.a1}/revenue")
+    assert report.status_code == 200, report.text
+    totals = {item["currency"]: item for item in report.json()["verified"]["totals"]}
+    assert (totals["EGP"]["captured"], totals["EGP"]["net"]) == ("125.00", "100.00")
