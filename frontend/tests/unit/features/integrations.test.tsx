@@ -664,6 +664,8 @@ describe('a ClickFunnels source (021-A3.3)', () => {
     expect(await sourcesCard.findByText('Webinar opt-in')).toBeInTheDocument();
     expect(sourcesCard.getByText('42')).toBeInTheDocument();
     expect(sourcesCard.getByText('77')).toBeInTheDocument();
+    // D-138 4.6: no ClickFunnels order source; its sales count through the processor's source.
+    expect(sourcesCard.getByText(/ClickFunnels sales are counted through the payment source that processed them, for example a Stripe source\./)).toBeInTheDocument();
     await tab(user, 'Bookings and CRM');
     const bookings = await card('Booking and CRM sources');
     expect(await bookings.findByText('Bookings')).toBeInTheDocument();
