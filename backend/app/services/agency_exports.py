@@ -788,6 +788,8 @@ EXCLUDED_COLUMNS: dict[str, tuple[str, ...]] = {
     "payment_sources": ("public_key",),
     "integration_sources": ("public_key",),
     "whatsapp_messages": ("message_digest",),
+    # W4 (D-138 4.9): a keyed digest of the deal ID; a keyed deal exports an empty deal_ref.
+    "crm_deals": ("deal_key",),
     "attribution_conversions": (
         "slot_key",
         "conversion_key",

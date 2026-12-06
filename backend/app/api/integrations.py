@@ -18,6 +18,7 @@ from pydantic import Field
 
 from app.api.dependencies import BrowserDep, RawBody, ReaderDep, SessionDep
 from app.api.schemas import ErrorResponse, Input, Output
+from app.models.integrations import REFUSAL_REASONS
 from app.security import now_utc
 from app.services.access import resolve_scope
 from app.services.auth import enforce_rate_limit
@@ -25,6 +26,7 @@ from app.services.calendly_bookings import register_subscription, remove_subscri
 from app.services.collection import require_token_keys
 from app.services.gohighlevel_crm import receive_gohighlevel, signing_keys, verify_gohighlevel
 from app.services.integrations import (
+    DELIVERY_DAYS,
     CrmRuleAdmin,
     IntegrationAdmin,
     IntegrationError,
@@ -262,6 +264,48 @@ def list_integration_sources(
     return [_view(item) for item in _admin(request, session, browser).list(agency_id, client_id)]
 
 
+# W4 (D-138 4.9): what one source's verified deliveries of the last 30 days became.
+class IntegrationOutcomeCounts(Output):
+    applied: int
+    ignored: int
+    invalid: int
+
+
+class IntegrationDeliveryReason(Output):
+    outcome: Literal["ignored", "invalid"]
+    reason: Literal[REFUSAL_REASONS]  # type: ignore[valid-type]
+    count: int
+
+
+class IntegrationDeliveryCounts(Output):
+    # The deliveries' retention: always 30.
+    days: int
+    # Every outcome of the window's verified deliveries, 0 included; a repeat leaves no row.
+    outcomes: IntegrationOutcomeCounts
+    # One entry per refusal outcome and reason, sorted; applied deliveries carry none here.
+    reasons: list[IntegrationDeliveryReason]
+
+
+@router.get(SOURCES + "/{source_id}/delivery-counts", response_model=IntegrationDeliveryCounts)
+def integration_delivery_counts(
+    agency_id: UUID,
+    client_id: UUID,
+    source_id: UUID,
+    request: Request,
+    session: SessionDep,
+    browser: BrowserDep,
+) -> IntegrationDeliveryCounts:
+    result = _admin(request, session, browser).delivery_counts(agency_id, client_id, source_id)
+    return IntegrationDeliveryCounts(
+        days=DELIVERY_DAYS,
+        outcomes=IntegrationOutcomeCounts(**result.counts),
+        reasons=[
+            IntegrationDeliveryReason(outcome=outcome, reason=reason, count=count)  # type: ignore[arg-type]
+            for outcome, reason, count in result.reasons
+        ],
+    )
+
+
 # Replace the signing secret; the previous one stays accepted for 24 hours.
 @router.put(SOURCES + "/{source_id}/secret", response_model=IssuedSource)
 def replace_integration_secret(
@@ -386,7 +430,8 @@ def signed_callback(
     except Unverifiable as error:
         raise IntegrationError("invalid_signature", 401) from error
     if str(payload.get("type", "")).startswith("deal."):
-        receive_deal(session, source, payload, body_digest(body))
+        keyring = require_token_keys(request.app.state.settings)
+        receive_deal(session, source, payload, body_digest(body), keyring)
     else:
         receive_booking(session, source, payload, body_digest(body))
     return Received(status="received")
@@ -549,9 +594,9 @@ class DealTotals(Output):
     lost: int
 
 
+# The deal's ID is never returned: Connect keeps it only as a keyed digest (W4, D-138 4.9).
 class DealView(Output):
     id: UUID
-    deal_ref: str
     pipeline: str
     stage: str
     previous_stage: str | None

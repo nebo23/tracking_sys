@@ -1,9 +1,15 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useRef, useState, type ReactNode } from 'react';
 import { FormattedMessage, useIntl } from 'react-intl';
 
 import { describeError, type ErrorMessage } from '@/api/errors';
-import { deliveryCountsQuery, type PaymentDeliveryReason, type ReconcileResult } from '@/api/integrations';
+import {
+  deliveryCountsQuery,
+  integrationDeliveryCountsQuery,
+  type IntegrationDeliveryReason,
+  type PaymentDeliveryReason,
+  type ReconcileResult,
+} from '@/api/integrations';
 import { apiOrigin } from '@/app/config';
 import { useClient } from '@/app/tenant';
 import { Badge } from '@/components/Badge';
@@ -16,7 +22,8 @@ import { focusFirstInvalid } from '@/lib/focusFirstInvalid';
 
 // What the cards of the integrations page share: the address a provider calls, the state of a
 // source, the dialogs that rename a source or take a secret, the rules of those values, what a
-// payment read-back did not count, and what a payment source's deliveries became (D-138 4.4).
+// payment read-back did not count, and what a payment or integration source's deliveries became
+// (D-138 4.4 and 4.9).
 
 /** The address a provider sends its callbacks to: the API's own origin and the source's path. */
 export const callbackAddress = (path: string): string => `${apiOrigin}${path}`;
@@ -142,16 +149,41 @@ const everyCode: Record<PaymentDeliveryReason, true> = Object.fromEntries(paymen
 
 const isPaymentReason = (value: string): value is PaymentDeliveryReason => Object.hasOwn(everyCode, value);
 
+// W4 of the Wave A completion (D-138 4.9): the reasons an integration source's delivery is
+// ignored or invalid (REFUSAL_REASONS of backend/app/models/integrations.py), in its order.
+export const refusalReasons = [
+  'unsupported_event',
+  'invalid_booking',
+  'invalid_deal',
+  'invalid_submission',
+  'form_mismatch',
+  'read_failed',
+  'object_missing',
+  'location_mismatch',
+] as const satisfies readonly IntegrationDeliveryReason[];
+
+// Fails to compile when the API's closed set has a code this list lacks.
+const everyRefusal: Record<IntegrationDeliveryReason, true> = Object.fromEntries(refusalReasons.map((code) => [code, true])) as Record<(typeof refusalReasons)[number], true>;
+
+const isRefusalReason = (value: string): value is IntegrationDeliveryReason => Object.hasOwn(everyRefusal, value);
+
+/** The sentence of a payment code, or null for a code without one yet. */
+const paymentSentence = (reason: string): MessageId | null => (isPaymentReason(reason) ? `integrations.read.reason.${reason}` : null);
+
+/** The sentence of an integration refusal, or null for a code without one yet. */
+const refusalSentence = (reason: string): MessageId | null => (isRefusalReason(reason) ? `integrations.received.reason.${reason}` : null);
+
 /** A read that stopped early or met payments it could not map asks for attention; pending, failed and disputed payments are expected. */
 export const readTone = (read: ReconcileResult): 'warning' | 'success' => (read.truncated || read.outcomes.unmapped > 0 ? 'warning' : 'success');
 
 interface Reasons {
   reasons: ReadonlyArray<{ outcome: string; reason: string; count: number }>;
   title?: MessageId;
+  sentence?: (reason: string) => MessageId | null;
 }
 
 /** What was not counted and why: one line per reason with its count, never an ID or an amount. A code without a sentence yet is shown as it is. */
-export function NotCounted({ reasons, title = 'integrations.read.notCounted' }: Reasons) {
+export function NotCounted({ reasons, title = 'integrations.read.notCounted', sentence = paymentSentence }: Reasons) {
   const intl = useIntl();
   if (reasons.length === 0) return null;
   return (
@@ -160,31 +192,44 @@ export function NotCounted({ reasons, title = 'integrations.read.notCounted' }: 
         <FormattedMessage id={title} />
       </p>
       <dl className="c-dl">
-        {reasons.map(({ outcome, reason, count }) => (
-          <div key={`${outcome}:${reason}`} className="a-contents">
-            <dt>{isPaymentReason(reason) ? <FormattedMessage id={`integrations.read.reason.${reason}`} /> : <span className="u-mono">{reason}</span>}</dt>
-            <dd>
-              <span className="u-num">{intl.formatNumber(count)}</span>
-            </dd>
-          </div>
-        ))}
+        {reasons.map(({ outcome, reason, count }) => {
+          const id = sentence(reason);
+          return (
+            <div key={`${outcome}:${reason}`} className="a-contents">
+              <dt>{id ? <FormattedMessage id={id} /> : <span className="u-mono">{reason}</span>}</dt>
+              <dd>
+                <span className="u-num">{intl.formatNumber(count)}</span>
+              </dd>
+            </div>
+          );
+        })}
       </dl>
     </>
   );
 }
 
-const shownOutcomes = ['stored', 'duplicate', 'test_mode'] as const;
-const explainedOutcomes = ['not_posted', 'unmapped'] as const;
+interface Counted {
+  outcomes: Record<string, number>;
+  reasons: ReadonlyArray<{ outcome: string; reason: string; count: number }>;
+}
+
+interface CountsBlockProps {
+  sourceId: string;
+  counts: UseQueryResult<Counted>;
+  /** The outcomes listed with their count, 0 included. */
+  shown: ReadonlyArray<{ outcome: string; label: MessageId }>;
+  /** The outcomes whose deliveries are explained by reason; the rest of them shows on one line. */
+  explained: readonly string[];
+  sentence: (reason: string) => MessageId | null;
+}
 
 /**
- * What one payment source's verified deliveries of the last 30 days became (D-138 4.3, 4.4):
- * counted, repeated or a test, and why the rest was not counted. Nothing for an empty window; a
- * failed read says so, so that it is never taken for an empty one.
+ * What one source's verified deliveries of the last 30 days became: the counted outcomes and why
+ * the rest was not counted. Nothing for an empty window; a failed read says so, so that it is never
+ * taken for an empty one.
  */
-export function DeliveryCounts({ sourceId }: { sourceId: string }) {
+function CountsBlock({ sourceId, counts, shown, explained, sentence }: CountsBlockProps) {
   const intl = useIntl();
-  const { agencyId, clientId } = useClient();
-  const counts = useQuery(deliveryCountsQuery(agencyId, clientId, sourceId));
   if (counts.isError) {
     return (
       <p className="u-secondary">
@@ -195,8 +240,8 @@ export function DeliveryCounts({ sourceId }: { sourceId: string }) {
   if (!counts.isSuccess) return null;
   const { outcomes, reasons } = counts.data;
   if (Object.values(outcomes).every((count) => count === 0)) return null;
-  // A not_posted or unmapped delivery without a recorded reason still shows, as one line.
-  const unexplained = explainedOutcomes.reduce((sum, outcome) => sum + outcomes[outcome] - reasons.filter((item) => item.outcome === outcome).reduce((named, item) => named + item.count, 0), 0);
+  // A delivery of an explained outcome without a recorded reason still shows, as one line.
+  const unexplained = explained.reduce((sum, outcome) => sum + (outcomes[outcome] ?? 0) - reasons.filter((item) => item.outcome === outcome).reduce((named, item) => named + item.count, 0), 0);
   const titleId = `deliveries-${sourceId}`;
   return (
     <div role="group" aria-labelledby={titleId} className="l-stack">
@@ -204,18 +249,18 @@ export function DeliveryCounts({ sourceId }: { sourceId: string }) {
         <FormattedMessage id="integrations.received.title" />
       </p>
       <dl className="c-dl">
-        {shownOutcomes.map((outcome) => (
+        {shown.map(({ outcome, label }) => (
           <div key={outcome} className="a-contents">
             <dt>
-              <FormattedMessage id={`integrations.received.${outcome}`} />
+              <FormattedMessage id={label} />
             </dt>
             <dd>
-              <span className="u-num">{intl.formatNumber(outcomes[outcome])}</span>
+              <span className="u-num">{intl.formatNumber(outcomes[outcome] ?? 0)}</span>
             </dd>
           </div>
         ))}
       </dl>
-      <NotCounted reasons={reasons} title="integrations.received.notCounted" />
+      <NotCounted reasons={reasons} title="integrations.received.notCounted" sentence={sentence} />
       {unexplained > 0 ? (
         <dl className="c-dl">
           <div className="a-contents">
@@ -230,6 +275,30 @@ export function DeliveryCounts({ sourceId }: { sourceId: string }) {
       ) : null}
     </div>
   );
+}
+
+const paymentShown = [
+  { outcome: 'stored', label: 'integrations.received.stored' },
+  { outcome: 'duplicate', label: 'integrations.received.duplicate' },
+  { outcome: 'test_mode', label: 'integrations.received.test_mode' },
+] as const;
+const paymentExplained = ['not_posted', 'unmapped'] as const;
+
+/** What one payment source's verified deliveries of the last 30 days became (D-138 4.3, 4.4): counted, repeated or a test, and why the rest was not counted. */
+export function DeliveryCounts({ sourceId }: { sourceId: string }) {
+  const { agencyId, clientId } = useClient();
+  const counts = useQuery(deliveryCountsQuery(agencyId, clientId, sourceId));
+  return <CountsBlock sourceId={sourceId} counts={counts} shown={paymentShown} explained={paymentExplained} sentence={paymentSentence} />;
+}
+
+const integrationShown = [{ outcome: 'applied', label: 'integrations.received.applied' }] as const;
+const integrationExplained = ['ignored', 'invalid'] as const;
+
+/** What one booking, CRM or form source's verified deliveries of the last 30 days became (D-138 4.9): counted, and why the rest was not. A repeat leaves no row, so it is not listed. */
+export function IntegrationDeliveryCounts({ sourceId }: { sourceId: string }) {
+  const { agencyId, clientId } = useClient();
+  const counts = useQuery(integrationDeliveryCountsQuery(agencyId, clientId, sourceId));
+  return <CountsBlock sourceId={sourceId} counts={counts} shown={integrationShown} explained={integrationExplained} sentence={refusalSentence} />;
 }
 
 interface NameDialogProps {

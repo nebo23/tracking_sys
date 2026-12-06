@@ -41,6 +41,20 @@ import {
 // dataset belongs to the stand-in provider, which contacts nobody.
 
 const rowWith = (page: Page, text: string) => page.getByRole('row').filter({ hasText: text });
+
+/** The digits followed by their Luhn check digit: a number that the card-number rule matches. */
+function withCheckDigit(digits: string): string {
+  let total = 0;
+  [...digits].reverse().forEach((char, index) => {
+    let digit = Number(char);
+    if (index % 2 === 0) {
+      digit *= 2;
+      if (digit > 9) digit -= 9;
+    }
+    total += digit;
+  });
+  return `${digits}${(10 - (total % 10)) % 10}`;
+}
 const rules = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
 
@@ -389,9 +403,7 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     await dialog.getByRole('button', { name: 'Add rule' }).click();
     await expect(rowWith(page, 'Closed won').getByText('Won', { exact: true })).toBeVisible();
 
-    // Fewer than 13 digits: the deal contract refuses a Luhn-valid run of 13 to 19 digits as a card
-    // number (about one 13-digit millisecond timestamp in ten), and the signed webhook answers 200 for
-    // a refused deal without storing it.
+    // A short deal ID; since W4 a long numeric one is kept and counted too (a later step).
     expect((await signedPost(callback, secret, dealStage(`deal-${Date.now().toString(36)}`, 'Sales', 'Closed won'))).status).toBe(200);
     await page.reload();
     await expect(figure(page, 'CRM stages', 'Won, payment not matched')).toHaveText('1');
@@ -427,6 +439,24 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     expect((await highLevelPost(address, highLevelOpportunity(location, opportunity), true)).status).toBe(401);
     await page.reload();
     await expect(figure(page, 'CRM stages', 'Won, payment not matched')).toHaveText('2');
+  });
+
+  await test.step('a long numeric deal ID is counted, and a deal change Connect cannot read shows under Not counted on its source (W4, D-138 4.9)', async () => {
+    // A Luhn-valid run of 16 digits, which the card-number rule refused before W4: the deal is kept
+    // by a keyed digest of its ID, and it counts in the CRM figures.
+    const longDeal = withCheckDigit(`70${Date.now()}`);
+    expect(longDeal).toMatch(/^\d{16}$/);
+    expect((await signedPost(callback, secret, dealStage(longDeal, 'Sales', 'Closed won'))).status).toBe(200);
+    const unreadable = { ...dealStage('deal-unreadable', 'Sales', 'Closed won'), deal: 'not an object' };
+    expect((await signedPost(callback, secret, unreadable)).status).toBe(200);
+    await page.reload();
+    await expect(figure(page, 'CRM stages', 'Won, payment not matched')).toHaveText('3');
+    // The booking, the first deal and the long one are counted; the unreadable change is not.
+    const deliveries = rowWith(page, 'Booking tool').getByRole('group', { name: 'Deliveries in the last 30 days' });
+    await expect(deliveries.locator('dt')).toHaveText(['Counted', 'Deal changes Connect could not read: check the fields of the contract']);
+    await expect(deliveries.locator('dd')).toHaveText(['3', '1']);
+    expect(await page.content()).not.toContain(longDeal);
+    expect(await axe(page, 'owner, English, the deliveries of a source')).toEqual([]);
   });
 
   await test.step('the Connections page lists the form, booking and CRM accounts apart, each with its tab (W3, D-138 4.8)', async () => {

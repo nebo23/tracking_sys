@@ -223,6 +223,13 @@ def populate_direct(
             "'synthetic-deal-1', 'sales', 'won', now(), now(), now())",
             {},
         ),
+        # W4 (0047): a deal kept by the keyed digest of its ID, without the plain ID.
+        (
+            "INSERT INTO crm_deals (id, agency_id, client_id, source_id, deal_key, pipeline, "
+            f"stage, stage_at, first_received_at, updated_at) VALUES ({common}, :integration, "
+            "repeat('d', 64), 'sales', 'open', now(), now(), now())",
+            {},
+        ),
         (
             "INSERT INTO whatsapp_numbers (id, agency_id, client_id, phone_number_id, name, "
             "status, verified_at, created_by_membership_id) VALUES (:number, :agency, :client, "

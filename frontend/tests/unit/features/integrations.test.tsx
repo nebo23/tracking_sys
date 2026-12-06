@@ -4,8 +4,9 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { preferences } from '@/app/preferences';
 import { pendingConnection } from '@/features/connections/pendingConnection';
-import { paymentReasons, readReasons } from '@/features/integrations/shared';
+import { paymentReasons, readReasons, refusalReasons } from '@/features/integrations/shared';
 import { messages } from '@/i18n';
 import { goTo } from '@/lib/browser';
 
@@ -56,6 +57,8 @@ const destination = {
 };
 // W1 (D-138 4.4): the delivery counts of a payment source; nothing arrived in the window.
 const noDeliveries = { days: 30, outcomes: { stored: 0, duplicate: 0, not_posted: 0, unmapped: 0, test_mode: 0 }, reasons: [] };
+// W4 (D-138 4.9): the delivery counts of an integration source; nothing arrived in the window.
+const noIntegrationDeliveries = { days: 30, outcomes: { applied: 0, ignored: 0, invalid: 0 }, reasons: [] };
 const delivery = (given: Record<string, unknown> = {}) => ({
   id: 'a7777777-7777-4777-8777-777777777777',
   destination_id: destination.id,
@@ -85,6 +88,7 @@ const serving = (more: Routes = {}): Routes => ({
   [`GET ${base}/payment-sources`]: json(200, [paymob]),
   [`GET ${base}/payment-sources/${paymob.id}/delivery-counts`]: json(200, noDeliveries),
   [`GET ${base}/integration-sources`]: json(200, [calcom]),
+  [`GET ${base}/integration-sources/${calcom.id}/delivery-counts`]: json(200, noIntegrationDeliveries),
   [`GET ${base}/bookings`]: json(200, { totals: { requested: 1, scheduled: 6, cancelled: 2, rejected: 0, completed: 9, linked: 4 }, bookings: [] }),
   [`GET ${base}/crm/stage-rules`]: json(200, [rule]),
   [`GET ${base}/crm/deals`]: json(200, { totals: { open: 12, won_verified: 3, won_unverified: 1, lost: 5 }, deals: [], has_more: false, next_after: null }),
@@ -1571,6 +1575,119 @@ describe('the reasons of a payment read-back (O-4, D-136)', () => {
     for (const reason of paymentReasons) {
       expect(messages.en[`integrations.read.reason.${reason}`], reason).toBeTruthy();
       expect(messages.ar[`integrations.read.reason.${reason}`], reason).toBeTruthy();
+    }
+  });
+});
+
+describe('the deliveries of a booking and CRM source (W4, D-138 4.9)', () => {
+  const webhook = { ...calcom, id: 'acccccc3-cccc-4ccc-8ccc-cccccccccccc', kind: 'signed_webhook', name: 'Deals feed', callback_path: `/integrations/webhook/isk_${'W'.repeat(43)}` };
+  const calendlyAccount = connection({ id: 'd4444444-4444-4444-8444-444444444444', provider: 'calendly', account: { external_account_id: 'KITUSER0000000001', label: 'Olive calls' }, last_successful_sync_at: null });
+  const highlevelAccount = connection({ id: 'd5555555-5555-4555-8555-555555555555', provider: 'gohighlevel', account: { external_account_id: 'LocAlpha0000000001', label: 'Olive sales' }, last_successful_sync_at: null });
+  const calendly = { ...calcom, id: 'acccccc4-cccc-4ccc-8ccc-cccccccccccc', kind: 'calendly', name: 'Discovery calls', form_id: null, funnel_id: null, connection_id: calendlyAccount.id, callback_path: `/integrations/calendly/isk_${'L'.repeat(43)}` };
+  const highlevel = { ...calcom, id: 'acccccc5-cccc-4ccc-8ccc-cccccccccccc', kind: 'gohighlevel', name: 'Sales pipeline', form_id: null, funnel_id: null, connection_id: highlevelAccount.id, callback_path: '/integrations/gohighlevel/webhook' };
+  const countsOf = (id: string) => `GET ${base}/integration-sources/${id}/delivery-counts`;
+  const counts = (outcomes: Partial<(typeof noIntegrationDeliveries)['outcomes']>, reasons: Array<{ outcome: string; reason: string; count: number }> = []) => ({
+    days: 30,
+    outcomes: { ...noIntegrationDeliveries.outcomes, ...outcomes },
+    reasons,
+  });
+  const all = (more: Routes = {}): Routes =>
+    serving({
+      [`GET ${base}/connections`]: json(200, [dataset, calendlyAccount, highlevelAccount]),
+      [`GET ${base}/integration-sources`]: json(200, [calcom, webhook, calendly, highlevel]),
+      [countsOf(webhook.id)]: json(
+        200,
+        counts({ applied: 3, ignored: 1, invalid: 3 }, [
+          { outcome: 'ignored', reason: 'unsupported_event', count: 1 },
+          { outcome: 'invalid', reason: 'invalid_deal', count: 2 },
+        ]),
+      ),
+      [countsOf(calendly.id)]: json(200, counts({ applied: 2, invalid: 1 }, [{ outcome: 'invalid', reason: 'form_mismatch', count: 1 }])),
+      [countsOf(highlevel.id)]: json(
+        200,
+        counts({ applied: 4, ignored: 2, invalid: 1 }, [
+          { outcome: 'ignored', reason: 'object_missing', count: 1 },
+          { outcome: 'ignored', reason: 'read_failed', count: 1 },
+          { outcome: 'invalid', reason: 'location_mismatch', count: 1 },
+        ]),
+      ),
+      ...more,
+    });
+  const lines = (group: HTMLElement) => [...group.querySelectorAll('dt')].map((term) => [term.textContent, term.nextElementSibling?.textContent]);
+  const deliveriesOf = async (name: string) => (await rowOf(name)).findByRole('group', { name: 'Deliveries in the last 30 days' });
+
+  it('shows on each source what was counted and why the rest was not, and nothing for an empty window', async () => {
+    const server = fakeApi(all());
+    openApp(`${page}?tab=bookings`);
+
+    expect(lines(await deliveriesOf('Deals feed'))).toEqual([
+      ['Counted', '3'],
+      ['Events Connect does not read', '1'],
+      ['Deal changes Connect could not read: check the fields of the contract', '2'],
+      // One invalid delivery carries no reason, so it shows on a line of its own.
+      ['Not counted, no reason recorded', '1'],
+    ]);
+    expect(within(await deliveriesOf('Deals feed')).getByText('Not counted, by reason')).toBeInTheDocument();
+    expect(lines(await deliveriesOf('Discovery calls'))).toEqual([
+      ['Counted', '2'],
+      ["Deliveries of another form, funnel or user than this source's", '1'],
+    ]);
+    expect(lines(await deliveriesOf('Sales pipeline'))).toEqual([
+      ['Counted', '4'],
+      ['Objects that no longer exist at HighLevel', '1'],
+      ['HighLevel did not let Connect read the object: reconnect the account if this repeats', '1'],
+      ["Objects of another location than this source's", '1'],
+    ]);
+    // A window without deliveries draws nothing.
+    const quiet = await rowOf('Bookings');
+    await waitFor(() => expect(server.sent(countsOf(calcom.id))).toHaveLength(1));
+    expect(quiet.queryByRole('group', { name: 'Deliveries in the last 30 days' })).toBeNull();
+    expect(quiet.queryByText('The delivery counts could not be loaded.')).toBeNull();
+    for (const source of [calcom, webhook, calendly, highlevel]) expect(server.sent(countsOf(source.id))).toHaveLength(1);
+    // Only ever counts: no identifier, digest or time of a delivery is shown.
+    expect(screen.queryByText(/isk_/, { selector: 'dd, dt' })).toBeNull();
+  });
+
+  it('says when the counts of a source could not be loaded, instead of drawing an empty window', async () => {
+    fakeApi(all({ [countsOf(webhook.id)]: refused(503, 'temporarily_unavailable') }));
+    openApp(`${page}?tab=bookings`);
+    const row = await rowOf('Deals feed');
+    expect(await row.findByText('The delivery counts could not be loaded.')).toBeInTheDocument();
+    expect(row.queryByRole('group', { name: 'Deliveries in the last 30 days' })).toBeNull();
+    expect(lines(await deliveriesOf('Sales pipeline'))[0]).toEqual(['Counted', '4']);
+  });
+
+  it.each(['analyst', 'client_viewer'] as const)('asks nothing for a %s, who sees the bookings and deals but no source', async (role) => {
+    const server = fakeApi(asRole(role, all()));
+    openApp(`${page}?tab=bookings`);
+    const won = await (await card('CRM stages')).findByText('Won and paid');
+    expect(within(won.closest('div') as HTMLElement).getByText('3')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Deliveries in the last 30 days' })).toBeNull();
+    expect(server.requests.filter((request) => request.path.endsWith('/delivery-counts'))).toHaveLength(0);
+  });
+
+  it('speaks Arabic', async () => {
+    preferences.setLanguage('ar');
+    fakeApi(all());
+    openApp(`${page}?tab=bookings`);
+    const group = await (await rowOf('Deals feed')).findByRole('group', { name: messages.ar['integrations.received.title'] });
+    expect(lines(group).map(([term]) => term)).toEqual([
+      messages.ar['integrations.received.applied'],
+      messages.ar['integrations.received.reason.unsupported_event'],
+      messages.ar['integrations.received.reason.invalid_deal'],
+      messages.ar['integrations.received.unexplained'],
+    ]);
+  });
+
+  it('have a sentence in English and Arabic for every refusal reason of an integration delivery', () => {
+    const model = readFileSync(inRepository('backend', 'app', 'models', 'integrations.py'), 'utf8');
+    const block = /^REFUSAL_REASONS = \(([\s\S]*?)^\)/m.exec(model)?.[1] ?? '';
+    const codes = [...block.matchAll(/^\s+"([a-z_]+)",/gm)].map((match) => match[1]);
+    expect(codes.length).toBeGreaterThanOrEqual(8);
+    expect(codes).toEqual([...refusalReasons]);
+    for (const reason of refusalReasons) {
+      expect(messages.en[`integrations.received.reason.${reason}`], reason).toBeTruthy();
+      expect(messages.ar[`integrations.received.reason.${reason}`], reason).toBeTruthy();
     }
   });
 });

@@ -156,6 +156,23 @@ export const integrationSourcesQuery = (agencyId: string, clientId: string) =>
     queryFn: () => call(api.GET('/agencies/{agency_id}/clients/{client_id}/integration-sources', { params: { path: scope(agencyId, clientId) } })),
   });
 
+// W4 of the Wave A completion (D-138 4.9): what one integration source's verified deliveries of
+// the last 30 days became, by outcome and refusal reason; never an identifier or a delivery.
+export type IntegrationDeliveryCounts = components['schemas']['IntegrationDeliveryCounts'];
+export type IntegrationDeliveryReason = IntegrationDeliveryCounts['reasons'][number]['reason'];
+
+/** The delivery counts of any integration source. Owners and admins only, as the API allows. */
+export const integrationDeliveryCountsQuery = (agencyId: string, clientId: string, sourceId: string) =>
+  queryOptions({
+    queryKey: integrationsKey(agencyId, clientId, `integration-delivery-counts-${sourceId}`),
+    queryFn: () =>
+      call(
+        api.GET('/agencies/{agency_id}/clients/{client_id}/integration-sources/{source_id}/delivery-counts', {
+          params: { path: { ...scope(agencyId, clientId), source_id: sourceId } },
+        }),
+      ),
+  });
+
 /** A Cal.com source takes the client's own secret; a signed webhook source is issued one, returned once. */
 export function createIntegrationSource(
   agencyId: string,

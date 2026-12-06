@@ -120,6 +120,7 @@ def lab(authenticated_world, api):
         w=w,
         api=api,
         config=config,
+        browser=browser,
         create=create,
         source=source,
         send=send,
@@ -226,6 +227,20 @@ def test_other_forms_unlinked_and_unconsented_submissions_record_no_lead(lab):
         ("invalid", "invalid_submission", "raw"),
     ]
     assert _events(w) == []
+    # W4 (D-138 4.9): the source's counts name each refusal by its reason.
+    counts = lab.browser().get(
+        f"/agencies/{w.a}/clients/{w.a1}/integration-sources/{lab.source['id']}/delivery-counts"
+    )
+    assert counts.status_code == 200, counts.text
+    assert counts.json() == {
+        "days": 30,
+        "outcomes": {"applied": 3, "ignored": 1, "invalid": 2},
+        "reasons": [
+            {"outcome": "ignored", "reason": "unsupported_event", "count": 1},
+            {"outcome": "invalid", "reason": "form_mismatch", "count": 1},
+            {"outcome": "invalid", "reason": "invalid_submission", "count": 1},
+        ],
+    }
     # Another form's submission left the reference open; the right form still redeems it.
     assert lab.send(submission("s-right", reference=reference)).status_code == 200
     assert _deliveries(w)[-1] == ("applied", "linked", "raw") and len(_events(w)) == 1
