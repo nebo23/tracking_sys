@@ -29,7 +29,7 @@ Nothing here changes how a delivery is verified, mapped, posted or refused. It a
 - **Who.** A signed-in Owner or Admin of the agency, with access to the client. The membership check is the read path (`_manager(agency_id)` without `write`), as the list of sources uses, then `get_client`.
 - **Refusals.** A Member, a client viewer, another agency's manager, an unknown source and a source of another client all get the same `403 access_denied`, so a caller cannot probe which sources exist.
 - **Which sources.** Any payment source of the client: Paymob, Stripe, Whop or Kashier, active or disabled. A disabled source keeps its diagnostics until they expire.
-- **Reading is not writing.** The counts stay readable while the agency is on hold (017-C) or closing (017-A). The source is read with a plain select, never `FOR UPDATE`. Nothing is audited, because nothing changes.
+- **Reading is not writing.** The read takes no agency lock, and the source is read with a plain select, never `FOR UPDATE`. A hold (017-C) refuses new creations only, so the counts stay readable on hold. Like every route of the agency, they are refused once it is closing or closed (017-A), because only an active agency works. Nothing is audited, because nothing changes.
 - **No provider call, no lock, no rate limit.** The read is one bounded aggregate over the source's rows.
 
 ### Response `PaymentDeliveryCounts`
