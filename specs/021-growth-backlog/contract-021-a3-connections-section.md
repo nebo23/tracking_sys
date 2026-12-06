@@ -20,9 +20,9 @@ Date: 2026-12-06, Africa/Cairo.
 - **Where.** After the account grid and before Public profiles. It is drawn only when the client has at least one such connection that is not disconnected.
 - **Each row:**
   - the provider's mark and name, the account's label when the API gives one, and the day it was connected;
-  - its state, with the grid's words: Connected, Reconnect needed, or Being removed;
-  - the tab that uses it: Forms for a forms account, Bookings and CRM for a booking or CRM account. It is a link to that tab of the Integrations page when the person can open it. The Forms tab is for Owners and Admins only, so other roles see its name without a link;
-  - for Owners and Admins, Reconnect when the API's `actions.reconnect` allows it and Disconnect when `actions.disconnect` allows it. Disconnect opens the existing confirmation dialog. Members and client viewers see the rows without actions.
+  - its state, with the grid's words: Connected, Reconnect needed, or Disconnecting;
+  - the tab that uses it: Forms for a forms account, Bookings and CRM for a booking or CRM account. It is a link to that tab of the Integrations page when the person can open it. The Forms tab is for Owners and Admins only, so Analysts and client viewers see its name without a link;
+  - for Owners and Admins, Reconnect when the API's `actions.reconnect` allows it and Disconnect when `actions.disconnect` allows it. Disconnect opens the existing confirmation dialog. An account being removed has neither. Analysts and client viewers see the rows without actions.
 - **What it does not do.** No coverage, sync or backfill, because these accounts have no streams of their own: they deliver events through their sources. The row does not read coverage. A reconnect returns to the Connections page, as the grid's card does today.
 - **The empty state** of the account grid is unchanged. It speaks of the accounts whose data Connect reads.
 - **Words.** English and Arabic, and both themes.
@@ -33,7 +33,8 @@ Date: 2026-12-06, Africa/Cairo.
   - the three providers leave the grid and appear in the section, with their tabs, while another account keeps its card;
   - no coverage is read for them;
   - Disconnect opens the existing dialog and sends the request; Reconnect sends its request and leaves for the provider;
-  - a Member sees the rows without actions, the Forms tab without a link and the Bookings and CRM tab as a link;
+  - an account being removed shows Disconnecting without actions, while the others keep theirs;
+  - an Analyst and a client viewer see the rows without actions, the Forms tab without a link and the Bookings and CRM tab as a link;
   - no section without such a connection, and a disconnected one stays in the disconnected table;
   - Arabic words.
 - **Unit (`integrations.test.tsx`):** the ClickFunnels sentence, and the setup step that names Replace secret.
@@ -42,4 +43,4 @@ Date: 2026-12-06, Africa/Cairo.
   - 19 (integrations), with a step that opens the Connections page after the Calendly, Typeform and HighLevel steps, finds the three rows in the section and none in the grid, and follows the Bookings and CRM link;
   - 10 (accessibility), because the layout of the Connections page changes.
 - **Frontend checks:** `typecheck`, `lint`, `api:check`, the unit suite, `build`, `build:check`.
-- **Mutation check:** the section's filter, the grid's exclusion, the Forms link rule, and the manager rule of the actions, each with its detector declared before the run.
+- **Mutation check:** the section's filter, the grid's exclusion, the Forms link rule, the manager rule of the actions, the API's action flags, the tab of each family and the ClickFunnels sentence, each with its detector declared before the run.
