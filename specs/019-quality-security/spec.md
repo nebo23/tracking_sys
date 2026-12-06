@@ -1,5 +1,5 @@
 # 019-quality-security — System quality, security, and release readiness
-Status: Draft; only slice 019-A is approved (D-136), the rest of the specification is not. Level: L7. Prepared: 2026-10-28. English revision: 2026-10-29.
+Status: Draft; only slice 019-A is approved (D-136) and merged (PR 43, D-138), the rest of the specification is not. Level: L7. Prepared: 2026-10-28. English revision: 2026-10-29.
 
 ## Sources
 Cross-cutting; PDF-082,084,085,099(audit),104..108. See the [feature register](../../docs/product/feature-register.md). Inclusion does not imply launch approval.

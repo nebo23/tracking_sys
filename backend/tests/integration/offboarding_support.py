@@ -117,8 +117,9 @@ def insert(db, statements: list[tuple[str, dict]]) -> None:
             connection.execute(text(statement), values)
 
 
-# Rows of one client that no cheap flow creates. `connection_id` adds a conversion destination,
-# a delivery and an acknowledgement on that connection. Returns the identifiers it created.
+# Rows of one client that no cheap flow creates. `connection_id` adds a Typeform source, a
+# conversion destination, a delivery and an acknowledgement on that connection. Returns the
+# identifiers it created.
 def populate_direct(
     db,
     agency: UUID,
@@ -135,6 +136,7 @@ def populate_direct(
             for name in (
                 "payment",
                 "integration",
+                "forms_source",
                 "booking",
                 "number",
                 "pending_number",
@@ -373,6 +375,22 @@ def populate_direct(
         ),
     ]
     if connection_id is not None:
+        # O-2 of the A3.0/A3.2 merge review: a Typeform source is bound to a connection
+        # (fk_integration_sources_connection, no delete action), so the purge must remove the
+        # source before the connection. Direct rows, like the conversion destination below.
+        statements += [
+            (
+                "INSERT INTO integration_sources (id, agency_id, client_id, kind, name, "
+                "public_key, provider_ref, connection_id, created_by_membership_id) VALUES "
+                "(:forms_source, :agency, :client, 'typeform', 'Synthetic Typeform', :tsk, "
+                ":form, :connection, :member)",
+                {
+                    "tsk": "isk_" + secrets.token_urlsafe(32),
+                    "form": "SynthForm" + secrets.token_hex(4),
+                    "connection": connection_id,
+                },
+            ),
+        ]
         statements += [
             (
                 "INSERT INTO conversion_destinations (id, agency_id, client_id, connection_id, "

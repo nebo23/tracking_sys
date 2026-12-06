@@ -753,6 +753,34 @@ def test_a62_19_an_event_of_another_api_version_posts_nothing(pay):
     assert pay.evidence() == [] and len(pay.live_reader.calls) == calls
 
 
+def test_a62_21_a_refund_that_fails_after_it_succeeded_stays_posted(pay):
+    # O-3 of the A6.2 merge review joins the owner's open decision on O-2 of the A6.1 review
+    # (D-134, D-136 (4), D-137). A Whop refund can be failed or canceled after it succeeded.
+    # Until the owner decides, the refund posted when it succeeded stays and each later state
+    # posts nothing. This pins the current behavior, so that the decision changes it explicitly.
+    source = _source(pay)
+    assert pay.deliver(source, event("payment.succeeded", payment(9), number=40)).status_code == 200
+    succeeded = event("refund.created", refund(5, 9, amount="25.00"), number=41)
+    assert pay.deliver(source, succeeded).status_code == 200
+    for number, status in ((42, "failed"), (43, "canceled")):
+        later = event("refund.updated", refund(5, 9, amount="25.00", status=status), number=number)
+        assert pay.deliver(source, later).status_code == 200
+    rows = pay.evidence()
+    assert [(row.kind, row.operation_id, row.parent_operation_id) for row in rows] == [
+        ("sale", payment(9)["id"], None),
+        ("refund", refund(5, 9)["id"], payment(9)["id"]),
+    ]
+    assert pay.diagnostics() == [
+        ("stored", None),
+        ("stored", None),
+        ("not_posted", "failed"),
+        ("not_posted", "failed"),
+    ]
+    ledger = pay.ledger()["USD"]
+    assert (ledger["captured"], ledger["net"]) == ("125.00", "100.00")
+    assert pay.report()["USD"]["net"] == {"minor": 10000, "decimal": "100.00"}
+
+
 def test_a62_20_the_read_back_says_why_each_payment_was_not_counted(pay):
     # O-4 of the A6.2 review (D-136): with a mistyped business ID, every payment the key reads
     # belongs to another business, and the answer says so instead of showing no new payment.
