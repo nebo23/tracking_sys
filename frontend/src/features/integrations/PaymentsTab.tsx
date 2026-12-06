@@ -26,7 +26,7 @@ import type { MessageId } from '@/i18n';
 import { focusFirstInvalid } from '@/lib/focusFirstInvalid';
 
 import { KashierCard } from './KashierCard';
-import { callbackAddress, IntegrationCard, NAME_MAX, NameDialog, nameError, OnOff, SecretDialog, secretError } from './shared';
+import { callbackAddress, DeliveryCounts, IntegrationCard, NAME_MAX, NameDialog, nameError, OnOff, SecretDialog, secretError } from './shared';
 import { StripeCard } from './StripeCard';
 import { WhopCard } from './WhopCard';
 
@@ -311,6 +311,7 @@ function SourceCard({ source }: { source: PaymentSource }) {
             </span>
           </dd>
         </dl>
+        <DeliveryCounts sourceId={source.id} />
       </div>
       {open === 'secret' ? (
         <SecretDialog

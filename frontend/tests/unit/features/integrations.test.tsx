@@ -5,7 +5,7 @@ import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { pendingConnection } from '@/features/connections/pendingConnection';
-import { readReasons } from '@/features/integrations/shared';
+import { paymentReasons, readReasons } from '@/features/integrations/shared';
 import { messages } from '@/i18n';
 import { goTo } from '@/lib/browser';
 
@@ -54,6 +54,8 @@ const destination = {
   actions: { update: true },
   ...stamp,
 };
+// W1 (D-138 4.4): the delivery counts of a payment source; nothing arrived in the window.
+const noDeliveries = { days: 30, outcomes: { stored: 0, duplicate: 0, not_posted: 0, unmapped: 0, test_mode: 0 }, reasons: [] };
 const delivery = (given: Record<string, unknown> = {}) => ({
   id: 'a7777777-7777-4777-8777-777777777777',
   destination_id: destination.id,
@@ -81,6 +83,7 @@ type Routes = Parameters<typeof fakeApi>[0];
 const serving = (more: Routes = {}): Routes => ({
   ...withClients([client], { [client.id]: [dataset] }),
   [`GET ${base}/payment-sources`]: json(200, [paymob]),
+  [`GET ${base}/payment-sources/${paymob.id}/delivery-counts`]: json(200, noDeliveries),
   [`GET ${base}/integration-sources`]: json(200, [calcom]),
   [`GET ${base}/bookings`]: json(200, { totals: { requested: 1, scheduled: 6, cancelled: 2, rejected: 0, completed: 9, linked: 4 }, bookings: [] }),
   [`GET ${base}/crm/stage-rules`]: json(200, [rule]),
@@ -138,6 +141,7 @@ describe('the integrations of a client', () => {
     await tab(user, 'Meta conversions');
     expect(await screen.findByText('Olive pixel')).toBeInTheDocument();
     for (const list of ['payment-sources', 'integration-sources', 'crm/stage-rules', 'whatsapp-numbers']) expect(server.sent(`GET ${base}/${list}`), list).toHaveLength(0);
+    expect(server.requests.filter((request) => request.path.endsWith('/delivery-counts'))).toHaveLength(0);
   });
 });
 
@@ -1414,6 +1418,126 @@ describe('Kashier payments (021-A6.3)', () => {
   });
 });
 
+describe('the deliveries of a payment source (W1, D-138 4.3 and 4.4)', () => {
+  const stripe = {
+    id: 'acccccc1-cccc-4ccc-8ccc-cccccccccccc',
+    provider: 'stripe',
+    region: 'global',
+    name: 'Online store',
+    status: 'active',
+    callback_path: `/payments/stripe/callback/ppk_${'S'.repeat(43)}`,
+    live_integration_ids: [],
+    account_ref: null,
+    environment: null,
+    ...stamp,
+  };
+  const kashier = {
+    id: 'acccccc2-cccc-4ccc-8ccc-cccccccccccc',
+    provider: 'kashier',
+    region: 'egypt',
+    name: 'Kashier shop',
+    status: 'active',
+    callback_path: `/payments/kashier/callback/ppk_${'K'.repeat(43)}`,
+    live_integration_ids: [],
+    account_ref: 'MID-12345-678',
+    environment: 'live',
+    ...stamp,
+  };
+  const countsOf = (id: string) => `GET ${base}/payment-sources/${id}/delivery-counts`;
+  const counts = (outcomes: Partial<(typeof noDeliveries)['outcomes']>, reasons: Array<{ outcome: string; reason: string; count: number }> = []) => ({
+    days: 30,
+    outcomes: { ...noDeliveries.outcomes, ...outcomes },
+    reasons,
+  });
+  const sourceOf = async (name: string) => within((await screen.findByRole('heading', { name, level: 3 })).closest('article') as HTMLElement);
+  const lines = (group: HTMLElement) => [...group.querySelectorAll('dt')].map((term) => [term.textContent, term.nextElementSibling?.textContent]);
+
+  it('shows what each source received, why the rest was not counted, and a refund that failed after it was issued', async () => {
+    const server = fakeApi(
+      serving({
+        [`GET ${base}/payment-sources`]: json(200, [paymob, stripe, kashier]),
+        [countsOf(stripe.id)]: json(
+          200,
+          counts({ stored: 2, duplicate: 1, not_posted: 2, unmapped: 1 }, [
+            { outcome: 'not_posted', reason: 'failed', count: 1 },
+            { outcome: 'unmapped', reason: 'unsupported_event', count: 1 },
+          ]),
+        ),
+        [countsOf(kashier.id)]: json(
+          200,
+          counts({ not_posted: 3, unmapped: 1 }, [
+            { outcome: 'not_posted', reason: 'amount_unit_unconfirmed', count: 3 },
+            { outcome: 'unmapped', reason: 'unsigned_field', count: 1 },
+          ]),
+        ),
+      }),
+    );
+    openApp(page);
+
+    const store = await sourceOf('Online store');
+    const deliveries = await store.findByRole('group', { name: 'Deliveries in the last 30 days' });
+    expect(lines(deliveries)).toEqual([
+      ['Counted', '2'],
+      ['Repeats of a delivery already counted', '1'],
+      ['Test mode, never counted', '0'],
+      ['Failed, declined or canceled. A refund that failed after it was issued stays recorded: the merchant must refund the customer another way', '1'],
+      ['Events Connect does not read', '1'],
+      // One not_posted delivery carries no reason, so it shows on a line of its own.
+      ['Not counted, no reason recorded', '1'],
+    ]);
+    expect(within(deliveries).getByText('Not counted, by reason')).toBeInTheDocument();
+    const shop = await sourceOf('Kashier shop');
+    expect(lines(await shop.findByRole('group', { name: 'Deliveries in the last 30 days' })).slice(3)).toEqual([
+      ["Held until a test confirms the unit of Kashier's amounts", '3'],
+      ['A field Connect relies on was not signed', '1'],
+    ]);
+    // A window without deliveries draws nothing.
+    const quiet = await sourceOf('Online shop');
+    await waitFor(() => expect(server.sent(countsOf(paymob.id))).toHaveLength(1));
+    expect(quiet.queryByRole('group', { name: 'Deliveries in the last 30 days' })).toBeNull();
+    expect(quiet.queryByText('The delivery counts could not be loaded.')).toBeNull();
+    for (const source of [paymob, stripe, kashier]) expect(server.sent(countsOf(source.id))).toHaveLength(1);
+  });
+
+  it('says when the counts could not be loaded, instead of drawing an empty window', async () => {
+    fakeApi(
+      serving({
+        [`GET ${base}/payment-sources`]: json(200, [paymob, stripe]),
+        [countsOf(stripe.id)]: refused(503, 'temporarily_unavailable'),
+      }),
+    );
+    openApp(page);
+    const store = await sourceOf('Online store');
+    expect(await store.findByText('The delivery counts could not be loaded.')).toBeInTheDocument();
+    expect(store.queryByRole('group', { name: 'Deliveries in the last 30 days' })).toBeNull();
+    expect(store.getByRole('textbox', { name: 'Callback address' })).toBeInTheDocument();
+  });
+
+  it('names a Paymob integration that the source does not declare live and a card-token callback', async () => {
+    fakeApi(
+      serving({
+        [countsOf(paymob.id)]: json(
+          200,
+          counts({ stored: 1, test_mode: 2, unmapped: 1 }, [
+            { outcome: 'test_mode', reason: 'undeclared_integration', count: 1 },
+            { outcome: 'unmapped', reason: 'card_token', count: 1 },
+          ]),
+        ),
+      }),
+    );
+    openApp(page);
+    const source = await sourceOf('Online shop');
+    const deliveries = await source.findByRole('group', { name: 'Deliveries in the last 30 days' });
+    expect(lines(deliveries)).toEqual([
+      ['Counted', '1'],
+      ['Repeats of a delivery already counted', '0'],
+      ['Test mode, never counted', '2'],
+      ['Integration IDs this source does not declare live', '1'],
+      ['Card-token callbacks, which record no sale', '1'],
+    ]);
+  });
+});
+
 describe('the reasons of a payment read-back (O-4, D-136)', () => {
   it('have a sentence in English and Arabic for every code the Stripe and Whop mappers give', () => {
     const found = new Set<string>();
@@ -1433,6 +1557,18 @@ describe('the reasons of a payment read-back (O-4, D-136)', () => {
     for (const reason of readReasons) {
       expect(messages.en[`integrations.read.reason.${reason}`]).toBeTruthy();
       expect(messages.ar[`integrations.read.reason.${reason}`]).toBeTruthy();
+    }
+  });
+
+  it('have a sentence in English and Arabic for every code a payment delivery can carry (W1, D-138 4.4)', () => {
+    const model = readFileSync(inRepository('backend', 'app', 'models', 'payments.py'), 'utf8');
+    const block = /^REASONS = \(([\s\S]*?)^\)/m.exec(model)?.[1] ?? '';
+    const codes = [...block.matchAll(/^\s+"([a-z_]+)",/gm)].map((match) => match[1]);
+    expect(codes.length).toBeGreaterThanOrEqual(16);
+    expect(codes).toEqual([...paymentReasons]);
+    for (const reason of paymentReasons) {
+      expect(messages.en[`integrations.read.reason.${reason}`], reason).toBeTruthy();
+      expect(messages.ar[`integrations.read.reason.${reason}`], reason).toBeTruthy();
     }
   });
 });

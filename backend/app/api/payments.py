@@ -23,6 +23,10 @@ own callback route, and every event of a sandbox source posts nothing.
 merchant ID and mode, with the mode's Payment API Key, and replace that key. Kashier's signed
 events arrive on their own callback route and are answered 200 without a body; no Kashier
 amount posts until the owner confirms its unit, and the read-back refuses a Kashier source.
+
+W1 of the Wave A completion (D-138 4.3, 4.4): Owners and Admins read the counts of any payment
+source's verified deliveries over the last 30 days, by outcome and closed reason, without an
+amount, an identifier or a single delivery.
 """
 
 from datetime import datetime
@@ -34,6 +38,7 @@ from pydantic import Field
 
 from app.api.dependencies import BrowserDep, RawBody, SessionDep
 from app.api.schemas import ErrorResponse, Input, Output
+from app.models.payments import REASONS
 from app.payments import kashier, stripe, whop
 from app.payments.paymob import Unverifiable, verify
 from app.security import now_utc
@@ -41,6 +46,7 @@ from app.services.auth import enforce_rate_limit
 from app.services.collection import require_token_keys
 from app.services.ledger_store import is_behind, run_catch_up
 from app.services.payments import (
+    DIAGNOSTIC_DAYS,
     PaymentError,
     PaymentReconciler,
     PaymentSourceAdmin,
@@ -173,6 +179,23 @@ class ReconcileReason(Output):
     count: int
 
 
+# W1 of the Wave A completion (D-138 4.4): one closed code of the diagnostics and how many of a
+# source's verified deliveries gave it in the window; never an ID, an amount or a delivery.
+class PaymentDeliveryReason(Output):
+    outcome: Literal["not_posted", "unmapped", "test_mode"]
+    reason: Literal[REASONS]  # type: ignore[valid-type]
+    count: int
+
+
+class PaymentDeliveryCounts(Output):
+    # The diagnostics' retention: always 30.
+    days: int
+    # Every outcome of the window's verified deliveries, 0 included.
+    outcomes: ReconcileCounts
+    # One entry per outcome and reason, sorted; stored and duplicate carry none.
+    reasons: list[PaymentDeliveryReason]
+
+
 class ReconcileResult(Output):
     # Stripe sources: the charges, refunds and disputes read (0 for a Whop source).
     charges: int
@@ -262,6 +285,29 @@ def list_payment_sources(
     agency_id: UUID, client_id: UUID, request: Request, session: SessionDep, browser: BrowserDep
 ) -> list[PaymentSourceResponse]:
     return [_view(item) for item in _admin(request, session, browser).list(agency_id, client_id)]
+
+
+# W1 of the Wave A completion (D-138 4.3, 4.4): the last 30 days' verified deliveries of one
+# source by outcome and reason, for Owners and Admins; a refund that failed after it succeeded
+# shows as not_posted/failed while the refund stays posted.
+@router.get(SOURCES + "/{source_id}/delivery-counts", response_model=PaymentDeliveryCounts)
+def payment_delivery_counts(
+    agency_id: UUID,
+    client_id: UUID,
+    source_id: UUID,
+    request: Request,
+    session: SessionDep,
+    browser: BrowserDep,
+) -> PaymentDeliveryCounts:
+    result = _admin(request, session, browser).delivery_counts(agency_id, client_id, source_id)
+    return PaymentDeliveryCounts(
+        days=DIAGNOSTIC_DAYS,
+        outcomes=ReconcileCounts(**result.counts),
+        reasons=[
+            PaymentDeliveryReason(outcome=outcome, reason=reason, count=count)  # type: ignore[arg-type]
+            for outcome, reason, count in result.reasons
+        ],
+    )
 
 
 # Replace the merchant HMAC secret; the previous one stays accepted for 24 hours.

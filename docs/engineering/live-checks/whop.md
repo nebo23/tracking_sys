@@ -53,6 +53,7 @@ No key or secret goes in `.env`. Connect's key and the webhook secret are entere
 
 - **Before the secret.** Turn on answers `webhook_secret_required`, and a delivery answers 401: the source is off.
 - **Steps 5 and 6.** Every delivery answers 200 and is recorded as a test: nothing posts, because every event of a sandbox source is a test (WA-8), and Connect sends no request to Whop's production API for it. The read-back calls `sandbox-api.whop.com` with `Api-Version-Date: 2026-12-04-1` and counts the sandbox's payments as tests. The card lists nothing under Not counted: every payment of a sandbox source is a test before any other rule, so none carries a reason ([contract](../../../specs/021-growth-backlog/contract-021-a6-readback-reasons.md)).
+- **The card's deliveries.** After a reload, the source shows Deliveries in the last 30 days: every signed delivery of step 5, and later of step 7, Whop's retries included, under Test mode, never counted. The read-back of step 6 adds nothing to these counts: they hold webhook deliveries only. A delivery refused for its signature is not counted ([contract](../../../specs/021-growth-backlog/contract-021-a6-delivery-counts.md)).
 - **A wrong secret.** With one character of the secret changed in Connect, deliveries answer 401 in the API log.
 - **Step 7.** The payment after the change is accepted with the new secret.
 - **Nothing personal is stored.** No buyer, email, membership, product, plan, payment method or metadata is kept in Connect.
