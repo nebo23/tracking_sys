@@ -62,6 +62,23 @@ export function replacePaymentSecret(agencyId: string, clientId: string, sourceI
   );
 }
 
+// W1 of the Wave A completion (D-138 4.4): what one source's verified deliveries of the last 30
+// days became, by outcome and closed reason; never an amount, an identifier or a delivery.
+export type PaymentDeliveryCounts = components['schemas']['PaymentDeliveryCounts'];
+export type PaymentDeliveryReason = PaymentDeliveryCounts['reasons'][number]['reason'];
+
+/** The delivery counts of any payment source. Owners and admins only, as the API allows. */
+export const deliveryCountsQuery = (agencyId: string, clientId: string, sourceId: string) =>
+  queryOptions({
+    queryKey: integrationsKey(agencyId, clientId, `delivery-counts-${sourceId}`),
+    queryFn: () =>
+      call(
+        api.GET('/agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}/delivery-counts', {
+          params: { path: { ...scope(agencyId, clientId), source_id: sourceId } },
+        }),
+      ),
+  });
+
 // 021-A6.1 (D-122 WA-7): Stripe sources, their keys and the bounded read-back.
 export type StripeSourceInput = components['schemas']['StripeSourceInput'];
 export type ReconcileResult = components['schemas']['ReconcileResult'];

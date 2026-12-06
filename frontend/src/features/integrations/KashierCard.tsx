@@ -27,7 +27,7 @@ import { RowMenu, type RowAction } from '@/components/RowMenu';
 import type { MessageId } from '@/i18n';
 import { focusFirstInvalid } from '@/lib/focusFirstInvalid';
 
-import { callbackAddress, IntegrationCard, NAME_MAX, NameDialog, nameError, OnOff } from './shared';
+import { callbackAddress, DeliveryCounts, IntegrationCard, NAME_MAX, NameDialog, nameError, OnOff } from './shared';
 
 /** The mode's Payment API Key and the merchant ID in the shape of Kashier's example (KashierSourceInput). */
 const KEY = /^[!-~]{8,256}$/;
@@ -371,6 +371,7 @@ function KashierSourceCard({ source, onSetup }: { source: PaymentSource; onSetup
       <div className="c-card__body l-stack">
         <ErrorNotice message={problem} />
         <CopyField id={`kashier-callback-${source.id}`} label={<FormattedMessage id="integrations.callback" />} value={callbackAddress(source.callback_path)} hint={<FormattedMessage id="integrations.kashier.callbackHint" />} />
+        <DeliveryCounts sourceId={source.id} />
       </div>
       {open === 'key' ? <KeyDialog source={source} onClose={() => setOpen(null)} /> : null}
       {open === 'rename' ? (

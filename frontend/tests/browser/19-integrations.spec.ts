@@ -190,6 +190,22 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     expect(content).not.toContain(key);
   });
 
+  await test.step('each payment source shows what its deliveries of the last 30 days became (W1, D-138 4.4)', async () => {
+    await page.reload();
+    const received = (name: string) => page.getByRole('article', { name }).getByRole('group', { name: 'Deliveries in the last 30 days' });
+    const line = (name: string, label: string) => received(name).locator('.a-contents').filter({ has: page.getByText(label, { exact: true }) }).locator('dd');
+    // The signed Stripe charge was counted; the forged one was refused before anything was stored.
+    await expect(line('Online store', 'Counted')).toHaveText('1');
+    // Every event of a sandbox Whop source is a test, its retry included.
+    await expect(line('Course sales', 'Test mode, never counted')).toHaveText('2');
+    // Kashier's sale and its repeat are held by the amount gate.
+    await expect(line('Kashier shop', "Held until a test confirms the unit of Kashier's amounts")).toHaveText('2');
+    await expect(line('Kashier shop', 'Counted')).toHaveText('0');
+    // The Paymob source received nothing, so it draws nothing.
+    await expect(page.getByRole('article', { name: 'Online shop' }).getByRole('textbox', { name: 'Callback address' })).toBeVisible();
+    await expect(received('Online shop')).toHaveCount(0);
+  });
+
   await test.step('a read-back says what it did not count and why, in both themes (O-4, D-136)', async () => {
     // A live key, so a read maps what it finds. The read is answered in the browser, since it would
     // call Stripe and nothing in this journey contacts a provider; the answer has the contract's shape.

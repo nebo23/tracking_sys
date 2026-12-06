@@ -70,6 +70,8 @@ The parent transaction re-sent after a refund or void maps to the same sale and 
 ## Diagnostics
 `payment_callback_diagnostics` holds, per verified callback, the source, a SHA-256 digest of the received signature, the receipt time and the outcome (`stored`, `duplicate`, `not_posted`, `unmapped`, `test_mode`) with its reason. It holds no payload. The lifecycle runner deletes rows 30 days after receipt.
 
+**Delivery counts (W1, D-138 4.4).** `GET /agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}/delivery-counts` answers an Owner or Admin of the agency the counts of one source's rows of the last 30 days: one count per outcome, and one entry per outcome and closed reason, without an amount, an identifier, a digest or the time of a single delivery. Every other caller, and a source of another client or agency, gets the same `403 access_denied`. Each payment card shows these counts under Deliveries in the last 30 days, and draws nothing when the window is empty ([contract](../../specs/021-growth-backlog/contract-021-a6-delivery-counts.md)). A refund that fails after it succeeded stays posted, and its delivery is counted under `not_posted` with the reason `failed`, whose sentence says that the merchant must refund the customer another way (4.3).
+
 ## CSV import (015-C)
 A transaction CSV file is UTF-8 (a leading byte order mark is ignored), comma separated and quoted as RFC 4180, with a header row. Columns:
 

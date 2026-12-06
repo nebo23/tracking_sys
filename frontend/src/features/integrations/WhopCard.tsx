@@ -29,7 +29,7 @@ import { RowMenu, type RowAction } from '@/components/RowMenu';
 import type { MessageId } from '@/i18n';
 import { focusFirstInvalid } from '@/lib/focusFirstInvalid';
 
-import { callbackAddress, IntegrationCard, NAME_MAX, NameDialog, nameError, NotCounted, OnOff, readTone } from './shared';
+import { callbackAddress, DeliveryCounts, IntegrationCard, NAME_MAX, NameDialog, nameError, NotCounted, OnOff, readTone } from './shared';
 
 /** The webhook's secret, an API key and the receiving business, as Whop shows them (WhopSourceInput). */
 const SECRET = /^ws_[!-~]{8,250}$/;
@@ -460,6 +460,7 @@ function WhopSourceCard({ source, onSetup }: { source: PaymentSource; onSetup: (
         ) : null}
         {read ? <NotCounted reasons={read.reasons} /> : null}
         <CopyField id={`whop-callback-${source.id}`} label={<FormattedMessage id="integrations.callback" />} value={callbackAddress(source.callback_path)} hint={<FormattedMessage id="integrations.whop.callbackHint" />} />
+        <DeliveryCounts sourceId={source.id} />
       </div>
       {open === 'keys' ? <KeysDialog source={source} onClose={() => setOpen(null)} /> : null}
       {open === 'rename' ? (
