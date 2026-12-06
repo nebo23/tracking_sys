@@ -49,15 +49,17 @@ The opt-in case `test_w4_12` with `TRACKING_REPORT_MEASURE=1`, on the disposable
 
 ## 3. Regressions at the base
 
-The new cases were copied onto a checkout of W4's base, `dd818d3` (W1's head), and run there on an empty disposable database. The expected result was declared before the run: every new backend case fails except W4-11, which passes because the signed webhook already needed the keyring, and the measurement, which is skipped by design; on the frontend, the four cases that look for the block fail and the two role cases pass, since they check that nothing is asked.
+The new and changed cases were copied onto a checkout of W4's base, `dd818d3` (W1's head), and run there on an empty disposable database. W4-11 was expected to pass there, because the signed webhook already needed the keyring, and the measurement W4-12 is skipped by design.
 
 - **Backend:** 13 failed, 1 passed (W4-11), 1 skipped (W4-12):
   - W4-01: the 16-digit deal ID is refused, so no deal is stored;
   - W4-02 and W4-04: the stored row holds the plain ID (`'Deal-Alpha-77'`, `'Deal-Old-1'`) and no key;
   - W4-03, W4-05 and W4-06: no matching key is ever created for a deal, so its key cannot be computed;
-  - W4-07 to W4-10, the HighLevel counts case and the Tally counts assertion: the route answers `404 {"detail":"Not Found"}`;
-  - W4-13: the head `0047_crm_deal_keys` does not exist.
-- **Frontend:** 4 failed, 60 passed: the three block cases and the rule test of `integrations.test.tsx`; the two role cases and the 58 existing cases pass.
+  - W4-07 to W4-10 and the Tally counts assertion: the route answers `404 {"detail":"Not Found"}`;
+  - the HighLevel counts case: the stored deal holds the opportunity ID as its plain `deal_ref`, before the case reaches the counts;
+  - W4-13: the database stays at `0046_kashier_payments`, without `deal_key`.
+- **The export:** `test_ov02_export_contents_match_the_catalog_and_manifest` fails, because the data it exports now includes a keyed deal and the base has no `deal_key` column (`UndefinedColumn` while the case fills the database). The unit cases of `test_agency_export_contract.py` pass at the base: W4 only adds `deal_key` to the excluded keyed columns. 1 failed, 4 passed.
+- **Frontend:** 4 failed, 60 passed: the three block cases and the rule test of `integrations.test.tsx`. The two role cases, which check that nothing is asked, and the 58 existing cases pass.
 
 At the head, all of them pass. The database was created empty again before the head's runs.
 
@@ -79,7 +81,7 @@ At the head, all of them pass. The database was created empty again before the h
 | The migration up from `0046` and down to it, with the downgrade refused while a keyed row exists | W4-13 and `test_integration_migrations.py` |
 | HighLevel: an opportunity is kept by its key, and each refusal (`object_missing`, `read_failed`, `unsupported_event`, `invalid_deal`, `location_mismatch`) is counted on its source | `test_w4_highlevel_refusals_are_counted_on_their_source` and the updated cases of `test_gohighlevel.py` |
 | Tally's refusals (`unsupported_event`, `form_mismatch`, `invalid_submission`) are counted on their source | The counts assertion of `test_other_forms_unlinked_and_unconsented_submissions_record_no_lead` |
-| The offboarding purge removes the keyed deals and the delivery rows; the export of a keyed deal has an empty `deal_ref` and no `deal_key` | `test_agency_export.py`, `offboarding_support.py`, `test_agency_export_contract.py` |
+| The offboarding purge removes the keyed deals and the delivery rows; the export of a keyed deal has an empty `deal_ref` and no `deal_key` | `offboarding_support.py` now fills a keyed deal, so the purge cases of `test_agency_offboarding.py` cover it; `test_ov02` of `test_agency_export.py` checks the export; `test_agency_export_contract.py` lists `deal_key` as excluded |
 | The block on the three cards, the reason-not-recorded line, nothing for an empty answer, the quiet line for a failed read, Arabic, no request for an Analyst or a client viewer | The W4 cases of `integrations.test.tsx` |
 | Every code of `REFUSAL_REASONS` has a sentence in English and Arabic | The rule test, which reads `REFUSAL_REASONS` from `backend/app/models/integrations.py` |
 | In the browser: a long numeric deal ID counts in the CRM figures, an unreadable deal change shows under Not counted on its source, and the ID appears nowhere on the page | Journey 19, with the accessibility check |
@@ -125,7 +127,7 @@ The integration modules ran against the disposable PostgreSQL `tracking-w4-test`
 | Journey 19 (integrations), `--trace off` | Before the merge: Chromium 1 of 1, Firefox 1 of 1. At the merged head, with W3's Connections step after W4's step: Chromium 1 of 1, Firefox 1 of 1 |
 | Mutation check | 18 of 18 caught (section 4) |
 
-**The tested tree.** The merge of `main` at `9a58402` (PR 48 and PR 49) changed only frontend files and documents, so the backend application code at the merged head equals `c32fe76`, where the full integration suite ran. After that suite, only test files changed on the backend (`620a7ff`, `ace87c6`); the affected modules, the unit suite and `ruff` ran again at the merged head. The frontend checks and journey 19 ran again at the merged head.
+**The tested tree.** The merge of `main` at `9a58402` (PR 48 and PR 49) changed only frontend files and documents. `git diff --stat c32fe76 HEAD -- backend/app backend/migrations contracts` is empty, so the application code, the migrations and the contract at the merged head equal `c32fe76`, where the full integration suite ran. After that suite, only two test files changed on the backend (`crm_support.py` in `620a7ff`, `test_crm_refusals.py` in `ace87c6`); the affected modules, the unit suite and `ruff` ran again at the merged head. The frontend checks and journey 19 ran again at the merged head. `a4249c5` and later commits change documents only. The window's cutoff is read from the database clock (`IntegrationAdmin._now()` selects `clock_timestamp()`), as contract section 2 states.
 
 ## 6. Not run here, and why
 
