@@ -426,6 +426,11 @@ def test_w2_05_comparisons_and_groupings_are_refused_and_model_versions_match_th
     # Sale values are a choice of the family's schedules (D-140).
     chosen = scheduled(owner, w, schedule_body(dict(KEPT), name="Sales", sale_values=True))
     assert chosen["sale_values"] is True
+    # The body that the schedule dialog sends names the grouping and no comparison, since the
+    # generated client type requires them; it is stored as the defaults.
+    sent = {**KEPT, "group_by": "content", "model_version": None, "compare": None}
+    dialog = scheduled(owner, w, schedule_body(sent, name="As the dialog sends it"))
+    assert dialog["report"] == {**KEPT, **STORED}
 
 
 # --- 6. limits ---------------------------------------------------------------------------------
