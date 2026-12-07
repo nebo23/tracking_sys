@@ -4,7 +4,7 @@ Prepared: 2026-12-06 under D-137 on `codex/spec-021a-wave-a-completion`. The bra
 
 **Wave A is not complete.**
 - A6.3 (Kashier) merged in PR 46 under D-138. Its counting stays gated until the owner's test-mode values (W7 of the [implementation prompt](implementation-prompt-021-wave-a-completion.md)).
-- A5 (ManyChat) and A6.4 (Paymob reads) are not built. The pages that settle their contracts could not be read on 2026-12-06. The owner supplies them, and their contracts are approved in advance (D-138).
+- A5 (ManyChat) and A6.4 (Paymob reads) are deferred by the owner beyond Wave A (D-139, section 8). They are not built. The pages that settle their contracts could not be read on 2026-12-06; their contracts and migrations stay approved in advance (D-138), and each unit resumes only on the owner's instruction, with the pages supplied then.
 - Section 4 asked for the decisions that the remaining follow-ups need. Merging this document approved none of them; section 7 records the owner's answers (D-138).
 
 ## 1. The tracker against the code and GitHub
@@ -183,3 +183,10 @@ The owner reviewed this request with Claude on 2026-12-06 and answered:
 - **4.3 to 4.9.** Approved as recommended.
 - **Kashier.** The decision rule of section 3 of the [fact sheet](fact-sheet-021-a6-3-kashier.md) is approved in advance. The gate opens in one reviewed pull request once the owner's values arrive. A value outside the rule's table comes back to the owner, and nothing posts meanwhile.
 - **Next.** The [implementation prompt](implementation-prompt-021-wave-a-completion.md) orders the remaining work as units W1 to W8. Wave A stays incomplete until every row is merged or explicitly deferred by the owner.
+
+## 8. Later answers
+
+- **D-139 (2026-12-07).** The owner deferred A5 (ManyChat) and A6.4 (Paymob reads) beyond Wave A and asked for W2 to start.
+  - Under D-120 and D-136 both units count as explicitly deferred by the owner. W5 and W6 of the [implementation prompt](implementation-prompt-021-wave-a-completion.md) are not built, and WA-6 and WA-10 are not asked again in Wave A.
+  - Their contracts and migrations stay approved in advance (D-138 (3)) but unbuilt. Each unit resumes only on the owner's instruction, with the documentation pages supplied then; a documented fact that changes an approved decision still goes back to the owner.
+  - W2 (item 4.5) starts under D-138 (2). The Kashier gate (W7) still waits for the owner's test-mode values, and Wave A closes with W8 only when every Wave A row is merged or deferred by the owner.

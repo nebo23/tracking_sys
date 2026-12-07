@@ -31,6 +31,8 @@ export function reportNameId(family: ReportFamily, parameters: Parameters): Mess
       return `reports.name.funnel.${text(parameters, 'group_by') ?? 'campaign'}` as MessageId;
     case 'roas':
       return `reports.name.roas.${text(parameters, 'level') ?? 'ad'}` as MessageId;
+    case 'content_funnel':
+      return 'reports.name.content_funnel';
   }
 }
 

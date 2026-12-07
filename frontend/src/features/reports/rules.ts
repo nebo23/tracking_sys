@@ -16,12 +16,15 @@ export const RECIPIENT_LIMIT = 20;
 /** Characters of a schedule's name. */
 export const NAME_LIMIT = 100;
 
-export const families = ['social', 'spend', 'revenue', 'attribution', 'roas', 'funnel'] as const satisfies readonly ReportFamily[];
+export const families = ['social', 'spend', 'revenue', 'attribution', 'roas', 'funnel', 'content_funnel'] as const satisfies readonly ReportFamily[];
 
 /** The permission each report needs (PERMISSIONS); the others need client access only. */
 const financeFamilies = new Set<ReportFamily>(['spend', 'revenue', 'roas']);
-/** Families whose sale values need financial access on top of client access (FINANCE_SPLIT). */
-export const saleValueFamilies = new Set<ReportFamily>(['attribution', 'funnel']);
+/**
+ * Families whose sale values need financial access on top of client access (FINANCE_SPLIT);
+ * their schedules may hold sale values (D-140 for Content to sale).
+ */
+export const saleValueFamilies = new Set<ReportFamily>(['attribution', 'funnel', 'content_funnel']);
 /** Families read from one connected account. */
 export const connectionFamilies = new Set<ReportFamily>(['social', 'spend', 'roas']);
 

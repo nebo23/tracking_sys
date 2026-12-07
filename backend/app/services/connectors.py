@@ -137,6 +137,7 @@ from app.privacy.token_secrets import (
     open_secret,
     seal,
 )
+from app.reporting.catalog import family_of
 from app.security import AuthError, digest, keyed_digest, new_token, now_utc
 from app.services import plans
 from app.services.access import Principal, ScopedAccess
@@ -569,13 +570,26 @@ def start_disconnect(
     # stopped status is written first, so a reservation that waits for this transaction builds
     # against it and is refused.
     session.flush()
+    revocation = "connection_purged" if reason == "operator_purged" else "disconnection"
     revoke_exports(
         session,
         connection.agency_id,
         connection.client_id,
-        "connection_purged" if reason == "operator_purged" else "disconnection",
+        revocation,
         connection_id=connection.id,
     )
+    # 021-A7 W2 (D-138 4.5): a content-funnel export names the posts and videos of every social
+    # connection of the client without holding a connection ID, so a social connection's stop
+    # revokes those exports too, for the same reason; a build after it no longer reads the
+    # connection.
+    if family_of(connection.provider) is not None:
+        revoke_exports(
+            session,
+            connection.agency_id,
+            connection.client_id,
+            revocation,
+            family="content_funnel",
+        )
 
 
 # Owner/Admin administration: connect, reconnect, disconnect, and sync requests; audited.
