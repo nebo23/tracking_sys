@@ -9,7 +9,7 @@ Date: 2026-12-07, Africa/Cairo.
 - W2 of the [implementation prompt](implementation-prompt-021-wave-a-completion.md) and the W2 prompt of 2026-12-07.
 - The [contract](contract-021-a7-kept-funnel-reports.md), written and pushed before any code.
 
-**Branch:** `codex/spec-021a7-kept-funnel-reports`, from `main` at `1031ac2` (PR 50 merged). Migration `0048_kept_funnel_reports`. The pull request is named in the tracker once it is open.
+**Branch:** `codex/spec-021a7-kept-funnel-reports`, from `main` at `1031ac2` (PR 50 merged). Migration `0048_kept_funnel_reports`. Its pull request is [PR 51](https://github.com/nebo23/tracking_sys/pull/51).
 
 | Commit | Content |
 |---|---|
@@ -20,7 +20,8 @@ Date: 2026-12-07, Africa/Cairo.
 | `e621d85` | Frontend. It adds Keep export and schedules of Content to sale, the names in English and Arabic, the client types, the unit cases and journey 31. The contract gains the schedule body's grouping and the full mutation table |
 | `8a3e2c3` | W2-05 also sends the schedule dialog's exact body to the API |
 | `245940f` | This evidence, the tracker's A7 row and status, and W2 marked done in the Wave A prompt |
-| The commit after `245940f` | Two comments that still called the family direct-CSV only, in `app/api/reports.py` and `app/services/reporting.py`, and these records refined |
+| `d81352a` | Two comments that still called the family direct-CSV only, in `app/api/reports.py` and `app/services/reporting.py`, and these records refined. Pull request 51 opened at this head |
+| The commit that adds this row | Pull request 51 named here, in the tracker and in the Wave A prompt |
 
 ## 1. What changed
 
