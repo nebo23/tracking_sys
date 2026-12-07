@@ -8,7 +8,7 @@ Prepared: 2026-12-07 on `codex/spec-021a7-kept-funnel-reports`, from `main` at `
 - The W2 prompt of 2026-12-07 settles the manager-only checks (section 5). That rule replaces the W2 sentence of the Wave A [implementation prompt](implementation-prompt-021-wave-a-completion.md) about managers.
 - This contract supersedes the sentences of the A7 [read contract](contract-021-a7-content-funnel.md) (revision 3, sections 1 and 8) that refuse exports and schedules of the family. That document is not edited.
 
-**Status: one row is open.** The `sale_values_family` check of `report_schedules` refuses sale values for this family (section 2.2). Changing it is a schema change beyond the two `valid_family` checks, which the W2 prompt names as a stop point. No application code is written until the owner answers. Everything else in this contract follows from D-138, D-139 and the W2 prompt.
+**Status: decided.** The `sale_values_family` check of `report_schedules` refused sale values for this family (section 2.2). Changing it is a schema change beyond the two `valid_family` checks, which the W2 prompt names as a stop point, so the row was put to the owner before any application code. The owner chose the recommended option on 2026-12-07 (D-140). Everything else in this contract follows from D-138, D-139 and the W2 prompt.
 
 ## 1. What the base gives
 
@@ -33,15 +33,16 @@ Prepared: 2026-12-07 on `codex/spec-021a7-kept-funnel-reports`, from `main` at `
 ### 2.1 The two family checks
 
 - **Upgrade.** Recreate `ck_report_exports_valid_family` and `ck_report_schedules_valid_family` with `content_funnel` added. The constraint names stay.
+- **Sale values.** Recreate `ck_report_schedules_sale_values_family` with the family as well (section 2.2, D-140). Its name stays.
 - **Every other check stays unchanged**, including `connection_family`: the family's `connection_id` stays NULL.
 - **Downgrade**, as `0046_kashier_payments` refuses its stored state:
   - online only;
   - `LOCK TABLE report_exports` and `LOCK TABLE report_schedules`, each `IN ACCESS EXCLUSIVE MODE`;
   - refuse with "Refuse to remove stored content-funnel reports; use a forward fix." while any row of either table holds the family, whatever its status;
-  - otherwise restore the `0032` checks.
+  - otherwise restore the three `0032` checks.
 - **Nothing else:** no table, column, index, grant, setting or dependency. The runtime role's grants do not change.
 
-### 2.2 Open row: sale values in schedules of the family
+### 2.2 Sale values in schedules of the family (decided by D-140)
 
 | | Recommended | Alternative |
 |---|---|---|
@@ -51,6 +52,8 @@ Prepared: 2026-12-07 on `codex/spec-021a7-kept-funnel-reports`, from `main` at `
 | Dialog | Offers the sale-values choice for the family | Offers none for the family |
 | Cases | 3 (third part) and 4 (second part) of section 9 apply | Those two parts are replaced by: sale values for the family are refused with 422 `invalid_schedule` |
 | Why | D-138 (4.5) applies "the schedule's finance rules", and D-095 makes sale values the schedule's finance rule | Keeps the migration to the two checks that D-138 names |
+
+**Decision.** D-140 (2026-12-07) adopts the recommended column: `0048` recreates `sale_values_family` with the family, and the cases of section 9 apply as written. The alternative column is not built.
 
 Kept exports are not affected: an export's sale values depend on its creator's `finance:read` alone, and no check of `report_exports` names sale values.
 
@@ -83,8 +86,8 @@ The family is in `FINANCE_SPLIT`.
   - It holds the `revenue` block and the sale values exactly when its creator holds `finance:read`: `includes_financials` is true, and `create_report_export` passes `viewer.finance`.
   - Without `finance:read`, a sale the creator may not see shapes nothing, as test A7-01 requires of the direct report: no row, group, item, bound or count.
 - **Visibility and download.** An export that holds financials is listed, read and downloaded only by a reader with `finance:read` (`ExportService.visible`, `download`).
-- **Schedule.** See section 2.2.
-  - Under the recommended answer, a run holds the sale values only when `sale_values` is on.
+- **Schedule.** See section 2.2 (D-140).
+  - A run holds the sale values only when `sale_values` is on.
   - The owner must then hold `finance:read` at run time. Otherwise `_build` pauses the schedule (`owner_access_lost`), and nothing is built or sent.
   - A recipient without `finance:read` is skipped and not notified.
 - **Release.** `release_check` re-reads `finance:read` before release when the report was built with it, as for the funnel.
@@ -134,13 +137,13 @@ Unchanged (D-095):
 - **`src/api/reports.ts`.**
   - `ReportFamily` gains `content_funnel`.
   - `CsvFamily` and `exportable` go, so every page that offers a CSV also offers Keep export.
-- **`src/features/reports/rules.ts`.** The family joins `families` and `saleValueFamilies`. Under the alternative of section 2.2, the schedule dialog's sale-values choice uses its own set without it.
+- **`src/features/reports/rules.ts`.** The family joins `families` and `saleValueFamilies` (D-140).
 - **Report names and pages.**
   - `reportNameId` names the family ("Content to sale").
   - The export list and the export page describe it.
   - The export page links back to the Content to sale tab of Attribution, on the export's days and model version, without a comparison.
 - **Schedule dialog.**
-  - It offers the family with the model-version choice and, under the recommended answer, the sale-values choice.
+  - It offers the family with the model-version choice and the sale-values choice (D-140).
   - It offers no grouping and no comparison.
   - `reportOf` sends `{family: "content_funnel", model_version, compare: null}`.
 - **Keep export.**
@@ -157,8 +160,8 @@ Each case fails at `1031ac2` and passes at the head; the failing run is recorded
 |---|---|
 | 1 | An Owner's kept export holds the funnel and content lines of the Owner's direct CSV. The world has a quiet source and an unlinked form delivery, so the direct CSV holds `source_without_events` and `form_delivery` lines. The kept file has no such line, no source ID, and both checks `permission_unavailable`. A kept export by an Analyst holds the lines of the Analyst's direct CSV, except `generated_at` |
 | 2 | A scheduled run owned by an Owner, with an Analyst and a client viewer as recipients, holds no manager-only line and no source ID |
-| 3 | An export by a creator without `finance:read` has no `revenue` amounts or sale values, and a finance-only sale shapes nothing (as A7-01). A member without `finance:read` cannot download a financial export. A recipient who lost `finance:read` is not notified of a run with sale values (recommended answer) |
-| 4 | A schedule whose owner was demoted pauses with `owner_access_lost`, and nothing is built or sent. With sale values on, an owner who loses `finance:read` between the claim and the build pauses it as well (recommended answer) |
+| 3 | An export by a creator without `finance:read` has no `revenue` amounts or sale values, and a finance-only sale shapes nothing (as A7-01). A member without `finance:read` cannot download a financial export. A recipient who lost `finance:read` is not notified of a run with sale values |
+| 4 | A schedule whose owner was demoted pauses with `owner_access_lost`, and nothing is built or sent. With sale values on, an owner who loses `finance:read` between the claim and the build pauses it as well |
 | 5 | A comparison (422 `comparison_unsupported`) or another grouping (422) is refused, for an export and for a schedule. An unknown `model_version` gets the same answer as for `funnel` |
 | 6 | The 51st unexpired export and the 11th active schedule are refused for this family |
 | 7 | Another agency or client can neither list nor download an export, nor schedule the family |
@@ -175,6 +178,7 @@ Each case fails at `1031ac2` and passes at the head; the failing run is recorded
 | Mutation | Declared detectors |
 |---|---|
 | The family is missing from one table's check | Cases 2 and 9 (schedules), cases 1 and 9 (exports) |
+| `sale_values_family` left without the family | Cases 3 and 4 (a schedule with sale values), case 9 |
 | `FAMILY_KEYS` without `group_by` | Case 1 (the Analyst's lines and revision), the stored parameters of case 2 |
 | `manage` passed from the creator's role | Cases 1 and 2 |
 | `finance` always true | Case 3 |
