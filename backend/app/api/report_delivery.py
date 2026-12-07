@@ -105,13 +105,23 @@ class FunnelParameters(Input):
     compare: Compare = None
 
 
+# The content funnel (021-A7, W2): grouped by content only and never compared, as its report
+# route reads it; a comparison is refused as comparison_unsupported.
+class ContentFunnelParameters(Input):
+    family: Literal["content_funnel"]
+    group_by: Literal["content"] = "content"
+    model_version: UUID | None = None
+    compare: Compare = None
+
+
 ReportParameters = Annotated[
     SocialParameters
     | SpendParameters
     | RevenueParameters
     | AttributionParameters
     | RoasParameters
-    | FunnelParameters,
+    | FunnelParameters
+    | ContentFunnelParameters,
     Field(discriminator="family"),
 ]
 
@@ -145,13 +155,18 @@ class FunnelExportInput(FunnelParameters, _Dates):
     pass
 
 
+class ContentFunnelExportInput(ContentFunnelParameters, _Dates):
+    pass
+
+
 ExportInput = Annotated[
     SocialExportInput
     | SpendExportInput
     | RevenueExportInput
     | AttributionExportInput
     | RoasExportInput
-    | FunnelExportInput,
+    | FunnelExportInput
+    | ContentFunnelExportInput,
     Field(discriminator="family"),
 ]
 
@@ -178,7 +193,7 @@ class ExportPeriod(Output):
 class ReportExportView(Output):
     id: UUID
     client_id: UUID
-    family: Literal["social", "spend", "revenue", "attribution", "roas", "funnel"]
+    family: Literal["social", "spend", "revenue", "attribution", "roas", "funnel", "content_funnel"]
     parameters: dict[str, Any]
     period: ExportPeriod
     includes_financials: bool

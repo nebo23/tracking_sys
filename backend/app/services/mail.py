@@ -80,6 +80,7 @@ REPORT_KINDS = {
     "attribution": "Attribution",
     "roas": "ROAS",
     "funnel": "Funnel",
+    "content_funnel": "Content to sale",
 }
 
 

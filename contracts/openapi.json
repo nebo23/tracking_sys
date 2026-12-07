@@ -26183,6 +26183,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/FunnelExportInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ContentFunnelExportInput"
                   }
                 ],
                 "discriminator": {
@@ -26193,7 +26196,8 @@
                     "revenue": "#/components/schemas/RevenueExportInput",
                     "attribution": "#/components/schemas/AttributionExportInput",
                     "roas": "#/components/schemas/RoasExportInput",
-                    "funnel": "#/components/schemas/FunnelExportInput"
+                    "funnel": "#/components/schemas/FunnelExportInput",
+                    "content_funnel": "#/components/schemas/ContentFunnelExportInput"
                   }
                 },
                 "title": "Data"
@@ -39685,6 +39689,63 @@
         ],
         "title": "ContentFunnelDeliveryCount"
       },
+      "ContentFunnelExportInput": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "family": {
+            "type": "string",
+            "const": "content_funnel",
+            "title": "Family"
+          },
+          "group_by": {
+            "type": "string",
+            "const": "content",
+            "title": "Group By",
+            "default": "content"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          },
+          "compare": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "previous"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compare"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "family"
+        ],
+        "title": "ContentFunnelExportInput"
+      },
       "ContentFunnelFailedForm": {
         "properties": {
           "source_id": {
@@ -40053,6 +40114,51 @@
           "fetched_at"
         ],
         "title": "ContentFunnelMeasure"
+      },
+      "ContentFunnelParameters": {
+        "properties": {
+          "family": {
+            "type": "string",
+            "const": "content_funnel",
+            "title": "Family"
+          },
+          "group_by": {
+            "type": "string",
+            "const": "content",
+            "title": "Group By",
+            "default": "content"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          },
+          "compare": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "previous"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compare"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "family"
+        ],
+        "title": "ContentFunnelParameters"
       },
       "ContentFunnelQuietSource": {
         "properties": {
@@ -48067,7 +48173,8 @@
               "revenue",
               "attribution",
               "roas",
-              "funnel"
+              "funnel",
+              "content_funnel"
             ],
             "title": "Family"
           },
@@ -50551,12 +50658,16 @@
                   },
                   {
                     "$ref": "#/components/schemas/FunnelParameters"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ContentFunnelParameters"
                   }
                 ],
                 "discriminator": {
                   "propertyName": "family",
                   "mapping": {
                     "attribution": "#/components/schemas/AttributionParameters",
+                    "content_funnel": "#/components/schemas/ContentFunnelParameters",
                     "funnel": "#/components/schemas/FunnelParameters",
                     "revenue": "#/components/schemas/RevenueParameters",
                     "roas": "#/components/schemas/RoasParameters",
@@ -50701,6 +50812,9 @@
               },
               {
                 "$ref": "#/components/schemas/FunnelParameters"
+              },
+              {
+                "$ref": "#/components/schemas/ContentFunnelParameters"
               }
             ],
             "title": "Report",
@@ -50708,6 +50822,7 @@
               "propertyName": "family",
               "mapping": {
                 "attribution": "#/components/schemas/AttributionParameters",
+                "content_funnel": "#/components/schemas/ContentFunnelParameters",
                 "funnel": "#/components/schemas/FunnelParameters",
                 "revenue": "#/components/schemas/RevenueParameters",
                 "roas": "#/components/schemas/RoasParameters",

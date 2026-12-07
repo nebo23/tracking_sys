@@ -80,6 +80,8 @@ FAMILY_KEYS: Mapping[str, tuple[str, ...]] = {
     "attribution": ("group_by", "view", "model_version"),
     "roas": ("connection_id", "level", "model_version"),
     "funnel": ("group_by", "model_version"),
+    # 021-A7 W2: group_by is always "content", the direct route's grouping (D-138 4.5).
+    "content_funnel": ("group_by", "model_version"),
 }
 UUID_KEYS = frozenset({"connection_id", "model_version"})
 
@@ -348,9 +350,11 @@ def revoke_exports(
     *,
     connection_id: UUID | None = None,
     export_id: UUID | None = None,
+    family: str | None = None,
 ) -> int:
     """Revoke the client's ready exports in scope and discard its reservations, under the
-    export lock; returns the number of ready exports revoked (D7)."""
+    export lock; returns the number of ready exports revoked (D7). The scope narrows to one
+    connection, one export or one family when given."""
     export_lock(session, client_id)
     scope = [
         ReportExport.agency_id == agency_id,
@@ -361,6 +365,8 @@ def revoke_exports(
         scope.append(ReportExport.connection_id == connection_id)
     if export_id is not None:
         scope.append(ReportExport.id == export_id)
+    if family is not None:
+        scope.append(ReportExport.family == family)
     rows = session.execute(
         update(ReportExport)
         .where(*scope)

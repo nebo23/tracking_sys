@@ -615,11 +615,14 @@ class ReportQuery:
             values.update(group_by=self.group_by, model_version=self.model_version)
         return values
 
-    # The requested period and the previous one; a content cohort and the models view are never
-    # compared (016 D3, D-089 D3), and the models view always shows every active version.
+    # The requested period and the previous one; a content cohort, the models view and the
+    # content funnel are never compared (016 D3, D-089 D3, 021-A7), and the models view always
+    # shows every active version.
     def periods(self) -> tuple[Period, Period | None]:
         period = Period(self.start, self.end)
-        if self.compare and self.view in {"content_cohort", "models"}:
+        if self.compare and (
+            self.view in {"content_cohort", "models"} or self.family == "content_funnel"
+        ):
             raise ReportError("comparison_unsupported", 422)
         if self.view == "models" and self.model_version is not None:
             raise ReportError("model_version_not_applicable", 422)

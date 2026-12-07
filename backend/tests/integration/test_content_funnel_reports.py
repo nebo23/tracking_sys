@@ -599,11 +599,13 @@ def test_a7_05_rows_match_the_funnel_by_content_and_other_routes_refuse_it(aw):
         refused = get(owner, w, FAMILY, **window, **extra)
         assert (refused.status_code, refused.json()) == (422, {"error": "unknown_parameter"})
     assert get(aw.idw.ingest, w, FAMILY, **window).status_code in {401, 403}
+    # Since W2 (D-138 4.5) the family is kept and scheduled; test_kept_funnel_reports.py holds
+    # those cases.
     exported = owner.post(
         f"/agencies/{w.a}/clients/{w.a1}/report-exports",
         json={"family": "content_funnel", **window},
     )
-    assert exported.status_code == 422, exported.text
+    assert exported.status_code == 201, exported.text
     scheduled = owner.post(
         f"/agencies/{w.a}/clients/{w.a1}/report-schedules",
         json={
@@ -614,7 +616,7 @@ def test_a7_05_rows_match_the_funnel_by_content_and_other_routes_refuse_it(aw):
             "time_zone": "UTC",
         },
     )
-    assert scheduled.status_code == 422, scheduled.text
+    assert scheduled.status_code == 201, scheduled.text
 
 
 # --- 6. pages, release and CSV -----------------------------------------------------------------

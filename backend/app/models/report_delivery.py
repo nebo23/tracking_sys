@@ -39,7 +39,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
 
-FAMILIES = ("social", "spend", "revenue", "attribution", "roas", "funnel")
+FAMILIES = ("social", "spend", "revenue", "attribution", "roas", "funnel", "content_funnel")
 CONNECTION_FAMILIES = ("social", "spend", "roas")
 EXPORT_STATUSES = ("pending", "ready", "revoked", "discarded")
 REVOCATION_REASONS = (
@@ -268,7 +268,8 @@ class ReportSchedule(Base):
         CheckConstraint(_listed("family", FAMILIES), name="valid_family"),
         CheckConstraint("jsonb_typeof(parameters) = 'object'", name="parameters_object"),
         CheckConstraint(
-            "NOT sale_values OR family IN ('attribution', 'funnel')", name="sale_values_family"
+            "NOT sale_values OR family IN ('attribution', 'funnel', 'content_funnel')",
+            name="sale_values_family",
         ),
         CheckConstraint("cadence IN ('daily', 'weekly', 'monthly')", name="valid_cadence"),
         CheckConstraint(
