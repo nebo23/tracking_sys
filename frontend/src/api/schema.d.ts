@@ -4298,6 +4298,34 @@ export interface components {
             /** Count */
             count: number;
         };
+        /** ContentFunnelExportInput */
+        ContentFunnelExportInput: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            family: "content_funnel";
+            /**
+             * Group By
+             * @default content
+             * @constant
+             */
+            group_by: "content";
+            /** Model Version */
+            model_version?: string | null;
+            /** Compare */
+            compare?: "previous" | null;
+        };
         /** ContentFunnelFailedForm */
         ContentFunnelFailedForm: {
             /**
@@ -4403,6 +4431,24 @@ export interface components {
             observed_at: string | null;
             /** Fetched At */
             fetched_at: string | null;
+        };
+        /** ContentFunnelParameters */
+        ContentFunnelParameters: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            family: "content_funnel";
+            /**
+             * Group By
+             * @default content
+             * @constant
+             */
+            group_by: "content";
+            /** Model Version */
+            model_version?: string | null;
+            /** Compare */
+            compare?: "previous" | null;
         };
         /** ContentFunnelQuietSource */
         ContentFunnelQuietSource: {
@@ -7260,7 +7306,7 @@ export interface components {
              * Family
              * @enum {string}
              */
-            family: "social" | "spend" | "revenue" | "attribution" | "roas" | "funnel";
+            family: "social" | "spend" | "revenue" | "attribution" | "roas" | "funnel" | "content_funnel";
             /** Parameters */
             parameters: {
                 [key: string]: unknown;
@@ -8041,7 +8087,7 @@ export interface components {
             /** Name */
             name?: string | null;
             /** Report */
-            report?: (components["schemas"]["SocialParameters"] | components["schemas"]["SpendParameters"] | components["schemas"]["RevenueParameters"] | components["schemas"]["AttributionParameters"] | components["schemas"]["RoasParameters"] | components["schemas"]["FunnelParameters"]) | null;
+            report?: (components["schemas"]["SocialParameters"] | components["schemas"]["SpendParameters"] | components["schemas"]["RevenueParameters"] | components["schemas"]["AttributionParameters"] | components["schemas"]["RoasParameters"] | components["schemas"]["FunnelParameters"] | components["schemas"]["ContentFunnelParameters"]) | null;
             /** Sale Values */
             sale_values?: boolean | null;
             /** Cadence */
@@ -8062,7 +8108,7 @@ export interface components {
             /** Name */
             name: string;
             /** Report */
-            report: components["schemas"]["SocialParameters"] | components["schemas"]["SpendParameters"] | components["schemas"]["RevenueParameters"] | components["schemas"]["AttributionParameters"] | components["schemas"]["RoasParameters"] | components["schemas"]["FunnelParameters"];
+            report: components["schemas"]["SocialParameters"] | components["schemas"]["SpendParameters"] | components["schemas"]["RevenueParameters"] | components["schemas"]["AttributionParameters"] | components["schemas"]["RoasParameters"] | components["schemas"]["FunnelParameters"] | components["schemas"]["ContentFunnelParameters"];
             /**
              * Sale Values
              * @default false
@@ -25274,7 +25320,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SocialExportInput"] | components["schemas"]["SpendExportInput"] | components["schemas"]["RevenueExportInput"] | components["schemas"]["AttributionExportInput"] | components["schemas"]["RoasExportInput"] | components["schemas"]["FunnelExportInput"];
+                "application/json": components["schemas"]["SocialExportInput"] | components["schemas"]["SpendExportInput"] | components["schemas"]["RevenueExportInput"] | components["schemas"]["AttributionExportInput"] | components["schemas"]["RoasExportInput"] | components["schemas"]["FunnelExportInput"] | components["schemas"]["ContentFunnelExportInput"];
             };
         };
         responses: {

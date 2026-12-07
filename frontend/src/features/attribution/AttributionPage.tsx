@@ -3,7 +3,7 @@ import { getRouteApi } from '@tanstack/react-router';
 import { Tab, TabList, TabPanel, Tabs } from 'react-aria-components';
 import { FormattedMessage, useIntl } from 'react-intl';
 
-import { modelVersionsQuery, roasReportQuery, type CsvFamily, type FunnelGroup, type SpendLevel } from '@/api/reports';
+import { modelVersionsQuery, roasReportQuery, type FunnelGroup, type ReportFamily, type SpendLevel } from '@/api/reports';
 import { useClient } from '@/app/tenant';
 import { QueryStates } from '@/components/ListStates';
 import { usePageTitle } from '@/components/PageHeading';
@@ -52,8 +52,7 @@ export function AttributionPage() {
   const roasRefused = roas.isError && financeRefused(roas.error);
 
   const modelParameter: Record<string, string> = version ? { model_version: version.id } : {};
-  // Content to sale is a direct CSV only: the API keeps no export of it and schedules none.
-  const csv: { family: CsvFamily; parameters: Record<string, string> } | null = people
+  const csv: { family: ReportFamily; parameters: Record<string, string> } | null = people
     ? null
     : tab === 'credit'
       ? { family: 'attribution', parameters: { view: 'groups', group_by: group, ...modelParameter } }

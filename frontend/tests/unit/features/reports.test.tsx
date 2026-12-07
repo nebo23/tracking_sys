@@ -354,3 +354,72 @@ describe('saving a report as an export', () => {
     expect(await dialog.findByText('This client already keeps 50 exports. Revoke one in Reports, or wait until one expires.')).toBeInTheDocument();
   });
 });
+
+describe('Content to sale in Reports (021-A7 W2)', () => {
+  const model = 'b9999999-9999-4999-8999-999999999999';
+  const kept = exported({
+    id: 'e4444444-4444-4444-8444-444444444444',
+    family: 'content_funnel',
+    parameters: { compare: false, group_by: 'content', model_version: model },
+    includes_financials: false,
+    source: 'manual',
+    schedule_id: null,
+  });
+  const keptRoute = `GET ${base}/report-exports/${kept.id}`;
+  const versions = {
+    versions: [{ id: model, version_key: 'linear-30', model: 'linear', window_days: 30, rules: 'r', is_default: true, status: 'active', created_at: '2026-11-01T00:00:00Z', retired_at: null }],
+    default_version_id: model,
+    active_limit: 5,
+  };
+  const withContent = (routes: Record<string, unknown> = {}) =>
+    reporting({
+      [exportsRoute]: json(200, { exports: [kept, exported()], limit: 100, offset: 0 }),
+      [keptRoute]: json(200, kept),
+      [`GET ${base}/attribution/models`]: json(200, versions),
+      ...routes,
+    });
+
+  it('lists a kept export of it by name', async () => {
+    fakeApi(withContent());
+    openApp(reportsPath);
+    const row = within(await screen.findByRole('row', { name: /^Content to sale/ }));
+    expect(row.getByText('Ready')).toBeInTheDocument();
+    expect(row.getByRole('button', { name: /^Download Content to sale/ })).toBeInTheDocument();
+  });
+
+  it('opens its tab again on the export’s days and model, without a comparison or a grouping', async () => {
+    fakeApi(withContent());
+    openApp(`${reportsPath}/exports/${kept.id}`);
+    expect(await screen.findByRole('heading', { level: 1, name: /^Content to sale/ })).toBeInTheDocument();
+    expect(screen.queryByText('Compared with')).not.toBeInTheDocument();
+    const open = screen.getByRole('link', { name: 'Open Content to sale for these days' });
+    const target = new URL(open.getAttribute('href') ?? '', 'http://connect.test');
+    expect(target.pathname).toBe(`${base}/attribution`);
+    expect(Object.fromEntries(target.searchParams)).toEqual({ from: '2026-11-23', to: '2026-11-29', tab: 'content', model });
+  });
+
+  it('is scheduled with a model version and sale values, without a grouping or a comparison', async () => {
+    const server = fakeApi(withContent({ [`POST ${base}/report-schedules`]: json(201, schedule()) }));
+    const user = userEvent.setup();
+    openApp(`${reportsPath}?tab=schedules`);
+    await user.click(await screen.findByRole('button', { name: 'New schedule' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByRole('checkbox', { name: 'Compare with the previous period' })).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: /Revenue/ }));
+    await user.click(await screen.findByRole('option', { name: 'Content to sale' }));
+    expect(await dialog.findByRole('button', { name: /client's default/ })).toBeInTheDocument();
+    expect(dialog.queryByRole('checkbox', { name: 'Compare with the previous period' })).not.toBeInTheDocument();
+    expect(dialog.queryByText('Group by')).not.toBeInTheDocument();
+    expect(dialog.getByRole('checkbox', { name: /Include sale values/ })).not.toBeChecked();
+    await user.type(dialog.getByLabelText('Name'), 'Weekly content to sale');
+    await user.click(dialog.getByRole('checkbox', { name: /Mona Hassan/ }));
+    await user.click(dialog.getByRole('button', { name: 'Create schedule' }));
+    await waitFor(() => expect(server.sent(`POST ${base}/report-schedules`)).toHaveLength(1));
+    expect(server.sent(`POST ${base}/report-schedules`)[0]?.body).toMatchObject({
+      name: 'Weekly content to sale',
+      report: { family: 'content_funnel', group_by: 'content', model_version: null, compare: null },
+      sale_values: false,
+      recipients: [member().id],
+    });
+  });
+});

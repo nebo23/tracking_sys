@@ -482,8 +482,10 @@ describe('content to sale of a client (021-A7)', () => {
     expect(screen.queryByText(/1,200\.00|1,600\.00|1,700\.00/)).not.toBeInTheDocument();
   });
 
-  it('is read without a comparison and offers its CSV without a kept export', async () => {
-    const server = fakeApi(world({ [`${reports}/content-funnel`]: json(200, contentFunnel()) }) as never);
+  it('is read and kept without a comparison, even while the address asks for one (W2)', async () => {
+    const keep = `POST /agencies/${agency.id}/clients/${client.id}/report-exports`;
+    const saved = { id: 'e1111111-1111-4111-8111-111111111111', family: 'content_funnel', status: 'ready', expires_at: '2026-12-05T08:00:00Z' };
+    const server = fakeApi(world({ [`${reports}/content-funnel`]: json(200, contentFunnel()), [keep]: json(201, saved) }) as never);
     const user = userEvent.setup();
     openApp(`${base}?tab=content&compare=true`);
     await screen.findByRole('region', { name: 'Content and its sales' });
@@ -491,11 +493,18 @@ describe('content to sale of a client (021-A7)', () => {
     expect(asked.get('compare')).toBeNull();
     expect(asked.get('model_version')).toBe(linear.id);
     expect(screen.getByRole('button', { name: 'Download CSV' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Save as export' })).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: 'Compare with the previous period' })).not.toBeInTheDocument();
-    // The funnel keeps its comparison and its kept export.
+    // Keep export saves the tab's report as it reads it: by content, under its model, uncompared.
+    await user.click(screen.getByRole('button', { name: 'Save as export' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Save this report as an export?' }));
+    expect(dialog.getByText('Content to sale')).toBeInTheDocument();
+    expect(dialog.queryByText('Compared with')).not.toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Save export' }));
+    await waitFor(() => expect(server.sent(keep)).toHaveLength(1));
+    expect(server.sent(keep)[0]?.body).toEqual({ family: 'content_funnel', start: asked.get('start'), end: asked.get('end'), model_version: linear.id, compare: null });
+    expect(await screen.findByRole('link', { name: 'Open the export' })).toHaveAttribute('href', expect.stringContaining(`/reports/exports/${saved.id}`));
+    // The funnel keeps its comparison.
     await user.click(screen.getByRole('tab', { name: 'Funnel' }));
-    expect(await screen.findByRole('button', { name: 'Save as export' })).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Compare with the previous period' })).toBeInTheDocument();
+    expect(await screen.findByRole('checkbox', { name: 'Compare with the previous period' })).toBeInTheDocument();
   });
 });
