@@ -105,8 +105,8 @@ PERMISSIONS: Mapping[str, Literal["client:read", "finance:read"]] = {
     "attribution": "client:read",
     "roas": "finance:read",
     "funnel": "client:read",
-    # 021-A7 (D-122 GP-05): JSON and direct CSV only; exports and schedules keep their six
-    # families, which migration 0032 pins.
+    # 021-A7 (D-122 GP-05); kept exports and schedules of the family since W2 (D-138 4.5,
+    # migration 0048).
     "content_funnel": "client:read",
 }
 # Families whose sale values need finance:read on top of client:read (D-089 D9).

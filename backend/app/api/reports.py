@@ -1305,7 +1305,9 @@ def funnel_report(
 
 # Content to sale (021-A7, D-122 GP-05): the funnel by content with each content group's
 # synchronized items and their native lifetime values, the split of the period's verified net,
-# the client's stages and the tracking-health checks. JSON and direct CSV only.
+# the client's stages and the tracking-health checks, as JSON or a direct CSV. Kept exports and
+# schedules build the same report without the checks for Owners and Admins only (021-A7 W2,
+# D-138 4.5).
 @router.get(
     f"{BASE}/content-funnel", response_model=ContentFunnelReportResult, responses=CSV_RESPONSE
 )

@@ -19,7 +19,8 @@ Date: 2026-12-07, Africa/Cairo.
 | `9e24d81` | Backend. It adds migration `0048`, the family in `FAMILIES` and `FAMILY_KEYS`, the parameter models, the comparison refusal, the family revocation and the email wording. It also regenerates the OpenAPI snapshot, moves the migration pins and adds the integration cases |
 | `e621d85` | Frontend. It adds Keep export and schedules of Content to sale, the names in English and Arabic, the client types, the unit cases and journey 31. The contract gains the schedule body's grouping and the full mutation table |
 | `8a3e2c3` | W2-05 also sends the schedule dialog's exact body to the API |
-| The commit that adds this file | This evidence, the tracker's A7 row and status, and W2 marked built in the Wave A prompt |
+| `245940f` | This evidence, the tracker's A7 row and status, and W2 marked done in the Wave A prompt |
+| The commit after `245940f` | Two comments that still called the family direct-CSV only, in `app/api/reports.py` and `app/services/reporting.py`, and these records refined |
 
 ## 1. What changed
 
@@ -61,7 +62,7 @@ The reasons:
 - a disconnection purges that data, so a kept file must not keep it;
 - 016-C revokes by `connection_id`, which this family never stores, because it spans every social connection of the client.
 
-The social providers are those with a family in `family_of` (`app/reporting/catalog.py`). That is the set of the A7 report's `SOCIAL_PROVIDERS`, since both derive from `FAMILIES`.
+The social providers are those with a family in `family_of` (`app/reporting/catalog.py`). That is the set of the A7 report's `SOCIAL_PROVIDERS`, since both derive from the catalog's `FAMILIES`, not from the export families of `app/models/report_delivery.py`.
 
 **Finance (contract section 4, D-140).** The 016-C rules apply unchanged.
 - A kept export holds the `revenue` block and the sale values exactly when its creator holds `finance:read`. Only finance readers list, read or download it.
@@ -88,7 +89,9 @@ The social providers are those with a family in `family_of` (`app/reporting/cata
   - no Content to sale option in the schedule dialog;
 - `attribution.test.tsx`, the changed case of 12: the tab draws no "Save as export" button.
 
-At the head, all of them pass. The assertion that `8a3e2c3` adds to W2-05 comes after the base's first failure in that case, so it was not run at the base.
+At the head, all of them pass. Two parts were not run at the base:
+- the assertion that `8a3e2c3` adds to W2-05, which comes after that case's first failure at the base;
+- the head's `test_a7_05` of `test_content_funnel_reports.py`. It asserts the creations that the base refuses with 422, the refusal that the base's own `test_a7_05` pins.
 
 ## 4. Cases and mutants
 
@@ -159,11 +162,12 @@ The integration modules ran against the disposable PostgreSQL `tracking-w2-test`
 
 | Check | Result |
 |---|---|
-| Backend `ruff check` and `ruff format --check`, at `e621d85` and again after `8a3e2c3` | Passed (460 files) |
-| Backend unit suite (`-m "not integration"`), at `e621d85` | 1,462 passed |
+| Backend `ruff check` and `ruff format --check`, at `e621d85` and again at the head | Passed (460 files) |
+| Backend unit suite (`-m "not integration"`), at `e621d85` and again at the head | 1,462 passed |
 | Full backend integration suite at `e621d85`: 1,070 cases in 11 foreground batches of at most 110, on one disposable database | **1,057 passed, 0 failed, 13 skipped:**<br>• 10 opt-in measurement cases, skipped by design: BV19 (3), AV16 (3), T18, the 006/007 review measurement R0607-11, W1-06 and W4-12;<br>• the 3 browser journeys of the tracker, which need the browser flag and the tracker package's Playwright |
 | The tracker's 3 browser journeys, with the browser flag and the tracker package's Playwright 1.64.1 | 3 passed |
 | `test_kept_funnel_reports.py` and the contract snapshot test at `8a3e2c3` | 10 passed |
+| The contract snapshot test at the head, after the two comment changes | 1 passed |
 | OpenAPI snapshot, generated again | The semantic diff adds `ContentFunnelParameters` and `ContentFunnelExportInput`. It changes the export input union of `POST .../report-exports`, `ReportExportView`, `ScheduleInput` and `ScheduleChangeInput`, and nothing else |
 | Frontend `typecheck`, `lint`, then `api:types` and `api:check`, at `e621d85` | Passed. The regenerated types equal the committed `schema.d.ts` and match `contracts/openapi.json` |
 | Frontend unit suite, at `e621d85` | 45 files, 900 tests passed |
@@ -172,12 +176,12 @@ The integration modules ran against the disposable PostgreSQL `tracking-w2-test`
 | Journey 10 (accessibility), `--trace off`, because the Content to sale tab gained Keep export | Chromium 22 of 22. Firefox in three runs: English 10 of 10, phone 2 of 2 and Arabic 9 of 10. The failed Arabic case passed when it ran again alone (section 7) |
 | Mutation check | 29 of 29 caught (section 4) |
 
-**The tested tree.** The full integration suite, the unit suite, `ruff` and the frontend checks ran at `e621d85`. The journeys and the mutation runs ran on the working tree that `e621d85` then committed. After journey 31's last edit, only the mutation runner touched those files, and it wrote each one back and checked it by SHA-256. `e621d85` changes no backend file or contract after `9e24d81`. After the full suite, only `test_kept_funnel_reports.py` changed (`8a3e2c3`), and it ran again with `ruff`. The later commits change documents only.
+**The tested tree.** The full integration suite, the unit suite, `ruff` and the frontend checks ran at `e621d85`. The journeys and the mutation runs ran on the working tree that `e621d85` then committed. After journey 31's last edit, only the mutation runner touched those files, and it wrote each one back and checked it by SHA-256. `e621d85` changes no backend file or contract after `9e24d81`. After the full suite, `8a3e2c3` changed `test_kept_funnel_reports.py`, which ran again. The next code change touches only two comments in `app/api/reports.py` and `app/services/reporting.py`; `ruff`, the unit suite and the contract snapshot test ran again at the head. The other later commits change documents only.
 
 ## 6. Not run here, and why
 
 - **Journey 31's new step at the base** was not run. It looks for a Keep export button that the base does not draw on the Content to sale tab, and the unit cases prove that failure at the base.
-- **The 10 opt-in measurements** were not run. W2 adds no read path, index or query: a kept or scheduled build calls the A7 report builder that the direct route calls, and A7's quiet-sources read was measured on 2026-12-06 ([evidence](evidence-021-wave-a-completion.md), section 3).
+- **The 10 opt-in measurements** were not run. W2 adds no index and no report read: a kept or scheduled build calls the A7 report builder that the direct route calls, and A7's quiet-sources read was measured on 2026-12-06 ([evidence](evidence-021-wave-a-completion.md), section 3). The only new statement is the revocation's update of the client's pending and ready content-funnel exports, in the transaction that already revokes the connection's own exports.
 - **No live check and no native migration.** W2 calls no provider. The owner upgrades `tracking_sys` to `0048` personally, after the merge and a verified backup. Nothing here ran against it.
 
 ## 7. Notes
