@@ -105,7 +105,7 @@ Branch `codex/spec-021a6-delivery-counts`. No migration.
 
 ### W2: kept and scheduled content-funnel reports (4.5)
 
-**Done (2026-12-07): built and verified under D-138 (4.5), D-139 and D-140; it waits for Claude's review and merge under D-131 in [PR 51](https://github.com/nebo23/tracking_sys/pull/51).** The [contract](contract-021-a7-kept-funnel-reports.md) and the [evidence](evidence-021-a7-kept-funnel-reports.md) record it. The text below is kept as the unit's brief, with two differences:
+**Done (2026-12-07): built and verified under D-138 (4.5), D-139 and D-140; merged in [PR 51](https://github.com/nebo23/tracking_sys/pull/51) under D-131 after its [merge review](merge-review-021-a7-kept-funnel-reports.md).** The [contract](contract-021-a7-kept-funnel-reports.md) and the [evidence](evidence-021-a7-kept-funnel-reports.md) record it. The text below is kept as the unit's brief, with two differences:
 - D-140 also widened `ck_report_schedules_sale_values_family`, so schedules of the family offer sale values.
 - Kept and scheduled files never hold the tracking checks for Owners and Admins only, whoever creates or owns them (the W2 prompt of 2026-12-07, contract section 5). This replaces the brief's sentence that shows them to a manager creator or owner.
 
