@@ -105,6 +105,8 @@ Branch `codex/spec-021a6-delivery-counts`. No migration.
 
 ### W2: kept and scheduled content-funnel reports (4.5)
 
+**Done (2026-12-07): built and verified under D-139 and D-140; it waits for Claude's review and merge under D-131.** The [contract](contract-021-a7-kept-funnel-reports.md) and the [evidence](evidence-021-a7-kept-funnel-reports.md) record it. D-140 also widened `ck_report_schedules_sale_values_family`, so schedules of the family offer sale values. The text below is kept as the unit's brief.
+
 Branch `codex/spec-021a7-kept-funnel-reports`.
 
 **The migration.** One additive migration swaps `valid_family` of `report_exports` and `report_schedules` to include `content_funnel`. Its downgrade locks both tables and refuses while any row holds that family, as earlier downgrades do. Update `FAMILIES` in `app/models/report_delivery.py`.
