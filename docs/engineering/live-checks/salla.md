@@ -9,7 +9,7 @@ This check is **owner-operated and read-only**:
 - **Nothing is counted.** Posting is gated (SA-2): every order is recorded as test or unconfirmed and nothing reaches revenue. This check does not open the gate. The gate opens only through one reviewed pull request, after the owner approves a mapping from a separate demo-store experiment.
 - Any spending (a paid Salla plan, a domain) is your decision at the step that asks for it (D-120).
 
-Run this check only after the B2.1 pull request is merged on `main` and `tracking_sys` is upgraded to `0050_salla_commerce` (step 4 of the local live guide). B2.1 is stacked on B1.2, so `0049_woocommerce_commerce` comes first.
+Run this check only after the B2.1 pull request is merged on `main` and `tracking_sys` is upgraded to `0050_salla_commerce` (step 4 of the local live guide). `0049_woocommerce_commerce` (B1.2, merged in PR 53) comes before it.
 
 ## 1. What you need
 

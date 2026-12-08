@@ -110,6 +110,16 @@ class Reply:
         return f"Reply(status={self.status})"
 
 
+# A header's whole number: ASCII digits only and at most `size` of them, or None. A header
+# such as "\u00b2" (superscript two, a digit to str.isdigit) or thousands of digits is not a
+# number, and int() would raise on it outside the reader's closed errors (B2.1 merge review
+# R054-01).
+def header_number(value: str | None, size: int = 9) -> int | None:
+    if value is None or not 1 <= len(value) <= size or not value.isascii() or not value.isdigit():
+        return None
+    return int(value)
+
+
 def http_error(status: int, retry_after: str | None = None) -> ProviderError | None:
     if 200 <= status < 300:
         return None
@@ -121,7 +131,8 @@ def http_error(status: int, retry_after: str | None = None) -> ProviderError | N
     if status == 404:
         return ProviderError(ErrorKind.PERMANENT, "not_found")
     if status == 429:
-        wait = int(retry_after) if retry_after and retry_after.isdigit() else THROTTLE_DEFAULT
+        seconds = header_number(retry_after)
+        wait = seconds if seconds is not None else THROTTLE_DEFAULT
         return ProviderError(ErrorKind.RATE_LIMITED, "rate_limited", retry_after=min(wait, 3600))
     if status >= 500 or status == 408:
         return ProviderError(ErrorKind.RETRYABLE, "store_unavailable")
@@ -205,7 +216,7 @@ def parse_store(body: object) -> StoreInfo:
     return StoreInfo(
         store_id,
         name.strip()[:200] or None if isinstance(name, str) else None,
-        kind if kind in STORE_TYPES else None,
+        kind if isinstance(kind, str) and kind in STORE_TYPES else None,
     )
 
 
@@ -240,14 +251,18 @@ def parse_when(value: object) -> When:
     if kind == 1 and offset is not None:
         sign = 1 if offset.group(1) == "+" else -1
         delta = timedelta(hours=int(offset.group(2)), minutes=int(offset.group(3)))
-        moment = wall.replace(tzinfo=timezone(sign * delta)).astimezone(UTC)
+        try:
+            moment = wall.replace(tzinfo=timezone(sign * delta)).astimezone(UTC)
+        except OverflowError:
+            # A date at the edge of the calendar has no instant in UTC (R054-01).
+            raise ProviderError(ErrorKind.PERMANENT, "invalid_answer") from None
         return When(moment, moment)
     if kind == 3 and ZONE.fullmatch(zone) is not None:
         try:
             place = ZoneInfo(zone)
             first = wall.replace(tzinfo=place, fold=0).astimezone(UTC)
             second = wall.replace(tzinfo=place, fold=1).astimezone(UTC)
-        except (ZoneInfoNotFoundError, ValueError, OSError):
+        except (ZoneInfoNotFoundError, ValueError, OSError, OverflowError):
             pass
         else:
             # Inside a repeated hour fold 1 is the later instant. Inside an hour that the zone
@@ -314,7 +329,7 @@ def parse_order(item: object) -> OrderRead:
     created = parse_when(item.get("date"))
     return OrderRead(
         id=order_id,
-        slug=slug if slug in STATUSES else None,
+        slug=slug if isinstance(slug, str) and slug in STATUSES else None,
         method=method if isinstance(method, str) and GATEWAY.fullmatch(method) else NO_GATEWAY,
         currency=currency if currency is not None else _currency(item.get("currency")),
         created_at=created.earliest,
@@ -721,6 +736,7 @@ __all__ = [
     "decode_position",
     "encode_position",
     "first_position",
+    "header_number",
     "http_error",
     "parse_listing",
     "parse_order",

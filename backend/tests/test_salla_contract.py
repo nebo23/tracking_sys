@@ -1066,6 +1066,9 @@ def test_an_exhausted_allowance_defers_the_tokens_next_read():
         ({"x-ratelimit-reset": str(int(NOW.timestamp()) - 50)}, 1),
         ({"x-ratelimit-reset": "soon"}, api.THROTTLE_DEFAULT),
         ({}, api.THROTTLE_DEFAULT),
+        # R054-01: more digits than int() reads raised a ValueError out of the adapter.
+        ({"retry-after": "9" * 5000}, api.THROTTLE_DEFAULT),
+        ({"x-ratelimit-reset": "9" * 5000}, api.THROTTLE_DEFAULT),
     ],
 )
 def test_the_reset_time_bounds_the_wait(headers, wait):
@@ -1093,6 +1096,84 @@ def test_a_rate_limit_a_bad_token_and_a_bad_answer_fail_closed():
     with pytest.raises(ProviderError) as refused:
         adapter(Wire(api.Reply(401, None))).fetch_page("at-1", stream="orders")
     assert code(refused.value) == (ErrorKind.UNAUTHORIZED, "unauthorized")
+
+
+# B2.1 merge review R054-01: an unusual answer is read as unknown or refused with a closed
+# error, so its run fails and the connector worker's pass goes on. At the reviewed head each of
+# these raised a TypeError, an OverflowError or a ValueError out of the adapter.
+EDGE_DATES = (
+    {"date": "0001-01-01 00:00:00.000000", "timezone_type": 3, "timezone": "Asia/Riyadh"},
+    {"date": "0001-01-01 00:00:00.000000", "timezone_type": 1, "timezone": "+03:00"},
+    {"date": "9999-12-31 23:00:00.000000", "timezone_type": 1, "timezone": "-03:00"},
+    {"date": "9999-12-31 23:00:00.000000", "timezone_type": 3, "timezone": "America/Sao_Paulo"},
+)
+
+
+def test_a_status_slug_that_is_not_text_is_unknown():
+    item = salla_order(1, NOW - timedelta(hours=1), slug=["completed"])
+    assert api.parse_order(item).slug is None
+    assert api.parse_order({**item, "status": {"slug": {"completed": True}}}).slug is None
+    wire = Wire(
+        store_reply(),
+        api.Reply(200, listing([item], 1, 1)),
+        api.Reply(200, details(1, NOW - timedelta(minutes=30))),
+    )
+    (only,) = adapter(wire).fetch_page("at-1", stream="orders").records
+    assert (only.attributes["status"], only.attributes["source_status"]) == ("other", None)
+
+
+def test_a_store_type_that_is_not_text_is_unknown():
+    for kind in (["demo"], {"live": 1}):
+        body = {"data": {"id": int(STORE_ID), "name": "Kit", "type": kind}}
+        assert api.parse_store(body) == api.StoreInfo(STORE_ID, "Kit", None)
+    wire = Wire(
+        api.Reply(200, {"data": {"id": int(STORE_ID), "name": "Kit", "type": ["demo"]}}),
+        api.Reply(200, listing([], 1, 1)),
+    )
+    page = adapter(wire).fetch_page("at-1", stream="orders")
+    assert page.account_attributes == {"store_id": STORE_ID, "store_type": None}
+
+
+@pytest.mark.parametrize("date", EDGE_DATES)
+def test_a_date_at_the_calendars_edge_is_an_invalid_answer(date):
+    with pytest.raises(ProviderError) as refused:
+        api.parse_when(date)
+    assert code(refused.value) == (ErrorKind.PERMANENT, "invalid_answer")
+    item = {**salla_order(1, NOW - timedelta(hours=1)), "date": date}
+    with pytest.raises(ProviderError) as refused:
+        adapter(Wire(store_reply(), api.Reply(200, listing([item], 1, 1)))).fetch_page(
+            "at-1", stream="orders"
+        )
+    assert code(refused.value) == (ErrorKind.PERMANENT, "invalid_answer")
+    wire = Wire(
+        store_reply(),
+        api.Reply(200, listing([salla_order(1, NOW - timedelta(hours=1))], 1, 1)),
+        api.Reply(200, {"data": {"id": 1, "updated_at": date}}),
+    )
+    with pytest.raises(ProviderError) as refused:
+        adapter(wire).fetch_page("at-1", stream="orders")
+    assert code(refused.value) == (ErrorKind.PERMANENT, "invalid_answer")
+
+
+@pytest.mark.parametrize("value", ["\u00b2", "9" * 5000])
+def test_a_retry_after_that_is_not_a_short_ascii_number_waits_the_default(value):
+    error = api.http_error(429, value)
+    assert error is not None and code(error) == (ErrorKind.RATE_LIMITED, "rate_limited")
+    assert error.retry_after == api.THROTTLE_DEFAULT
+    with pytest.raises(ProviderError) as refused:
+        adapter(Wire(api.Reply(429, None, {"retry-after": value}))).fetch_page(
+            "at-1", stream="orders"
+        )
+    assert code(refused.value) == (ErrorKind.RATE_LIMITED, "rate_limited")
+    assert refused.value.retry_after == api.THROTTLE_DEFAULT
+
+
+def test_a_header_number_is_short_and_ascii():
+    assert api.header_number("30") == 30 and api.header_number("0") == 0
+    assert api.header_number("9" * 9) == 10**9 - 1 and api.header_number("9" * 10) is None
+    assert api.header_number("9" * 12, 12) == 10**12 - 1
+    for value in (None, "", " 30", "3.5", "-1", "\u00b2", "\u0663", "9" * 5000):
+        assert api.header_number(value) is None, value
 
 
 def test_the_live_adapter_registers_only_when_enabled_and_its_rules_are_current(settings):
@@ -1192,6 +1273,14 @@ def salla_server(synthetic_pki):
                     self.answer(302, headers=[("Location", "https://elsewhere.example.test/")])
                 elif behaviour == "large":
                     self.answer(200, b"{" + b" " * 5000 + b"}", [("Content-Length", "5002")])
+                elif behaviour == "superscript":
+                    # A length that str.isdigit accepts and int() refuses (R054-01): no length.
+                    self.close_connection = True
+                    self.answer(200, STORE_BODY, [("Content-Length", "\u00b2")])
+                elif behaviour == "digits":
+                    # More digits than int() reads (R054-01): more than any limit.
+                    self.close_connection = True
+                    self.answer(200, STORE_BODY, [("Content-Length", "9" * 5000)])
                 elif behaviour == "stream":
                     self.send_response(200)
                     self.end_headers()
@@ -1301,6 +1390,19 @@ def test_the_client_bounds_every_answer(synthetic_pki, salla_server, behaviour, 
         salla_client(synthetic_pki, state, **options).send("GET", f"{API}/{behaviour}", {}, None)
     assert code(refused.value) == expected
     assert len(state.requests) == 1
+
+
+# B2.1 merge review R054-01: a Content-Length that is not a short ASCII number raised a
+# ValueError out of the client; one that is not a number is no length, and one of more than
+# nine digits is more than the limit.
+def test_the_client_reads_an_odd_content_length_without_raising(synthetic_pki, salla_server):
+    state = salla_server("api.salla.dev")
+    reply = salla_client(synthetic_pki, state).send("GET", f"{API}/superscript", {}, None)
+    assert (reply.status, reply.body) == (200, json.loads(STORE_BODY))
+    with pytest.raises(ProviderError) as refused:
+        salla_client(synthetic_pki, state).send("GET", f"{API}/digits", {}, None)
+    assert code(refused.value) == (ErrorKind.PERMANENT, "answer_too_large")
+    assert len(state.requests) == 2
 
 
 # One deadline bounds the whole request (the R053-01 analogue of the B1.2 merge review). An

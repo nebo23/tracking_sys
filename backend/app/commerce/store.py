@@ -512,6 +512,8 @@ def store_page(
     if profile.gated:
         for fact in facts:
             row = _upsert(session, connection, fact, stored.get(fact.ref), now)
+            # A page that lists one order twice updates one row (R054-01).
+            stored[fact.ref] = row
             row.outcome, row.evidence_id = gated(fact).outcome, None
     else:
         # The page appends its own facts and the held facts it releases: both count toward

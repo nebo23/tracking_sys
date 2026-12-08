@@ -157,7 +157,13 @@ class SallaClient:
             )
             response = connection.getresponse()
             declared = response.getheader("Content-Length")
-            if declared is not None and declared.isdigit() and int(declared) > self.limit:
+            # More than nine digits is more than the limit (R054-01).
+            if (
+                declared is not None
+                and declared.isascii()
+                and declared.isdigit()
+                and (len(declared) > 9 or int(declared) > self.limit)
+            ):
                 raise ProviderError(ErrorKind.PERMANENT, "answer_too_large")
             raw_body = bytearray()
             while True:
@@ -248,10 +254,11 @@ class SallaProvider:
         retry = reply.headers.get("retry-after", "").strip()
         reset = reply.headers.get("x-ratelimit-reset", "").strip()
         seconds = api.THROTTLE_DEFAULT
-        if retry.isascii() and retry.isdigit():
-            seconds = int(retry)
-        elif reset.isascii() and reset.isdigit():
-            seconds = int(reset) - int(self._clock().timestamp())
+        wait, reset_at = api.header_number(retry), api.header_number(reset, 12)
+        if wait is not None:
+            seconds = wait
+        elif reset_at is not None:
+            seconds = reset_at - int(self._clock().timestamp())
         now = self._monotonic()
         with self._lock:
             self._blocked = {name: until for name, until in self._blocked.items() if until > now}

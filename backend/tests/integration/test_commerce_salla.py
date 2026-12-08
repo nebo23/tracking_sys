@@ -566,6 +566,48 @@ def test_b21_13_the_migration_round_trips_without_salla_rows(authenticated_world
 
 # The twin models Salla's single-use refresh tokens (fact sheet section 1): the second use of
 # one revokes the grant, so the tokens of the first refresh stop working.
+# B2.1 merge review R054-01: an unusual answer fails its own run and never the worker's pass.
+# A page that lists one order twice stores one row (the gated store step raised an
+# IntegrityError at the reviewed head), and an order dated at the calendar's edge fails its run
+# with invalid_answer while another store's run in the same worker pass succeeds (an
+# OverflowError ended the pass at the reviewed head).
+def test_b21_14_an_unusual_answer_fails_its_run_and_spares_the_worker(lab, monkeypatch):
+    w = lab.w
+    lab.order(1)
+    lab.order(2, minutes_ago=50)
+    answer = lab.store._live._transport
+    edge = {"date": "9999-12-31 23:00:00.000000", "timezone_type": 1, "timezone": "-03:00"}
+    mode = {"value": "doubled"}
+
+    def unusual(method, url, headers, body):
+        reply = answer(method, url, headers, body)
+        data = reply.body.get("data") if isinstance(reply.body, dict) else None
+        if not urlsplit(url).path.endswith("/orders") or not isinstance(data, list) or not data:
+            return reply
+        if mode["value"] == "doubled":
+            data = [data[0], *data]
+        else:
+            data = [{**item, "date": edge} if item["id"] == 2 else item for item in data]
+        pagination = {**reply.body["pagination"], "count": len(data)}
+        return salla_api.Reply(
+            reply.status, {**reply.body, "data": data, "pagination": pagination}, reply.headers
+        )
+
+    monkeypatch.setattr(lab.store._live, "_transport", unusual)
+    connection = lab.connect("owner_a", w.a, w.a1)
+    lab.drain()
+    assert lab.runs(connection)[-1] == ("incremental", "succeeded", None)
+    assert lab.facts(connection) == {"1": "unconfirmed", "2": "unconfirmed"}
+    mode["value"] = "edge"
+    lab.store.add_order(THIRD_STORE, 7, created_at=now_utc() - timedelta(minutes=40))
+    other = lab.connect("owner_b", w.b, w.b1, THIRD_STORE)
+    lab.sync(connection)
+    assert lab.runs(connection)[-1] == ("incremental", "failed", "permanent")
+    assert lab.runs(other)[-1] == ("incremental", "succeeded", None)
+    assert lab.facts(other) == {"7": "unconfirmed"}
+    assert lab.facts(connection) == {"1": "unconfirmed", "2": "unconfirmed"}
+
+
 def test_b21_06_the_twin_revokes_a_grant_whose_refresh_token_is_used_twice(tmp_path):
     store = SyntheticSallaProvider(tmp_path / "twin-salla.sqlite3")
     store.define_store(STORE, name="Kit Salla Store")
