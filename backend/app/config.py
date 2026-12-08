@@ -43,6 +43,7 @@ CUSTOMER_ACCESS_PROVIDERS = (
     "calendly",
     "gohighlevel",
     "woocommerce",
+    "salla",
 )
 
 
@@ -266,6 +267,15 @@ class Settings(DatabaseSettings):
     # of TRACKING_CONNECTOR_REDIRECT_URI, which its server must reach over public HTTPS. There
     # is no app or client credential.
     connector_woocommerce_enabled: bool = False
+    # Salla stores (specification 021-B2.1, D-141 (4)): Custom Mode for the owner's demo store
+    # only, off by default, registered only while switched on and the salla.merchant_api and
+    # salla.webhooks rules are current. The app's client ID, client secret and webhook secret
+    # (the Signature strategy) stay in ignored .env. Posting is gated (SA-2): every order is
+    # recorded as unconfirmed, and nothing posts.
+    connector_salla_enabled: bool = False
+    salla_client_id: str = ""
+    salla_client_secret: SecretStr = SecretStr("")
+    salla_webhook_secret: SecretStr = SecretStr("")
     # Paymob payments (specification 015-B, D-067 decision D12). The Paymob source type stays
     # off unless explicitly enabled, and it is usable only while the payments.processor_records
     # and paymob.accept provider rules are current. Merchant HMAC secrets are entered through
@@ -583,6 +593,29 @@ class Settings(DatabaseSettings):
                 and 8 <= len(secret) <= 256
             ):
                 raise ValueError("The HighLevel connector requires the app's client ID and secret.")
+        if self.connector_salla_enabled:
+            client = self.salla_client_id
+            secrets = (
+                self.salla_client_secret.get_secret_value(),
+                self.salla_webhook_secret.get_secret_value(),
+            )
+            if not (
+                client.isascii()
+                and client.isprintable()
+                and client.strip() == client
+                and 1 <= len(client) <= 128
+                and all(
+                    value.isascii()
+                    and value.isprintable()
+                    and value.strip() == value
+                    and 8 <= len(value) <= 256
+                    for value in secrets
+                )
+            ):
+                raise ValueError(
+                    "The Salla connector requires the app's client ID, client secret and "
+                    "webhook secret."
+                )
         if self.whatsapp_enabled:
             secrets = (
                 self.whatsapp_app_secret.get_secret_value(),

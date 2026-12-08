@@ -105,6 +105,9 @@ REVIEW_021A63 = date(2027, 12, 5)
 # 021-B1.2 (D-127 WB-1, WB-2; D-141): WooCommerce, read on 2026-12-06 and again on 2026-12-08.
 VERIFIED_021B12 = date(2026, 12, 8)
 REVIEW_021B12 = date(2027, 6, 6)
+# 021-B2.1 (D-141 (4)): Salla's pages read again on 2026-12-08.
+VERIFIED_021B21 = date(2026, 12, 8)
+REVIEW_021B21 = date(2027, 6, 6)
 
 RULES: tuple[ProviderRule, ...] = (
     ProviderRule(
@@ -702,6 +705,48 @@ RULES: tuple[ProviderRule, ...] = (
         VERIFIED_021B12,
         RuleStatus.CURRENT,
         REVIEW_021B12,
+    ),
+    ProviderRule(
+        "salla",
+        "salla.merchant_api",
+        "commerce.transaction_fact",
+        "Order facts (ID, status slug, payment method, currency, creation and read times) "
+        "while the store is connected, at most 395 days after the last read (WB-10, "
+        "provisional, Q-012); the store's ID, name and type; no amount while posting is "
+        "gated (SA-2), no customer, item, note, transaction reference or owner contact",
+        "Disconnect or agency closure erase the store's facts; a fact a backfill no longer "
+        "lists between two listed orders is marked deleted",
+        "Custom Mode authorization code with Connect's one-time state (SA-1, the owner's "
+        "demo store only); single-use refresh tokens refreshed under the connection's "
+        "claim; access treated as valid for 7 days; no revocation call",
+        "Scopes orders.read and offline_access only; pages of 30 read in sequence within "
+        "15 minutes, at most 50 a run, one second apart, Retry-After and "
+        "X-RateLimit-Remaining honoured, 30-second and 4 MiB bounds, no redirects; every "
+        "order unconfirmed and nothing posts until the owner approves a mapping "
+        "(D-141 (4)); no live call in B2.1",
+        ("fact-sheet-021-b2-1-salla sections 1-2, 4-7",),
+        "021-B2.1, 020",
+        VERIFIED_021B21,
+        RuleStatus.CURRENT,
+        REVIEW_021B21,
+    ),
+    ProviderRule(
+        "salla",
+        "salla.webhooks",
+        "connector.webhook_receipt",
+        "The digest of each delivery's raw body for deduplication, 7 days after receipt "
+        "(D-049); no payload, customer or order detail is kept",
+        "Deleted 7 days after receipt by the connector lifecycle",
+        "Hex HMAC-SHA256 of the raw body under the app's webhook secret "
+        "(X-Salla-Signature, Signature strategy only); a delivery names its store "
+        "(merchant) and only brings that store's next read forward",
+        "One app-level address, reachable only with a public HTTPS address (020); the "
+        "Token strategy and invalid signatures answer 401",
+        ("fact-sheet-021-b2-1-salla sections 3-4, 7",),
+        "021-B2.1, 020",
+        VERIFIED_021B21,
+        RuleStatus.CURRENT,
+        REVIEW_021B21,
     ),
     ProviderRule(
         "google",

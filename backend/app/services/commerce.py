@@ -29,6 +29,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.advertising.currencies import decimal_text
+from app.commerce.profiles import profile_of
 from app.commerce.shopify_api import LIMITED_DAYS
 from app.connectors.contracts import ConnectorProvider
 from app.models import (
@@ -295,6 +296,7 @@ def store_summary(
             "domain": connection.external_account_id,
             "name": connection.account_label,
             "development": connection.account_kind == "development",
+            "kind": connection.account_kind,
         },
         "history": {
             "limited": limited,
@@ -314,6 +316,7 @@ def store_summary(
             if connection.provider in KEY_DELIVERY_PROVIDERS
             else None
         ),
+        "gated": profile_of(connection.provider).gated,
     }
 
 

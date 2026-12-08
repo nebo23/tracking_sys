@@ -21,6 +21,10 @@ the 007-A evidence terms. The rules apply in order (B1.1 entry review section 5.
    value with more decimals than its currency or another code posts nothing. A zero amount
    moves no money.
 
+A gated store (021-B2.1, D-141 (4): Salla) is never decided here: gated() records each of its
+facts without posting anything, until a reviewed pull request opens the gate with the mapping
+the owner approves from the demo-store experiment.
+
 Nothing here touches the database; app.commerce.store applies the decisions.
 """
 
@@ -29,6 +33,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from app.advertising.currencies import UNSUPPORTED, parse_spend
+from app.advertising.currencies import currency as allowed_currency
 from app.commerce.profiles import SHOPIFY, Profile
 from app.commerce.shopify_api import instant
 from app.ledger import EvidenceClass, Money, OperationKind
@@ -61,6 +66,8 @@ class Fact:
     parent_ref: str | None
     processed_at: datetime
     truncated: bool
+    # 021-B2.1: the provider's own status of the order (Salla's slug), kept for the experiment.
+    source_status: str | None = None
 
 
 @dataclass(frozen=True)
@@ -121,6 +128,7 @@ def fact_of(
     assert isinstance(shop_id, str)
     amount = attributes.get("amount")
     currency = attributes.get("currency")
+    source = attributes.get("source_status")
     return Fact(
         ref=object_id,
         shop_id=shop_id,
@@ -137,6 +145,7 @@ def fact_of(
         parent_ref=parent,
         processed_at=processed,
         truncated=_bool(attributes, "truncated"),
+        source_status=source if isinstance(source, str) and 1 <= len(source) <= 40 else None,
     )
 
 
@@ -146,6 +155,19 @@ def money_of(fact: Fact) -> Money | str:
     if isinstance(parsed, str):
         return "unsupported_currency" if parsed == UNSUPPORTED else "invalid_amount"
     return parsed
+
+
+# 021-B2.1 (D-141 (4)): the outcome of a fact of a gated store. Nothing posts: a test store's
+# facts are test_mode, an explicit unsupported case (status other) is unsupported, a currency
+# outside the allowlist is unsupported_currency, and every other fact is unconfirmed.
+def gated(fact: Fact) -> Decision:
+    if fact.test or fact.order_test:
+        return Decision("test_mode")
+    if fact.status != "unknown":
+        return Decision("unsupported")
+    if allowed_currency(fact.currency) is None:
+        return Decision("unsupported_currency")
+    return Decision("unconfirmed")
 
 
 def decide(fact: Fact, authority: str | None, parent: Parent | None) -> Decision:
