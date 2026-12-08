@@ -2,7 +2,7 @@
 
 Prepared: 2026-12-08 under D-141 (1) on `codex/spec-021a-wave-a-closure`, from `main` at `27d5838` (migration head `0048_kept_funnel_reports`). Documents only: no code, migration, setting or test changes, and no suite was run for this record.
 
-Wave A closes when this pull request merges. Until then it is not closed. "Merged" means merged on `main` through its pull request. It says nothing of a provider account check, the native `tracking_sys` migration or production.
+Wave A closes when this pull request merges. It merged as PR 52 under D-131 after its [merge review](merge-review-021-wave-a-closure.md), so Wave A is closed. "Merged" means merged on `main` through its pull request. It says nothing of a provider account check, the native `tracking_sys` migration or production.
 
 ## 1. Every Wave A row
 

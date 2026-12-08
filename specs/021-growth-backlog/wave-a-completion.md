@@ -2,7 +2,7 @@
 
 Prepared: 2026-12-06 under D-137 on `codex/spec-021a-wave-a-completion`. The branch starts at the head of `codex/spec-021a63-kashier` (`a886580`, PR 46), because D-137 and the A6.3 tracker rows exist only on that branch. Its pull request targets that branch. After PR 46 merged, this pull request (PR 47) was retargeted to `main` and merged under D-138 (section 7).
 
-**Status on 2026-12-08 (D-141).** Every Wave A row is merged or deferred by the owner, and the [closing summary](closure-021-wave-a.md) (W8) lists them. Wave A closes when the closure's pull request merges.
+**Status on 2026-12-08 (D-141).** Every Wave A row is merged or deferred by the owner, and the [closing summary](closure-021-wave-a.md) (W8) lists them. Wave A closed when the closure's pull request, PR 52, merged under D-131 after its [merge review](merge-review-021-wave-a-closure.md).
 - A6.3 (Kashier) merged in PR 46 under D-138. Its counting stays gated. The gate (W7 of the [implementation prompt](implementation-prompt-021-wave-a-completion.md)) is deferred by the owner beyond Wave A (D-141 (1), section 8) and is built as its own unit when the owner sends the test-mode values.
 - A5 (ManyChat) and A6.4 (Paymob reads) are deferred by the owner beyond Wave A (D-139, section 8). They are not built. The pages that settle their contracts could not be read on 2026-12-06; their contracts and migrations stay approved in advance (D-138), and each unit resumes only on the owner's instruction, with the pages supplied then.
 - Section 4 asked for the decisions that the remaining follow-ups need. Merging this document approved none of them; section 7 records the owner's answers (D-138).

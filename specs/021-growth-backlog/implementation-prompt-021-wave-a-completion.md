@@ -230,7 +230,7 @@ A value outside the rule's table, or a change that the rule does not cover, is a
 
 ### W8: closing Wave A
 
-Branch `codex/spec-021a-wave-a-closure`. Documents only. Built under D-141 (1) on 2026-12-08: the [closing summary](closure-021-wave-a.md) lists every Wave A row, the open live checks and the open follow-ups. D-141 (2) is the owner's instruction that starts Wave B.
+Branch `codex/spec-021a-wave-a-closure`. Documents only. Built under D-141 (1) on 2026-12-08: the [closing summary](closure-021-wave-a.md) lists every Wave A row, the open live checks and the open follow-ups. D-141 (2) is the owner's instruction that starts Wave B. Merged in PR 52 under D-131 after its [merge review](merge-review-021-wave-a-closure.md), which closed Wave A.
 
 When W1 to W7 are merged, or the owner has explicitly deferred an item:
 - update the tracker, so that every Wave A row is merged or deferred;
