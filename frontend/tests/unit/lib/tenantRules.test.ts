@@ -10,7 +10,7 @@ import { summarize } from '@/features/clients/summary';
 import { coverageBar, runReason, statusReason, streamName } from '@/features/connections/coverage';
 import { connectionErrors } from '@/features/connections/errors';
 import { pendingConnection } from '@/features/connections/pendingConnection';
-import { accountOffers, datasetOffers, isReader, offerOf, providerLabel, readerOffers, storeAddress, type Offer } from '@/features/connections/providers';
+import { accountOffers, datasetOffers, isReader, offerOf, providerLabel, readerOffers, storeAddress, storeUrl, type Offer } from '@/features/connections/providers';
 import { returnErrorMessage, returnErrors } from '@/features/connections/returnErrors';
 import { keyState } from '@/features/keys/KeysPage';
 import { activeGrants, assignableRoles, clientAccess, isRestricted, mayChange, peopleWithAccess } from '@/features/team/members';
@@ -239,7 +239,7 @@ describe('the providers a person can choose', () => {
     const catalog = providerCatalog({ youtube: { availability: 'not_enabled', reason: 'switched_off' } }, [
       standInEntry('synthetic_youtube', 'social', 'authorized', { approval: 'dev-agent-approval-1' }),
     ]);
-    expect(accountOffers(catalog).map((item) => item.id)).toEqual(['instagram', 'meta_ads', 'shopify', 'youtube']);
+    expect(accountOffers(catalog).map((item) => item.id)).toEqual(['instagram', 'meta_ads', 'shopify', 'woocommerce', 'youtube']);
     expect(offer('youtube', catalog)?.connectable).toBe(false);
     expect(offers(catalog).some((item) => item.synthetic)).toBe(false);
     // A provider open to its test accounts can still be chosen; a full plan cannot.
@@ -273,10 +273,13 @@ describe('the providers a person can choose', () => {
       components: { schemas: Record<string, { properties: Record<string, { anyOf?: Array<{ pattern?: string; maxLength?: number }>; maxLength?: number }> }> };
     };
     const account = contract.components.schemas.ConnectInput?.properties.account?.anyOf?.find((option) => option.pattern);
-    // The API accepts an ad account or dataset number, or a store's address (021-B1.1).
-    const bare = (pattern: RegExp | undefined) => pattern?.source.replace(/^\^/, '').replace(/\$$/, '');
-    expect(account?.pattern).toBe(`^(${bare(offer('meta_ads')?.account?.pattern)}|${bare(offer('shopify')?.account?.pattern)})$`);
+    // The API accepts an ad account or dataset number, a Shopify store's address (021-B1.1) or a
+    // WooCommerce store's HTTPS address (021-B1.2).
+    const bare = (pattern: RegExp | undefined) => pattern?.source.replace(/^\^/, '').replace(/\$$/, '').replace(/\\\//g, '/');
+    const woo = offer('woocommerce')?.account;
+    expect(account?.pattern).toBe(`^(${bare(offer('meta_ads')?.account?.pattern)}|${bare(offer('shopify')?.account?.pattern)}|${bare(woo?.pattern)})$`);
     expect(offer('shopify')?.account?.maxLength).toBe(account?.maxLength);
+    expect(woo?.maxLength).toBe(account?.maxLength);
     expect(contract.components.schemas.ServiceKeyInput?.properties.name?.maxLength).toBe(KEY_NAME_MAX);
   });
 
@@ -455,5 +458,26 @@ describe('the address of a store', () => {
     'olive_thyme.myshopify.com',
   ])('refuses %s', (typed) => {
     expect(storeAddress(typed)).toBeNull();
+  });
+});
+
+// 021-B1.2 (WB-2): a WooCommerce store's address follows the API's rule. Both sides read the same
+// vectors (contracts/woocommerce-store-addresses.json), so the dialog sends only what the API keeps.
+describe('the address of a WooCommerce store', () => {
+  const vectors = JSON.parse(readFileSync(inRepository('contracts', 'woocommerce-store-addresses.json'), 'utf8')) as {
+    accepted: Array<[string, string]>;
+    refused: string[];
+  };
+
+  it.each(vectors.accepted)('turns %j into %s', (typed, address) => {
+    expect(storeUrl(typed)).toBe(address);
+  });
+
+  it.each(vectors.refused)('refuses %j', (typed) => {
+    expect(storeUrl(typed)).toBeNull();
+  });
+
+  it('gives back a stored address unchanged', () => {
+    for (const [, address] of vectors.accepted) expect(storeUrl(address)).toBe(address);
   });
 });

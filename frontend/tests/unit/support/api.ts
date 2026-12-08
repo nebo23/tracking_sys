@@ -269,6 +269,7 @@ export const providerCatalog = (given: Record<string, Partial<CatalogItem>> = {}
     catalogEntry('typeform', 'forms', 'authorized'),
     catalogEntry('calendly', 'bookings', 'authorized'),
     catalogEntry('gohighlevel', 'crm', 'authorized'),
+    catalogEntry('woocommerce', 'commerce', 'guided', { account: 'store_url' }),
     ...extra,
   ].map((item) => ({ ...item, ...given[item.provider] }));
 
