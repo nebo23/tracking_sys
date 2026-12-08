@@ -25,12 +25,14 @@ Every run used the synthetic WooCommerce store, synthetic transports, loopback T
 | `6c5e368` | WooCommerce added to the provider lists of two integration modules (found by the full suite, section 6) |
 | `86434b2` | Reserved `example.com` addresses in the address hint (found by the bundle check, section 6) |
 | `9ef00e0` | The deletion test gains a refund the store keeps (found by the mutation check, section 5) |
+| `f4efdf2`, `20ba255` | This evidence and the tracker row, then PR 53 named in both |
+| The commit that adds this row | The affected journeys and the tracker's browser journeys recorded, the fact sheet's state name corrected (`reconnect_required`) |
 
 ## 2. Environment
 
 - **Python.** The repository virtual environment `C:\Code\Tracking-system\.venv`.
 - **Integration database.** The Compose project `tracking-021-test`, with `tracking_foundation_test` on `127.0.0.1:55433` and synthetic secrets in a scratch file outside the repository. The runner drops inherited `TRACKING_` variables. The project was recreated (`down -v`, `up -d --wait database`) after the first suite attempt (section 3).
-- **Frontend.** `frontend/node_modules` first linked to the `connect-main` worktree's installed packages. During this run every installed `node_modules` and the Playwright browsers on the workstation were removed, outside this session. The packages were then installed in this worktree with `npm ci` from the committed lockfile (441 packages; the lockfile and manifest unchanged). Chromium and Firefox were installed inside that `node_modules` for the pinned `@playwright/test` 1.64.1, with `PLAYWRIGHT_BROWSERS_PATH=0`. No package or version changed.
+- **Frontend.** `frontend/node_modules` first linked to the `connect-main` worktree's installed packages. During this run the link's target and the Playwright browsers were found missing, and the owner's checkout had no `frontend/node_modules`; the cause was not investigated. The packages were then installed in this worktree with `npm ci` from the committed lockfile (441 packages; the lockfile and manifest unchanged). Chromium and Firefox were installed inside that `node_modules` for the pinned `@playwright/test` 1.64.1, with `PLAYWRIGHT_BROWSERS_PATH=0`. No package or version changed.
 - **Browser journeys.** The default stack: Compose project `tracking-e2e-frontend`, ports 56434, 8010 and 5183.
 - **Workstation.** C: had 1.2 GB free at the start. With the owner's approval, `docker builder prune` freed 4.58 GB inside Docker's disk; later, about 26 GB was free. Free memory was about 1.2 GB during the integration suite, so it ran in foreground batches of at most 60 cases.
 
@@ -57,6 +59,7 @@ Every run used the synthetic WooCommerce store, synthetic transports, loopback T
 | `build` and `build:check`, at `86434b2` | Passed: 164 files, 3,552 KiB. Only the existing chunk-size warning. The bundle check found no secret, key, token or backend setting |
 | Journey 28 (stores), Chromium and Firefox, at `31c04f8` and again at `86434b2` | 2 of 2 in each browser, each time: the Shopify case and the new WooCommerce case |
 | Journey 10 (accessibility), `--trace off`, at `86434b2` | Chromium 22 of 22. Firefox 22 of 22, including the 10 Arabic cases |
+| The affected journeys 13, 14, 19, 22, 29, 30 and 31 at `20ba255`: the connect and disconnect flows and the provider lists that B1.2 extends | Chromium 10 of 10. Firefox 10 of 10 in the last two of four runs; see below |
 
 **Journey 28's WooCommerce case.** An owner:
 - connects a store by its address, after an `http` address is refused, by typing `HTTPS://HOST:443/shop/`, which is normalized;
@@ -66,6 +69,14 @@ Every run used the synthetic WooCommerce store, synthetic transports, loopback T
 - checks accessibility with axe in English light and Arabic dark;
 - turns the webhook off, after which the old secret answers 401;
 - disconnects, with the text that asks to revoke the key in WooCommerce. The teardown counts one disconnected connection.
+
+**The affected journeys in Firefox.** The same seven files ran four times at `20ba255`, with no file changed between the runs:
+- The first two runs failed all 10 cases, each at its first page. After `/auth/me` and `/agencies` answered 200, the page showed the router's error page ("Something went wrong!"). The error was logged as an object and was not captured.
+- Between those runs, journey 13 alone passed 3 of 3.
+- The third run, with a console listener added to journey 13 for that run only, passed 10 of 10.
+- The fourth run, on the clean tree, passed 10 of 10.
+
+The cause of the first two runs was not found. It is recorded here for the review.
 
 **Intermittent cases (D-141 prompt).** Journey 10 in Firefox, Arabic included, passed 22 of 22 in one run. `test_a42_05` (`test_gohighlevel.py`) passed in integration batch 11. Neither failed in this unit.
 
@@ -107,7 +118,8 @@ Every run used the synthetic WooCommerce store, synthetic transports, loopback T
 
 - **The owner live check** ([guide](../../docs/engineering/live-checks/woocommerce.md)). A store's server posts the key to Connect's key route, and the local relay of D-121 answers only `/connectors/oauth/callback`. The check therefore needs either public HTTPS hosting (020, option A, recommended) or a public tunnel (a new tool) with a relay follow-up for the key and webhook routes (option B). Both are owner decisions.
 - **The native `tracking_sys` upgrade to `0049_woocommerce_commerce`.** The owner runs it after the merge and a verified backup ([local live guide](../../docs/engineering/local-live.md), step 4).
-- **The tracker's three browser journeys and the ten opt-in measurements.** They are skipped by design, as in every unit since W2. B1.2 changes neither the tracker nor the measured paths.
+- **The ten opt-in measurements.** They are skipped by design. B1.2 does not change the measured paths.
+- **The tracker's own package checks** (`packages/tracker-js`). B1.2 does not change the tracker. Its three browser journeys in the backend suite, which skip without the browser flag (section 3), ran on their own at `20ba255` because B1.2 adds two body limits to `app/api/middleware.py`: 3 passed. The frontend's Playwright 1.64.1 was linked into `packages/tracker-js` for that run and unlinked afterwards.
 
 ## 8. Notes
 
@@ -118,4 +130,4 @@ Every run used the synthetic WooCommerce store, synthetic transports, loopback T
 
   Connect refuses a store whose list ignores its filters (`unsupported_store`). The trash is read over the run's modified-time window, so a trashed order is found only if trashing moves its modified time into a later window.
 - **Shopify keeps SH-5** for cash on delivery until B1.F applies D-141 (3) (fact sheet section 5).
-- **The removed packages.** The removal of the installed `node_modules` folders and Playwright browsers happened outside this session and was not investigated. Only this worktree was reinstalled. Other worktrees need `npm ci` in `frontend` before their next frontend run. So does the owner's checkout: `python -m app.local_live` starts the frontend from `frontend/node_modules/vite`, which is no longer there.
+- **The missing packages.** The `node_modules` folders and Playwright browsers were found missing during this run (section 2), and the cause was not investigated. Only this worktree was reinstalled. Other worktrees need `npm ci` in `frontend` before their next frontend run. So does the owner's checkout: `python -m app.local_live` starts the frontend from `frontend/node_modules/vite`, which is no longer there.
