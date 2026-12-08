@@ -94,7 +94,7 @@ Research date: 2026-12-06, Africa/Cairo. Prepared under D-120 and D-136 on `code
 ## 5. Field allowlist, money and trust, identity and unsupported events
 
 **Kept, per fact.**
-- **For an order:** the order ID, `status`, `currency`, `total`, `date_paid_gmt`, `date_completed_gmt`, `date_modified_gmt`, and `payment_method` as the gateway key (1 to 64 characters).
+- **For an order:** the order ID, `status`, `currency`, `total`, `date_paid_gmt`, `date_created_gmt`, `date_modified_gmt`, `payment_method` as the gateway key (1 to 64 characters), and the IDs listed in `refunds` (to notice a refund deleted at the source). `date_completed_gmt` is not read: completion is the `completed` status.
 - **For a refund:** the refund ID, its order, `amount` and `date_created_gmt`.
 
 **Never kept:**
@@ -108,9 +108,10 @@ Research date: 2026-12-06, Africa/Cairo. Prepared under D-120 and D-136 on `code
 | `processing` or `completed` with `date_paid_gmt`, online gateway | `success` | `posted` (confirmed capture) under store authority. `held_authority` or `covered_elsewhere` as GP-04 assigns |
 | The same with `bacs` or `cheque` | `success`, manual | `declared` (SH-5) |
 | `cod`, `completed` with `date_paid_gmt` | `success` | `posted` (confirmed capture) under store authority, as an online gateway (D-141 (3)) |
-| `cod`, in any other paid or unpaid state | `pending` | `pending`, read again; nothing posts (D-141 (3)) |
+| `cod`, `pending`, `on-hold` or `processing` (with or without `date_paid_gmt`), or `completed` without `date_paid_gmt` | `pending` | `pending`, read again; nothing posts (D-141 (3)). A `cod` order that is `failed`, `cancelled` or `refunded` follows the general rows below |
 | `pending`, `on-hold`, or `processing` without `date_paid_gmt` | `pending` | `pending`, read again |
 | `failed`, or `cancelled` without `date_paid_gmt` | `failure` | `failed` |
+| `completed` without `date_paid_gmt`, any gateway but `cod` | `other` | `unsupported` (a paid status without a payment time) |
 | `refunded`, and any other status | `other` | `unsupported`. An order first read after a full refund posts neither its sale nor its refunds, and the card counts it under Not counted. An order read earlier as paid keeps its posted sale, and its refunds post against it |
 | No `payment_method`, or one that is not 1 to 64 letters, digits, `_`, `-` or `.` | `other`, gateway `none` | `unsupported`, whatever the gateway's authority |
 | A refund of a posted or declared sale | `success` | `posted` (confirmed adjustment), or `declared` when the sale was declared |
@@ -182,7 +183,7 @@ The smallest additive change against `main` at `27d5838` (head `0048_kept_funnel
 | `POST /connectors/woocommerce/keys` (new, public, 4 KiB body). It accepts the key only for an unexpired, unused request of a key-delivery provider, under a row lock, and only once. `key_permissions` must be `read`, and the `ck_` and `cs_` values well formed. It seals the key to that request and answers 200 only after the commit. Anything else answers 400, so WooCommerce deletes the key, and the route answers 404 while the provider is not registered (the setting is off). | Public, state bound |
 | `GET /connectors/oauth/callback` (existing) also accepts WooCommerce's return (`success`, `user_id`).<br>• A key-delivery request completes only through `success` and `user_id`, and every other provider's only through `code` and `state`.<br>• It checks the request's browser binding as for every OAuth callback, and only then is the connection created, with the held key as its access token.<br>• The first read, under the address rules below, confirms the store.<br>• A refusal (`success=0`), a failed binding or a missing key consumes the request and destroys the held key in a committed step before the callback answers. The worker's connector pass destroys the key of a request that expires unused. | Public, state and binding protected (existing) |
 | `POST /connectors/webhooks/woocommerce/{connection_id}` (new, public, 512 KiB body). The connection ID is random and is no secret: the signature under the connection's own webhook secret authenticates. A verified order topic brings the orders stream's incremental run forward through the 009 webhook path (an open run absorbs it), and the route answers 200. A bad signature answers 401, and the unsigned ping 200. Reading only the named order is not built: the incremental run reads it with every other changed order. The alternative, one address routed by `X-WC-Webhook-Source`, fails whenever the store's home address differs from the address entered. The generic `/connectors/webhooks/{provider}` refuses WooCommerce deliveries. | Public, HMAC verified |
-| `PUT .../connections/{id}/woocommerce/webhook-secret` issues a new secret, shown once, and replaces the old one at once; the hourly reads cover the switch. `DELETE` turns the webhook off. Both are audited. The secret does not survive a reconnect: a reconnect destroys every secret of the connection, as it does today, and the card asks for a new one. | Owner or Admin session |
+| `PUT .../connections/{id}/woocommerce/webhook-secret` issues a new secret, shown once, and replaces the old one at once; the hourly reads cover the switch. `DELETE` turns the webhook off. Both are audited, as `connector.webhook_secret_issued` and `connector.webhook_secret_removed` (the audit action column holds at most 32 characters). The secret does not survive a reconnect: a reconnect destroys every secret of the connection, as it does today, and the card asks for a new one. | Owner or Admin session |
 | `GET .../connections/{id}/commerce` (existing) serves WooCommerce stores, adds `deleted_at_source` (the count of facts deleted in the store after Connect read them) and states whether the webhook secret is set. `PUT .../commerce/gateways` (existing) serves them unchanged. | As B1.1 |
 
 **Store address rules (WB-2), applied before every request.** The destination comes from the store's own address, so each rule guards against a request sent somewhere it should not go:
@@ -192,7 +193,9 @@ The smallest additive change against `main` at `27d5838` (head `0048_kept_funnel
 - no redirects;
 - the per-request bounds of section 6.
 
-The loopback exception exists only in the test harness's synthetic transport. The fixtures do not exercise TLS to a pinned address; the owner check does.
+The loopback exception exists only in the test harness's synthetic transport. The unit tests also run the live client over TLS against a local server with a test certificate authority (the pinned address, SNI and certificate name, redirects, bounds and timeouts); a real store over the public internet is left to the owner check.
+
+The normalization rules are shared as test vectors, `contracts/woocommerce-store-addresses.json`, read by the backend tests and by the connect dialog's unit tests.
 
 **Migration `0049_woocommerce_commerce`** (disposable PostgreSQL only):
 1. The provider checks of `connector_connections`, `connector_webhook_deliveries` and `connector_deletion_requests` accept `woocommerce` and `synthetic_woocommerce` (`connector_oauth_transactions` has none). The live-store partial unique index on `(provider, external_account_id)` includes them, so one store binds to at most one active connection.
@@ -227,9 +230,10 @@ Disconnect erasure uses the connection's own intake. The Shopify compliance rece
 **Interface (English and Arabic).**
 - **Connect dialog.** It offers WooCommerce, with a store address field and its hint.
 - **Store card.** It reuses the B1.1 card and its gateway authority, and adds:
-  - an optional webhook step with the delivery address and Issue secret, naming the four order topics;
+  - an optional webhook step (Set up the webhook, Issue a new secret, Turn off the webhook) that shows the secret once with the delivery address and the four order topics;
   - a disconnect confirmation that also says to revoke the key in WooCommerce;
-  - the count of facts deleted in the store after Connect read them, without amounts or identifiers.
+  - the count of facts deleted in the store after Connect read them, without amounts or identifiers;
+  - a line under the `cod` method that says when it counts, and bank transfers and cheques named as declared.
 
 **Tests (fixtures and disposable PostgreSQL only):**
 - **Authorization:**
@@ -267,6 +271,6 @@ Every regression fails before its fix.
 | Public documentation and source | Read on 2026-12-06 and again on 2026-12-08, and recorded above, with gaps marked "not verified". |
 | Decisions | GP-04, WB-1 (amended), WB-2 and WB-10 are approved (D-127), and these facts do not change them.<br><br>WC-1 is answered by D-141 (3), which amends WB-9: a cash-on-delivery order posts only when it is `completed` with `date_paid_gmt`.<br><br>A refund or order deleted at the source follows D-138 4.3 as approved: the posted evidence stays, and the card names the later change. |
 | Local fixtures | Built with the implementation on `codex/spec-021b12-woocommerce` (see the [evidence](evidence-021-b1-2-woocommerce.md)). |
-| Owner smoke check | Not performed. It needs:<br>• a WordPress site with WooCommerce at a public HTTPS address, through the owner's own tunnel, without a purchase;<br>• Connect's callback and webhook reachable from that site: a public tunnel, or a filter on the owner's test site (`http_request_host_is_external`). Never a change to a customer site;<br>• synthetic orders only, since WooCommerce has no test flag.<br><br>A live-check guide is written with the implementation. |
+| Owner smoke check | Not performed. It needs:<br>• a WordPress site with WooCommerce at a public HTTPS address, through the owner's own tunnel, without a purchase;<br>• Connect's callback and webhook reachable from that site: a public tunnel, or a filter on the owner's test site (`http_request_host_is_external`). Never a change to a customer site;<br>• synthetic orders only, since WooCommerce has no test flag.<br><br>The steps are in the [live-check guide](../../docs/engineering/live-checks/woocommerce.md). |
 | Customer access | Not approved. Needs public HTTPS hosting (020) and the legal texts. |
 | Production | Not verified (020, 019). |
