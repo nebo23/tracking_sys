@@ -11,7 +11,7 @@ Every run used the synthetic WooCommerce store, synthetic transports, loopback T
 
 ## 1. Base and commits
 
-**Branch:** `codex/spec-021b12-woocommerce`. It started from `main` at `27d5838` with the Wave A closure (PR 52) merged in, and took `main` at `4da7f05` (PR 52 merged) in `c841c5d`; that merge brought documents only. Migration `0049_woocommerce_commerce`.
+**Branch:** `codex/spec-021b12-woocommerce`. It started from `main` at `27d5838` with the Wave A closure (PR 52) merged in, and took `main` at `4da7f05` (PR 52 merged) in `c841c5d`; that merge brought documents only. Migration `0049_woocommerce_commerce`. Its pull request is [PR 53](https://github.com/nebo23/tracking_sys/pull/53).
 
 | Commit | Content |
 |---|---|
