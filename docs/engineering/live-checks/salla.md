@@ -66,9 +66,11 @@ Place a few orders in the demo store, with the methods the demo store offers. Th
 
 Also report, without any token or secret:
 - whether the connect succeeded at the first try, which confirms that Salla's token answer carries the granted `scope` and accepts the form fields Connect sends;
-- whether a read ever failed with **pagination_expired** or **unsupported_order** on the store card, which would mean that Salla's list behaves differently from its documentation (a cached copy or another order).
+- whether a read ever failed with **pagination_expired** or **unsupported_order** on the store card, which would mean that Salla's list behaves differently from its documentation (a cached copy or another order);
+- **the store's time zone**: the time zone that the demo store's settings in Salla's dashboard show, if they show one. Salla's dates are local times with a named zone. Saudi Arabia's clocks never change, but Egypt's go back one hour each autumn, and that hour's local times then happen twice. Connect reads such a time as both instants it can name (D-142), so a list sorted either by local time or by the true instant passes through that hour;
+- **the list's sort**: Connect checks it at every read. Since D-142, **unsupported_order** means that an order listed below another is certainly newer than it, which no reading of a repeated hour explains. Report it with the date and time of the read.
 
-The separate demo-store experiment that SA-2 needs (paid and cash-on-delivery orders, a bank transfer, a cancellation after payment and refunds, with their amounts) is not part of this check. It needs reads that Connect does not make while the gate holds, and it is prepared and reviewed before the gate can open.
+The separate demo-store experiment that SA-2 needs (paid and cash-on-delivery orders, a bank transfer, a cancellation after payment and refunds, with their amounts) is not part of this check. Its read-back will also record the `timezone` that the order dates name, which confirms the zone. It needs reads that Connect does not make while the gate holds, and it is prepared and reviewed before the gate can open.
 
 ## 6. Removing everything
 
