@@ -12,6 +12,10 @@ signed deauthorize or data deletion request and the deletion status page.
 011-A (D-058, D-060) adds the YouTube-shaped synthetic provider, the agent approval a connect
 or reconnect carries (D13), the grant expiry of a connection, metric markers, per-bucket costs,
 record attributes and the widened product types.
+
+021-B1.2 (D-127 WB-1, D-141) adds WooCommerce: the key route where a store posts the read key
+it created for a request, the store's return to the callback (success, user_id), the
+per-connection webhook route and the connection's webhook secret.
 """
 
 from datetime import date, datetime
@@ -26,9 +30,10 @@ from pydantic import Field
 from app.api.dependencies import BrowserDep, RawBody, ReaderDep, SessionDep
 from app.api.schemas import PLAN_LIMIT, AuthorizationURL, ErrorResponse, Input, Output
 from app.commerce import privacy as commerce_privacy
+from app.commerce import woocommerce_api
 from app.config import Settings
 from app.connectors.contracts import SignedRequest, WebhookRejected
-from app.models.connectors import COMMERCE_PROVIDERS
+from app.models.commerce import PRIVACY_PROVIDERS
 from app.security import now_utc
 from app.services.access import Principal, resolve_scope
 from app.services.auth import enforce_rate_limit
@@ -49,6 +54,12 @@ from app.services.connectors import (
     provider_for,
     stream_names,
 )
+from app.services.woocommerce import (
+    WebhookAdmin,
+    hold_key,
+    key_delivery_registered,
+    receive_webhook,
+)
 
 router = APIRouter(tags=["Connectors"])
 callback_router = APIRouter(prefix="/connectors/oauth", tags=["Connectors"])
@@ -67,6 +78,8 @@ class AgentApproval(Input):
 
 # 014 (D2): an advertising connect names its ad account (act_<digits>) or dataset (<digits>).
 # 021-B1.1 (D-118): a store connect names the store's .myshopify.com address.
+# 021-B1.2 (WB-2): a WooCommerce connect names the store's https:// address, which the service
+# normalizes and checks.
 # 021-H1 (D-120, HE-02): the provider is one the connection-provider catalog lists as
 # connectable; it is checked against the registered adapters, so a new provider needs no change
 # here. A provider that is not registered answers provider_unavailable.
@@ -77,7 +90,10 @@ class ConnectInput(Input):
         default=None,
         min_length=1,
         max_length=128,
-        pattern=r"^((act_)?[1-9][0-9]{0,19}|[A-Za-z0-9][A-Za-z0-9-]{0,99}\.myshopify\.com)$",
+        pattern=(
+            r"^((act_)?[1-9][0-9]{0,19}|[A-Za-z0-9][A-Za-z0-9-]{0,99}\.myshopify\.com"
+            r"|https://[!-~]{1,120})$"
+        ),
     )
 
 
@@ -87,8 +103,9 @@ class ReconnectInput(Input):
 
 # The connection-provider catalog (021-H1, D-120 HE-02; hybrid connect engine section 6.3).
 class ProviderRequirements(Output):
-    # The account a connect names: an ad account, a dataset or a store address (014, 021-B1.1).
-    account: Literal["ad_account", "dataset", "shop"] | None
+    # The account a connect names: an ad account, a dataset, a Shopify store (014, 021-B1.1) or
+    # a WooCommerce store's address (021-B1.2).
+    account: Literal["ad_account", "dataset", "shop", "store_url"] | None
     # The version of the agent approval a connect carries (011 D13).
     approval: str | None
     # The professional account types the account must have (Instagram Login).
@@ -273,6 +290,24 @@ class RecordPage(Output):
 
 class DeliveryResult(Output):
     result: Literal["accepted", "duplicate"]
+
+
+# 021-B1.2: the answer WooCommerce needs (200) before it keeps the key it created.
+class KeyDeliveryResult(Output):
+    result: Literal["accepted"]
+
+
+# 021-B1.2: a verified order topic is accepted, another topic ignored, the unsigned ping answered.
+class StoreDeliveryResult(Output):
+    result: Literal["accepted", "ignored", "ping"]
+
+
+# 021-B1.2: the webhook secret, shown only in this answer, and the delivery address to enter in
+# WooCommerce with it.
+class WebhookSecretResponse(Output):
+    secret: str
+    delivery_url: str
+    topics: list[str]
 
 
 class SignedRequestResult(Output):
@@ -549,6 +584,52 @@ def disconnect(
     return _response(row, can_manage(session, Principal("user", browser.user.id), agency_id))
 
 
+# 021-B1.2 (WB-1): issue a WooCommerce connection's webhook secret (Owner/Admin), replacing the
+# previous one at once. The secret is shown only in this answer, with the delivery address and
+# the order topics to enter in WooCommerce; the hourly reads cover the switch. Audited.
+@router.put(
+    "/agencies/{agency_id}/clients/{client_id}/connections/{connection_id}/woocommerce/webhook-secret",
+    response_model=WebhookSecretResponse,
+)
+def replace_webhook_secret(
+    agency_id: UUID,
+    client_id: UUID,
+    connection_id: UUID,
+    request: Request,
+    session: SessionDep,
+    browser: BrowserDep,
+) -> WebhookSecretResponse:
+    state = request.app.state
+    admin = WebhookAdmin(session, browser.user.id, state.settings, state.connector_providers)
+    secret = admin.replace_secret(agency_id, client_id, connection_id)
+    origin = woocommerce_api.origin_of(state.settings.connector_redirect_uri)
+    return WebhookSecretResponse(
+        secret=secret,
+        delivery_url=f"{origin}/connectors/webhooks/woocommerce/{connection_id}",
+        topics=sorted(woocommerce_api.TOPICS),
+    )
+
+
+# 021-B1.2 (WB-1): turn a WooCommerce connection's webhook off (Owner/Admin): its secret is
+# destroyed, deliveries answer 401 and the hourly reads continue. Audited when a secret existed.
+@router.delete(
+    "/agencies/{agency_id}/clients/{client_id}/connections/{connection_id}/woocommerce/webhook-secret",
+    status_code=204,
+)
+def remove_webhook_secret(
+    agency_id: UUID,
+    client_id: UUID,
+    connection_id: UUID,
+    request: Request,
+    session: SessionDep,
+    browser: BrowserDep,
+) -> Response:
+    state = request.app.state
+    admin = WebhookAdmin(session, browser.user.id, state.settings, state.connector_providers)
+    admin.remove_secret(agency_id, client_id, connection_id)
+    return Response(status_code=204)
+
+
 # The provider redirects here. The single-use state, the session-bound binding cookie, and
 # PKCE protect the callback; it requires no Origin header. The browser is always redirected
 # (303) to the completion URL with a fixed result code and, on success, the connection ID.
@@ -563,12 +644,18 @@ def callback(
     code: Annotated[str | None, Query(max_length=2048)] = None,
     state: Annotated[str | None, Query(max_length=128)] = None,
     error: Annotated[str | None, Query(max_length=256)] = None,
+    # 021-B1.2: a WooCommerce store returns success (1 or 0) and the request's state as user_id.
+    success: Annotated[str | None, Query(max_length=8)] = None,
+    user_id: Annotated[str | None, Query(max_length=128)] = None,
 ) -> RedirectResponse:
     settings = request.app.state.settings
     result: dict[str, str] = {}
-    if error:
+    delivered = success is not None or user_id is not None
+    if error and not delivered:
         result["error"] = "connection_cancelled"
-    elif not code or not state:
+    elif delivered and (code or state or error or not user_id or success not in ("0", "1")):
+        result["error"] = "connection_failed"
+    elif not delivered and (not code or not state):
         result["error"] = "connection_failed"
     else:
         try:
@@ -576,11 +663,12 @@ def callback(
                 request.app.state.engine,
                 settings,
                 request.app.state.connector_providers,
-                state,
+                (user_id if delivered else state) or "",
                 request.cookies.get(settings.connector_cookie_name),
-                code,
+                code or "",
                 request.cookies.get(settings.cookie_name),
                 query=tuple(request.query_params.multi_items()),
+                success=(success == "1") if delivered else None,
             )
         except ConnectorError as failure:
             known = failure.code in CALLBACK_ERRORS
@@ -632,7 +720,9 @@ def provider_webhook(
         status = 400 if rejection.reason == "invalid_delivery" else 401
         raise ConnectorError(rejection.reason, status) from None
     # 021-B1.1: store notifications carry a topic (read triggers, uninstall, compliance).
-    if provider in COMMERCE_PROVIDERS:
+    # WooCommerce deliveries never reach this route (capability.webhooks is false): they use
+    # the per-connection route below.
+    if provider in PRIVACY_PROVIDERS:
         return DeliveryResult(
             result=commerce_privacy.receive(
                 state.engine,
@@ -645,6 +735,48 @@ def provider_webhook(
         )
     return DeliveryResult(
         result=receive_delivery(state.engine, provider, delivery, now_utc(), stream_names(adapter))
+    )
+
+
+# 021-B1.2 (WB-1): a WooCommerce order webhook for one connection, verified with that
+# connection's own secret (X-WC-Webhook-Signature, the base64 HMAC-SHA256 of the raw body). A
+# verified order topic brings the orders stream's incremental run forward (an open run absorbs
+# it); the payload is never read or stored. The unsigned ping is answered without effect. The
+# route answers 404 while no WooCommerce provider is registered. Bodies above 512 KiB are
+# refused before routing.
+@webhook_router.post(
+    "/woocommerce/{connection_id}",
+    response_model=StoreDeliveryResult,
+    responses={
+        401: {"model": ErrorResponse, "description": "Missing or invalid signature."},
+        404: {"model": ErrorResponse, "description": "WooCommerce is not enabled."},
+    },
+)
+def woocommerce_webhook(
+    connection_id: UUID,
+    request: Request,
+    body: RawBody,
+) -> StoreDeliveryResult:
+    state = request.app.state
+    if not key_delivery_registered(state.connector_providers):
+        raise ConnectorError("provider_unavailable", 404)
+    enforce_rate_limit(
+        state.security_engine,
+        state.settings,
+        "connector-webhook",
+        f"woocommerce:{request.client.host if request.client else 'unknown'}",
+        limit=state.settings.ingest_trusted_per_minute,
+        period=60,
+    )
+    return StoreDeliveryResult(
+        result=receive_webhook(
+            state.engine,
+            state.settings,
+            state.connector_providers,
+            connection_id,
+            request.headers,
+            body,
+        )
     )
 
 
@@ -681,6 +813,28 @@ SIGNED_RESPONSES: dict[int | str, dict[str, object]] = {
     400: {"model": ErrorResponse, "description": "A verified request the adapter cannot read."},
     401: {"model": ErrorResponse, "description": "Missing, invalid, or expired signature."},
 }
+
+
+# 021-B1.2 (WB-1): the key a WooCommerce store created for a request (its user_id is the
+# request's state). The key is held, sealed to that request, until the browser returns to the
+# callback; it is accepted once, for an unexpired and unused request, with read permissions
+# only. Every refusal answers 400, which makes the store delete the key. The route answers 404
+# while no WooCommerce provider is registered.
+@provider_router.post(
+    "/woocommerce/keys",
+    response_model=KeyDeliveryResult,
+    responses={
+        400: {"model": ErrorResponse, "description": "The key was not accepted."},
+        404: {"model": ErrorResponse, "description": "WooCommerce is not enabled."},
+    },
+    dependencies=[Depends(_callback_limit)],
+)
+def woocommerce_keys(request: Request, body: RawBody) -> KeyDeliveryResult:
+    state = request.app.state
+    if not key_delivery_registered(state.connector_providers):
+        raise ConnectorError("provider_unavailable", 404)
+    hold_key(state.engine, state.settings, state.connector_providers, body)
+    return KeyDeliveryResult(result="accepted")
 
 
 # Provider deauthorize callback (010-A, D-053 decision D5): every live connection of the named

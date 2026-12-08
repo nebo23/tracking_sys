@@ -154,12 +154,13 @@ It answers that one path with a temporary redirect (307) to the same path and qu
 Each provider unit of Spec 021 adds an owner-operated, read-only check on top of this guide (D-120 f). Run a check only after its unit is merged on `main` and `tracking_sys` is upgraded to that migration as in step 4.
 - [Shopify](live-checks/shopify.md) (021-B1.1, D-124): a development store, the Dev Dashboard app with the irreversible public distribution of SH-2, the workstation's IP allowlist entry, protected customer data Level 1, and the read-only checks.
 - [Instagram public profiles](live-checks/instagram-public.md) (021-IG-P, D-122): the Instagram professional account linked to a Facebook Page, Facebook Login for Business on the Meta app, the reader and one followed public account. It needs `0036_public_profiles`.
+- [WooCommerce](live-checks/woocommerce.md) (021-B1.2, D-127): a WordPress test site with WooCommerce at a public HTTPS address, synthetic orders and a read-only key. It cannot run on this workstation yet, because the store's server must reach Connect's key route; the guide names the two ways forward. It needs `0049_woocommerce_commerce`.
 - The Wave A guides (Tally, Cal.com, Typeform, ClickFunnels, Calendly, HighLevel, Stripe, Whop and Kashier) are listed with what each needs and its state in section 2 of the [Wave A closing summary](../../specs/021-growth-backlog/closure-021-wave-a.md).
 
 ## Limits
 - **YouTube reconnects.** While `connectapp` is in Testing, a YouTube connection needs a new consent every 7 days. It then shows `reconnect_required`, and its data is purged after 14 more days without a reconnect. Changing the publishing status removes that limit, but it affects Google sign-in and the Gmail sender too, and it is a separate owner decision.
 - **Instagram tokens.** The long-lived Instagram token lasts about 60 days. The connector worker refreshes it while the command runs.
-- **Inbound callbacks.** Meta's deauthorize and deletion callbacks, Paymob, Cal.com, CRM, WhatsApp and Shopify webhooks, Paddle, and tracking a public website all need a public HTTPS address (020).
+- **Inbound callbacks.** Meta's deauthorize and deletion callbacks, Paymob, Cal.com, CRM, WhatsApp, Shopify and WooCommerce webhooks, WooCommerce's key delivery, Paddle, and tracking a public website all need a public HTTPS address (020).
 - **Meta advertising.** Live Meta advertising calls stay off (014, D-063).
 
 ## Stopping and removing

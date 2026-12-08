@@ -6,18 +6,22 @@ import { expectStatus, send, signedIn, type Person, type Signed } from './api.ts
 import {
   approveAtProvider,
   calendlySubscriptions,
+  changeWooOrder,
   defineAdAccount,
   definePublicProfile,
   defineStore,
+  defineWooStore,
   putHighLevelOpportunity,
   runAttributionWorker,
   runConnectorWorker,
+  sendWooWebhook,
   stack,
   type BackendEnvironment,
   type StandInAccount,
   type StandInAdObject,
   type StandInPublicProfile,
   type StandInStoreOrder,
+  type StandInWooOrder,
   defineTypeformForm,
   typeformWebhooks,
 } from './stack.ts';
@@ -96,6 +100,31 @@ export function defineStandInStore(account: StandInAccount, orders: StandInStore
   defineStore(python, backend, account.account, account.label, orders);
 }
 
+/** A made-up store at the stand-in WooCommerce: its HTTPS address and its name (021-B1.2). */
+export const standInWooStore = (label: string): StandInAccount => ({
+  provider: 'synthetic_woocommerce',
+  account: `https://${label.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase()}-${Date.now().toString(36)}.example/shop`,
+  label,
+});
+
+/** Makes up the store at the stand-in WooCommerce with its orders, before it is connected. */
+export function defineStandInWooStore(account: StandInAccount, orders: StandInWooOrder[]): void {
+  const { python, backend } = runningStack();
+  defineWooStore(python, backend, account.account, account.label, orders);
+}
+
+/** Changes an order at the stand-in WooCommerce, as the store's owner would. */
+export function changeStandInWooOrder(account: StandInAccount, order: number, changes: { status?: string; paid?: boolean }): void {
+  const { python, backend } = runningStack();
+  changeWooOrder(python, backend, account.account, order, changes);
+}
+
+/** Sends the store's webhook delivery for an order, signed with the given secret; returns the API's status. */
+export function standInWooWebhook(account: StandInAccount, url: string, topic: string, order: number, secret: string): number {
+  const { python, backend } = runningStack();
+  return sendWooWebhook(python, backend, url, account.account, topic, order, secret);
+}
+
 /** The agency's reader of public profiles at the stand-in (021-IG-P): an Instagram professional account ID and its username. */
 export const standInReader = (label: string): StandInAccount => ({
   provider: 'synthetic_instagram_public',
@@ -162,7 +191,7 @@ async function connected(signed: Signed, agencyId: string, clientId: string, acc
   const body =
     account.provider === 'synthetic_youtube'
       ? { provider: account.provider, agent_approval: { approved: true, disclosure: 'dev-agent-approval-1' } }
-      : account.provider === 'synthetic_meta_capi' || account.provider === 'synthetic_meta_ads' || account.provider === 'synthetic_shopify'
+      : account.provider === 'synthetic_meta_capi' || account.provider === 'synthetic_meta_ads' || account.provider === 'synthetic_shopify' || account.provider === 'synthetic_woocommerce'
         ? { provider: account.provider, account: account.account }
         : { provider: account.provider };
   const started = await send(`POST /agencies/${agencyId}/clients/${clientId}/connections`, body, signed);

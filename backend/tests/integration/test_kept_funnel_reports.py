@@ -85,7 +85,7 @@ STORED = {"compare": False, "group_by": "content", "model_version": None}
 CHECKS = ("sources_without_events", "forms_with_failed_deliveries")
 SOURCE_LINES = ("source_without_events", "form_delivery")
 CONFIG = Config(str(BACKEND_ROOT / "alembic.ini"))
-HEAD = "0048_kept_funnel_reports"
+HEAD = "0049_woocommerce_commerce"
 PREVIOUS = "0047_crm_deal_keys"
 
 

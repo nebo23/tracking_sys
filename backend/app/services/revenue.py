@@ -59,10 +59,18 @@ from app.services.collection import client_lock_key
 # 009 uses 9009); the second key is the 004 client key derivation.
 REVENUE_LOCK_NAMESPACE = 7007
 LOCK_TIMEOUT = "2s"
-INTAKES = ("paymob", "csv_import", "manual_entry", "shopify", "stripe", "whop")
+INTAKES = (
+    "paymob",
+    "csv_import",
+    "manual_entry",
+    "shopify",
+    "stripe",
+    "whop",
+    "woocommerce",
+)
 VIEW_LIMIT = 1000
 
-Intake = Literal["paymob", "csv_import", "manual_entry", "shopify", "stripe", "whop"]
+Intake = Literal["paymob", "csv_import", "manual_entry", "shopify", "stripe", "whop", "woocommerce"]
 
 
 # Take the client's revenue lock (waiting at most LOCK_TIMEOUT; a timeout surfaces as a retryable

@@ -15,4 +15,6 @@ Regenerate the snapshot from backend/ after changing endpoint definitions:
 ..\.venv\Scripts\python.exe -c 'import json; from pathlib import Path; from app.main import create_app; Path("../contracts/openapi.json").write_text(json.dumps(create_app().openapi(), indent=2) + "\n", encoding="utf-8")'
 ```
 
+[woocommerce-store-addresses.json](woocommerce-store-addresses.json) holds the shared test vectors of the WooCommerce store address rules (021-B1.2, D-127 WB-2): the addresses a person may enter with their normalized form, and the addresses refused. The backend tests and the connect dialog's unit tests both read it, so the API and the interface apply the same rules; see the [connector guide](../docs/engineering/connectors.md#woocommerce-stores-021-b12).
+
 Custom event schemas, provider-specific mappings, and later business contracts require the appropriate approved specification.

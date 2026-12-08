@@ -6,11 +6,12 @@ import { pendingConnection } from '@/features/connections/pendingConnection';
 import { goTo } from '@/lib/browser';
 
 import { enter } from '../support/actions';
-import { agency, asRole, client, connection, connectionsPath, coverage, fakeApi, json, refused, withClients } from '../support/api';
+import { agency, asRole, client, connection, connectionsPath, coverage, empty, fakeApi, json, refused, withClients } from '../support/api';
 import { forgetEverything, openApp } from '../support/app';
 
-// Stores (specification 021-B1.1, D-118): the connect dialog, the store card with its Payments
-// panel, the disconnect wording and the overlap confirmations. Every value is synthetic.
+// Stores (specification 021-B1.1, D-118; WooCommerce 021-B1.2, D-127 WB-1): the connect dialog, the
+// store card with its Payments panel, the disconnect wording, the overlap confirmations and the
+// optional order webhook. Every value is synthetic.
 
 vi.mock('@/lib/browser', async (original) => ({ ...(await original<typeof import('@/lib/browser')>()), goTo: vi.fn() }));
 
@@ -85,6 +86,8 @@ const summary = (given: Record<string, unknown> = {}) => ({
     gateway('paymob', { outcomes: { held_authority: 2 } }),
   ],
   active_payment_sources: 1,
+  deleted_at_source: 0,
+  webhook: null,
   ...given,
 });
 
@@ -319,5 +322,170 @@ describe('disconnecting a store', () => {
         "Connect stops reading this store now and erases the store's sales and refunds from Connect, then recalculates attribution without them. Reports will no longer include them. This cannot be undone.",
       ),
     ).toBeInTheDocument();
+  });
+});
+
+// 021-B1.2 (D-127 WB-1, WB-2; D-141 (3)): a WooCommerce store, named by its HTTPS address.
+describe('a WooCommerce store', () => {
+  const woo = connection({
+    id: 'e2222222-2222-4222-8222-222222222222',
+    provider: 'woocommerce',
+    account: { external_account_id: 'shop.olive-thyme.example/shop', label: 'Olive & Thyme Shop' },
+    granted_scopes: ['read'],
+  });
+  const wooOne = `${base}/${woo.id}`;
+  const secretRoute = `${wooOne}/woocommerce/webhook-secret`;
+  const wooSummary = (given: Record<string, unknown> = {}) =>
+    summary({
+      connection_id: woo.id,
+      provider: 'woocommerce',
+      store: { domain: 'shop.olive-thyme.example/shop', name: 'Olive & Thyme Shop', development: false },
+      history: { limited: false, limit_days: null, reason: null },
+      outcomes: { posted: 2, declared: 1, pending: 1 },
+      amounts: [
+        { block: 'verified', kind: 'sales', currency: 'EGP', exponent: 2, amount: '900.00' },
+        { block: 'declared', kind: 'sales', currency: 'EGP', exponent: 2, amount: '150.00' },
+      ],
+      gateways: [
+        gateway('cod', { authority: 'store', decided_at: '2026-11-28T11:00:00Z', locked: true, outcomes: { posted: 2, pending: 1 } }),
+        gateway('bacs', { authority: 'store', manual: true, decided_at: '2026-11-28T11:00:00Z', locked: true, outcomes: { declared: 1 } }),
+      ],
+      active_payment_sources: 0,
+      deleted_at_source: 2,
+      webhook: { secret_set: false },
+      ...given,
+    });
+  const wooServing = (more: Routes = {}, summaryAnswer: Routes[string] = json(200, wooSummary())): Routes => ({
+    ...withClients([client], { [client.id]: [woo] }),
+    [`GET ${wooOne}/coverage`]: json(200, coverage({ connection_id: woo.id, streams: [orders({ history_limit_days: null, history_limited: false })] })),
+    [`GET ${wooOne}/commerce`]: summaryAnswer,
+    [`GET ${sources}`]: json(200, []),
+    ...more,
+  });
+  const wooCard = async () => within((await screen.findByRole('heading', { name: 'WooCommerce', level: 2 })).closest('article') as HTMLElement);
+  const webhookPart = async () => within(await (await panel()).findByRole('region', { name: 'Order webhook (optional)' }));
+  const issued = {
+    secret: 'sample-webhook-secret-0001',
+    delivery_url: `https://localhost/connectors/webhooks/woocommerce/${woo.id}`,
+    topics: ['order.created', 'order.deleted', 'order.restored', 'order.updated'],
+  };
+
+  it('asks for the HTTPS address, refuses another, and sends the address the API keeps', async () => {
+    const authorize = 'https://shop.olive-thyme.example/shop/wc-auth/v1/authorize?app_name=Connect&scope=read&user_id=abc';
+    const server = fakeApi({ ...withClients([client], { [client.id]: [] }), [`POST ${base}`]: json(200, { authorization_url: authorize }) });
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    await user.click(await screen.findByRole('button', { name: 'Connect account' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Connect an account' }));
+    await user.click(dialog.getByRole('radio', { name: /^WooCommerce/ }));
+    expect(dialog.getByText(/read with a read-only key that the store gives Connect/)).toBeInTheDocument();
+    const field = dialog.getByLabelText('Store address');
+
+    for (const typed of ['http://shop.olive-thyme.example', 'https://127.0.0.1/shop', 'https://shop.olive-thyme.example:8443']) {
+      await user.clear(field);
+      await enter(user, field, typed);
+      await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
+      expect(await dialog.findByText(/Enter the store's address starting with https:\/\//)).toBeInTheDocument();
+      expect(field).toHaveFocus();
+    }
+    expect(server.sent(`POST ${base}`)).toHaveLength(0);
+
+    await user.clear(field);
+    await enter(user, field, ' HTTPS://Shop.Olive-Thyme.example:443/shop/ ');
+    await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
+    await waitFor(() => expect(server.sent(`POST ${base}`)).toHaveLength(1));
+    expect(server.sent(`POST ${base}`)[0]?.body).toEqual({ provider: 'woocommerce', account: 'https://shop.olive-thyme.example/shop' });
+    expect(pendingConnection.get()).toEqual({ agencyId: agency.id, clientId: client.id, store: true });
+    expect(goTo).toHaveBeenCalledWith(authorize);
+  });
+
+  it('says when cash on delivery counts, which methods are only declared, and what the store deleted', async () => {
+    fakeApi(wooServing());
+    openApp(connectionsPath);
+    const payments = await panel();
+    expect(await payments.findByText('2 orders or refunds were deleted in the store. Connect keeps them out of the amounts.')).toBeInTheDocument();
+    const rows = payments.getAllByRole('row');
+    expect(within(rows[1] as HTMLElement).getByText('Cash on delivery: counted once the order is completed and the store records it as paid')).toBeInTheDocument();
+    expect(within(rows[2] as HTMLElement).getByText('Manual method, such as a bank transfer or a cheque: declared, not verified')).toBeInTheDocument();
+    expect(payments.getByText('Declared sales').nextElementSibling).toHaveTextContent('150.00');
+  });
+
+  it('issues the webhook secret and shows it once with the delivery URL and the four topics', async () => {
+    let set = false;
+    const server = fakeApi(
+      wooServing({
+        [`PUT ${secretRoute}`]: () => {
+          set = true;
+          return json(200, issued);
+        },
+        [`GET ${wooOne}/commerce`]: () => json(200, wooSummary({ webhook: { secret_set: set } })),
+      }),
+    );
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const part = await webhookPart();
+    expect(part.getByText('Off')).toBeInTheDocument();
+    expect(part.getByText(/Connect reads this store's orders every hour/)).toBeInTheDocument();
+    await user.click(part.getByRole('button', { name: 'Set up the webhook' }));
+    const shown = within(await screen.findByRole('dialog', { name: 'Set up the order webhook in WooCommerce' }));
+    expect(server.sent(`PUT ${secretRoute}`)).toHaveLength(1);
+    expect(shown.getByRole('textbox', { name: 'Secret' })).toHaveValue(issued.secret);
+    expect(shown.getByRole('textbox', { name: 'Delivery URL' })).toHaveValue(issued.delivery_url);
+    for (const topic of issued.topics) expect(shown.getByText(topic)).toBeInTheDocument();
+    expect(shown.getByText(/WooCommerce, Settings, Advanced, Webhooks/)).toBeInTheDocument();
+    await user.click(shown.getByRole('button', { name: 'I have copied it' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    // The secret lives nowhere after the dialog closes; the card now says the webhook is on.
+    expect(screen.queryByDisplayValue(issued.secret)).not.toBeInTheDocument();
+    expect(await (await webhookPart()).findByText('On')).toBeInTheDocument();
+  });
+
+  it('says that a new secret replaces the previous one at once, and turns the webhook off after a confirmation', async () => {
+    const server = fakeApi(
+      wooServing({ [`PUT ${secretRoute}`]: json(200, issued), [`DELETE ${secretRoute}`]: empty() }, json(200, wooSummary({ webhook: { secret_set: true } }))),
+    );
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    let part = await webhookPart();
+    await user.click(part.getByRole('button', { name: 'Issue a new secret' }));
+    const shown = within(await screen.findByRole('dialog', { name: 'New secret of the order webhook' }));
+    expect(shown.getByText(/The previous secret no longer works/)).toBeInTheDocument();
+    await user.click(shown.getByRole('button', { name: 'I have copied it' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    part = await webhookPart();
+    await user.click(part.getByRole('button', { name: 'Turn off the webhook' }));
+    const ask = within(await screen.findByRole('alertdialog', { name: 'Turn off the order webhook?' }));
+    expect(ask.getByText(/Connect keeps reading the orders every hour/)).toBeInTheDocument();
+    expect(server.sent(`DELETE ${secretRoute}`)).toHaveLength(0);
+    await user.click(ask.getByRole('button', { name: 'Turn off the webhook' }));
+    await waitFor(() => expect(server.sent(`DELETE ${secretRoute}`)).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+  });
+
+  it('shows an analyst whether the webhook is on, without the actions', async () => {
+    fakeApi(asRole('analyst', wooServing({}, json(200, wooSummary({ webhook: { secret_set: true } })))));
+    openApp(connectionsPath);
+    const part = await webhookPart();
+    expect(part.getByText('On')).toBeInTheDocument();
+    expect(part.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('offers no webhook for a Shopify store', async () => {
+    fakeApi(serving());
+    openApp(connectionsPath);
+    const payments = await panel();
+    await payments.findByText('Counted sales');
+    expect(payments.queryByRole('region', { name: 'Order webhook (optional)' })).not.toBeInTheDocument();
+  });
+
+  it('tells the person to revoke the read key in WooCommerce when the store is disconnected', async () => {
+    fakeApi(wooServing());
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    await user.click((await wooCard()).getByRole('button', { name: 'Disconnect' }));
+    const dialog = within(await screen.findByRole('alertdialog', { name: 'Disconnect WooCommerce (Olive & Thyme Shop)?' }));
+    expect(dialog.getByText(/erases the store's sales and refunds from Connect/)).toBeInTheDocument();
+    expect(dialog.getByText(/Revoke it in WordPress under WooCommerce, Settings, Advanced, REST API/)).toBeInTheDocument();
   });
 });

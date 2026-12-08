@@ -32,6 +32,11 @@ ROUTE_LIMITS: tuple[tuple[str, re.Pattern[str], int], ...] = (
     ("POST", re.compile(r"/billing/paddle/webhook"), 262144),
     # 021-B1.1 (D-118): Shopify notifications, compliance payloads included.
     ("POST", re.compile(r"/connectors/webhooks/(?:synthetic_)?shopify"), 262144),
+    # 021-B1.2 (WB-1): WooCommerce order webhooks carry the whole order, which Connect verifies
+    # and then ignores (fact sheet section 7).
+    ("POST", re.compile(r"/connectors/webhooks/woocommerce/[^/]+"), 524288),
+    # 021-B1.2 (WB-1): the key a store posts is a small JSON body.
+    ("POST", re.compile(r"/connectors/woocommerce/keys"), 4096),
     # 021-A3.2 (D-122 WA-2): Typeform responses carry every answer of the form, which Connect
     # verifies and then ignores.
     ("POST", re.compile(r"/integrations/typeform/[^/]+"), 262144),

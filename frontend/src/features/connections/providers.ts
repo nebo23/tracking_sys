@@ -64,7 +64,14 @@ const presentations: Record<string, Presentation> = {
   // 021-A4.2 (D-122 WA-5): a HighLevel sub-account, whose opportunities and appointments Connect reads when HighLevel reports a change.
   gohighlevel: { name: 'provider.gohighlevel', reads: 'provider.gohighlevel.reads', glyph: null, family: 'crm', synthetic: false },
   synthetic_gohighlevel: { name: 'provider.synthetic_gohighlevel', reads: 'provider.synthetic.reads', glyph: null, family: 'crm', synthetic: true },
+  // 021-B1.2 (D-127 WB-1): a WooCommerce store, named by its address, which posts Connect a read key.
+  woocommerce: { name: 'provider.woocommerce', reads: 'provider.woocommerce.reads', glyph: null, family: 'commerce', synthetic: false },
+  synthetic_woocommerce: { name: 'provider.synthetic_woocommerce', reads: 'provider.synthetic.reads', glyph: null, family: 'commerce', synthetic: true },
 };
+
+// The stores whose read key the store itself posts to Connect (021-B1.2): their card offers the
+// optional order webhook, and their disconnect cannot delete the key in the store.
+const keyStores: ReadonlySet<string> = new Set(['woocommerce', 'synthetic_woocommerce']);
 
 const STORE = /^[a-z0-9][a-z0-9-]{0,99}\.myshopify\.com$/;
 const ADMIN = /^admin\.shopify\.com\/store\/([a-z0-9][a-z0-9-]{0,99})(\/.*)?$/;
@@ -87,9 +94,40 @@ export function storeAddress(typed: string): string | null {
   return STORE.test(host) ? host : null;
 }
 
+const LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+const SEGMENT = /^[A-Za-z0-9._~-]{1,64}$/;
+
+/**
+ * A WooCommerce store's address as the API takes it, https://host[/path] with the host in lowercase
+ * (021-B1.2, WB-2), or null. It follows the API's rules (contracts/woocommerce-store-addresses.json):
+ * HTTPS on the default port, a DNS name of two labels or more whose last label is not all digits,
+ * no user name, query or fragment, and a path of plain segments, at most 128 characters in all.
+ */
+export function storeUrl(typed: string): string | null {
+  // eslint-disable-next-line no-control-regex -- the API refuses anything but ASCII
+  if (typed.length > 256 || !/^[\x00-\x7f]*$/.test(typed)) return null;
+  // Python's str.strip also removes the separators 0x1c to 0x1f, which String.trim keeps.
+  // eslint-disable-next-line no-control-regex -- the separators that Python counts as spaces
+  const text = typed.replace(/^[\s\x1c-\x1f]+|[\s\x1c-\x1f]+$/g, '');
+  // eslint-disable-next-line no-control-regex -- control characters and spaces
+  if (/[?#@\\%]/.test(text) || /[\x00-\x20\x7f]/.test(text)) return null;
+  const parts = /^https:\/\/([^/:]+)(?::(\d*))?(\/.*)?$/i.exec(text);
+  if (!parts) return null;
+  const [, written = '', port, path = ''] = parts;
+  if (port && Number(port) !== 443) return null;
+  const host = written.toLowerCase().replace(/\.+$/, '');
+  const labels = host.split('.');
+  if (labels.length < 2 || !labels.every((label) => LABEL.test(label)) || /^[0-9]+$/.test(labels[labels.length - 1] ?? '')) return null;
+  const segments = path.split('/').filter(Boolean);
+  if (segments.some((segment) => segment === '.' || segment === '..' || !SEGMENT.test(segment))) return null;
+  const address = `https://${host}${segments.map((segment) => `/${segment}`).join('')}`;
+  return address.length <= 128 ? address : null;
+}
+
 // The fields of the named accounts (contracts/openapi.json, ConnectInput): a Meta ad account with or
-// without its "act_" prefix, a Meta dataset (a pixel or conversions dataset), digits only, and a
-// store's .myshopify.com address (021-B1.1), typed as text in any of the forms of storeAddress.
+// without its "act_" prefix, a Meta dataset (a pixel or conversions dataset), digits only, a
+// store's .myshopify.com address (021-B1.1), typed as text in any of the forms of storeAddress, and
+// a WooCommerce store's HTTPS address (021-B1.2).
 const accountFields: Record<AccountKind, AccountField> = {
   ad_account: {
     label: 'connections.connect.adAccount',
@@ -113,6 +151,17 @@ const accountFields: Record<AccountKind, AccountField> = {
     // Room for a pasted admin address such as https://admin.shopify.com/store/<name>/orders.
     typedMaxLength: 256,
     normalize: (typed) => storeAddress(typed) ?? typed.trim().toLowerCase(),
+  },
+  store_url: {
+    label: 'connections.connect.storeUrl',
+    hint: 'connections.connect.storeUrlHint',
+    // The API's shape (contracts/openapi.json, ConnectInput); storeUrl has already applied its rules.
+    pattern: /^https:\/\/[!-~]{1,120}$/,
+    error: 'connections.connect.storeUrlError',
+    text: true,
+    maxLength: 128,
+    typedMaxLength: 256,
+    normalize: (typed) => storeUrl(typed) ?? '',
   },
 };
 
@@ -187,6 +236,9 @@ export function familyOf(provider: string, catalog?: readonly ConnectionProvider
 
 /** True for a store connection, whose card shows the Payments panel and whose disconnect erases what Connect recorded (D-118 A4). */
 export const isStore = (provider: string): boolean => presentations[provider]?.family === 'commerce';
+
+/** True for a store whose read key the store posted (021-B1.2): its card offers the order webhook, and Connect cannot delete its key. */
+export const isKeyStore = (provider: string): boolean => keyStores.has(provider);
 
 /** True for the agency's reader of public profiles, shown in the Public profiles section rather than with the accounts (021-IG-P). */
 export const isReader = (provider: string): boolean => presentations[provider]?.family === 'public';

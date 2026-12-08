@@ -8,10 +8,11 @@ connection locked and still disconnecting:
 2. It cancels the open Meta conversion deliveries of the store's sales (sale_reversed), found
    by their deterministic event IDs (D-065), and revokes the client's retained exports, which
    may contain the store's sales.
-3. It calls erase_commerce_connection (migration 0035), which deletes the store's facts,
-   gateways and evidence, the attribution conversions of its sales and their sale
-   associations, every ledger row of the client and the reconciliation actions that name the
-   erased evidence, and resets the client's projection under a new generation.
+3. It calls erase_commerce_connection (migration 0035, extended to WooCommerce by 0049), which
+   deletes the store's facts, gateways and evidence (the evidence of the connection's own
+   intake), the attribution conversions of its sales and their sale associations, every ledger
+   row of the client and the reconciliation actions that name the erased evidence, and resets
+   the client's projection under a new generation.
 
 after_erasure then lets the ledger catch up from the remaining evidence for a bounded time,
 outside the transaction; reads fail closed until the new generation covers every row, and
@@ -27,6 +28,7 @@ from sqlalchemy import Engine, select, text, update
 from sqlalchemy.orm import Session
 
 from app.advertising.outbox import DESTROYED
+from app.commerce.profiles import profile_of
 from app.models import ConnectorConnection, ConversionDelivery, RevenueEvidence
 from app.services.delivery import event_id_of
 from app.services.revenue import lock_revenue
@@ -41,7 +43,7 @@ def _cancel_deliveries(session: Session, connection: ConnectorConnection, now: d
         select(RevenueEvidence.source_account_id, RevenueEvidence.operation_id).where(
             RevenueEvidence.agency_id == connection.agency_id,
             RevenueEvidence.client_id == connection.client_id,
-            RevenueEvidence.intake == "shopify",
+            RevenueEvidence.intake == profile_of(connection.provider).intake,
             RevenueEvidence.intake_id == connection.id,
             RevenueEvidence.kind == "sale",
         )

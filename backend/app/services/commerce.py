@@ -14,6 +14,10 @@ first.
 The summary, for readers with finance:read, gives the store's history limit (A2), its last read,
 the counts per outcome, the posted, declared and held amounts per currency and each gateway
 with its authority and counts. Amounts are never added across currencies.
+
+021-B1.2 adds WooCommerce stores: the count of facts the store deleted after Connect read them
+(deleted_at_source, without amounts or identifiers) and, for a store with an optional webhook,
+whether its secret is set.
 """
 
 from collections import defaultdict
@@ -34,10 +38,11 @@ from app.models import (
     ConnectorSyncRun,
     PaymentSource,
 )
-from app.models.connectors import COMMERCE_PROVIDERS
+from app.models.connectors import COMMERCE_PROVIDERS, KEY_DELIVERY_PROVIDERS
 from app.security import now_utc
 from app.services.access import ScopedAccess
 from app.services.tenancy import AccessDenied, TenancyService
+from app.services.woocommerce import webhook_secret_set
 
 AMOUNT_BLOCKS = {"posted": "verified", "declared": "declared", "held_authority": "held"}
 OPEN_RUNS = ("queued", "running")
@@ -251,6 +256,14 @@ def store_summary(
             CommerceTransaction.currency_exponent,
         )
     ).all()
+    deleted = session.scalar(
+        select(func.count())
+        .select_from(CommerceTransaction)
+        .where(
+            CommerceTransaction.connection_id == connection.id,
+            CommerceTransaction.source_deleted_at.is_not(None),
+        )
+    )
     outcomes: dict[str, int] = defaultdict(int)
     per_gateway: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     for gateway, _kind, outcome, _currency, _exponent, _minor, count in grouped:
@@ -294,6 +307,12 @@ def store_summary(
         "gateways": gateways,
         "active_payment_sources": active_payment_sources(
             session, access.agency_id, access.client_id
+        ),
+        "deleted_at_source": deleted or 0,
+        "webhook": (
+            {"secret_set": webhook_secret_set(session, connection.id)}
+            if connection.provider in KEY_DELIVERY_PROVIDERS
+            else None
         ),
     }
 

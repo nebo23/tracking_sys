@@ -555,7 +555,7 @@ describe('connecting an account', () => {
     const user = userEvent.setup();
     openApp(connectionsPath);
     const dialog = await openDialog(user);
-    expect(dialog.getAllByRole('radio').map((radio) => (radio as HTMLInputElement).value)).toEqual(['instagram', 'youtube', 'meta_ads', 'shopify']);
+    expect(dialog.getAllByRole('radio').map((radio) => (radio as HTMLInputElement).value)).toEqual(['instagram', 'youtube', 'meta_ads', 'shopify', 'woocommerce']);
     expect(dialog.getByRole('radio', { name: /Instagram/ })).toBeChecked();
   });
 
@@ -628,6 +628,7 @@ describe('connecting an account', () => {
           youtube: { availability: 'not_enabled', reason: 'switched_off' },
           meta_ads: { availability: 'not_enabled', reason: 'rules_not_current' },
           shopify: { availability: 'plan_limit_reached' },
+          woocommerce: { availability: 'not_enabled', reason: 'switched_off' },
         }),
       ),
     });
@@ -635,7 +636,7 @@ describe('connecting an account', () => {
     openApp(connectionsPath);
     const dialog = await openDialog(user);
     // The one that can be connected comes first and is chosen; the others say why not.
-    expect(dialog.getAllByRole('radio').map((radio) => (radio as HTMLInputElement).value)).toEqual(['instagram', 'youtube', 'meta_ads', 'shopify']);
+    expect(dialog.getAllByRole('radio').map((radio) => (radio as HTMLInputElement).value)).toEqual(['instagram', 'youtube', 'meta_ads', 'shopify', 'woocommerce']);
     expect(dialog.getByRole('radio', { name: /Instagram/ })).toBeChecked();
     const youtube = dialog.getByRole('radio', { name: /YouTube/ });
     expect(youtube).toBeDisabled();
@@ -643,7 +644,7 @@ describe('connecting an account', () => {
     expect(dialog.getByRole('radio', { name: /Meta ads/ })).toHaveAccessibleDescription('It waits for a review of the provider\'s terms.');
     expect(dialog.getByRole('radio', { name: /Shopify/ })).toHaveAccessibleDescription('The agency\'s plan allows no more connections.');
     expect(dialog.getByText('Plan limit reached')).toBeInTheDocument();
-    expect(dialog.getAllByText('Not available yet')).toHaveLength(2);
+    expect(dialog.getAllByText('Not available yet')).toHaveLength(3);
     await user.click(youtube);
     await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
     await waitFor(() => expect(server.sent(connectRoute)).toHaveLength(1));
@@ -680,7 +681,7 @@ describe('connecting an account', () => {
 
   it('says so when nothing can be connected, and sends nothing (H1)', async () => {
     const off = { availability: 'not_enabled' as const, reason: 'switched_off' as const };
-    const server = fakeApi({ ...answering(), [catalogRoute]: json(200, providerCatalog({ instagram: off, youtube: off, meta_ads: off, shopify: off })) });
+    const server = fakeApi({ ...answering(), [catalogRoute]: json(200, providerCatalog({ instagram: off, youtube: off, meta_ads: off, shopify: off, woocommerce: off })) });
     const user = userEvent.setup();
     openApp(connectionsPath);
     const dialog = await openDialog(user);

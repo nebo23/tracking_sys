@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from app.commerce import shopify_api
+from app.commerce import shopify_api, woocommerce_api
 from app.config import Settings
 from app.connectors import (
     calendly,
@@ -43,6 +43,9 @@ from app.connectors.contracts import Capability, ConnectorProvider
 from app.connectors.shopify import ShopifyProvider
 from app.connectors.synthetic_shopify import SyntheticShopifyProvider
 from app.connectors.synthetic_shopify import capability as store_capability
+from app.connectors.synthetic_woocommerce import SyntheticWooCommerceProvider
+from app.connectors.synthetic_woocommerce import capability as woocommerce_capability
+from app.connectors.woocommerce import WooCommerceProvider
 
 # What a provider's connections hold: social content and insights, advertising spend, a
 # conversions dataset that Connect sends to, a store's orders and payments, or a reader of
@@ -165,6 +168,16 @@ MANIFESTS: tuple[ProviderManifest, ...] = (
         lambda settings: store_capability(
             "synthetic_shopify", "synthetic-shopify-1", settings.shopify_all_orders_approved
         ),
+        synthetic=True,
+    ),
+    # 021-B1.2 (D-127 WB-1): the stand-in of a WooCommerce store.
+    ProviderManifest(
+        "synthetic_woocommerce",
+        "commerce",
+        "guided",
+        _synthetic_switch,
+        lambda settings: SyntheticWooCommerceProvider(_state(settings, "-woocommerce")),
+        lambda settings: woocommerce_capability("synthetic_woocommerce", "synthetic-woocommerce-1"),
         synthetic=True,
     ),
     # 021-IG-P (D-122): the stand-in of the Instagram public-profile reader.
@@ -346,6 +359,18 @@ MANIFESTS: tuple[ProviderManifest, ...] = (
         lambda settings: gohighlevel.CAPABILITY,
         rules=("gohighlevel.oauth_api", "gohighlevel.webhooks"),
         twin="synthetic_gohighlevel",
+    ),
+    # 021-B1.2 (D-127 WB-1, WB-2; D-141): a WooCommerce store named by its address, with a
+    # read key the store posts to Connect; no app or client credentials.
+    ProviderManifest(
+        "woocommerce",
+        "commerce",
+        "guided",
+        lambda settings: settings.connector_woocommerce_enabled,
+        lambda settings: WooCommerceProvider(),
+        lambda settings: woocommerce_capability("woocommerce", woocommerce_api.ADAPTER_VERSION),
+        rules=("woocommerce.rest_api", "woocommerce.webhooks"),
+        twin="synthetic_woocommerce",
     ),
 )
 

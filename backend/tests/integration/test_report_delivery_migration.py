@@ -15,7 +15,7 @@ from app.config import BACKEND_ROOT
 
 pytestmark = pytest.mark.integration
 CONFIG = Config(str(BACKEND_ROOT / "alembic.ini"))
-HEAD = "0048_kept_funnel_reports"
+HEAD = "0049_woocommerce_commerce"
 PREVIOUS = "0031_saas_plans"
 NEW_TABLES = (
     "report_exports",

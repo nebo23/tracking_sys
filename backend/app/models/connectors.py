@@ -49,7 +49,7 @@ PROVIDERS = (
     "'youtube', 'synthetic_meta_ads', 'synthetic_meta_capi', 'meta_ads', 'meta_capi', "
     "'synthetic_shopify', 'shopify', 'synthetic_instagram_public', 'instagram_public', "
     "'synthetic_typeform', 'typeform', 'synthetic_calendly', 'calendly', "
-    "'synthetic_gohighlevel', 'gohighlevel')"
+    "'synthetic_gohighlevel', 'gohighlevel', 'synthetic_woocommerce', 'woocommerce')"
 )
 # 021-A3.2 (D-122 WA-2): forms connections, on whose forms Connect registers a webhook.
 FORMS_PROVIDERS = ("synthetic_typeform", "typeform")
@@ -59,8 +59,16 @@ BOOKINGS_PROVIDERS = ("synthetic_calendly", "calendly")
 # when a signed webhook names them (read-through, D-133 (1)).
 CRM_PROVIDERS = ("synthetic_gohighlevel", "gohighlevel")
 # 021-B1.1 (D-118): a store can be live in only one connection of the whole platform,
-# because a new authorization of a store retires the tokens of the previous one.
-COMMERCE_PROVIDERS = ("synthetic_shopify", "shopify")
+# because a new authorization of a store retires the tokens of the previous one; 021-B1.2
+# adds WooCommerce stores, whose one key per store keeps the same rule.
+COMMERCE_PROVIDERS = (
+    "synthetic_shopify",
+    "shopify",
+    "synthetic_woocommerce",
+    "woocommerce",
+)
+# 021-B1.2 (D-127 WB-1): stores whose key the provider posts to Connect (no code exchange).
+KEY_DELIVERY_PROVIDERS = ("synthetic_woocommerce", "woocommerce")
 # 011-A (D8): media product types of Instagram and YouTube.
 PRODUCT_TYPES = (
     "product_type IS NULL OR product_type IN ('FEED', 'REELS', 'STORY', 'SHORTS', "
@@ -149,7 +157,8 @@ class ConnectorConnection(Base):
             "external_account_id",
             unique=True,
             postgresql_where=text(
-                "status <> 'disconnected' AND provider IN ('synthetic_shopify', 'shopify')"
+                "status <> 'disconnected' AND provider IN ('synthetic_shopify', 'shopify', "
+                "'synthetic_woocommerce', 'woocommerce')"
             ),
         ),
         Index("ix_connector_connections_agency_client", "agency_id", "client_id"),
@@ -232,6 +241,14 @@ class ConnectorOAuthTransaction(Base):
         CheckConstraint(
             "(agent_approved_at IS NULL) = (agent_disclosure IS NULL)", name="agent_approval"
         ),
+        CheckConstraint(
+            "("
+            + " AND ".join(f"held_{name} IS NULL" for name in MATERIAL)
+            + ") OR ("
+            + " AND ".join(f"held_{name} IS NOT NULL" for name in MATERIAL)
+            + ")",
+            name="held_key",
+        ),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     agency_id: Mapped[UUID] = mapped_column(Uuid)
@@ -252,6 +269,13 @@ class ConnectorOAuthTransaction(Base):
     # 014 (D2): the ad account or dataset the connect request named, checked after the exchange.
     # An ad account or dataset number (014), or a store's name of up to 114 characters (021-B1.1).
     requested_account: Mapped[str | None] = mapped_column(String(128))
+    # 021-B1.2 (WB-1): the key WooCommerce posts for this request, sealed to the request and
+    # held until the browser returns; cleared when the request is consumed or expires.
+    held_kek_id: Mapped[str | None] = mapped_column(String(32))
+    held_wrap_nonce: Mapped[bytes | None] = mapped_column(LargeBinary)
+    held_wrapped_dek: Mapped[bytes | None] = mapped_column(LargeBinary)
+    held_nonce: Mapped[bytes | None] = mapped_column(LargeBinary)
+    held_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary)
 
 
 # Sealed access or refresh token versions of one connection (TokenSecretReference, D-025).
@@ -269,7 +293,9 @@ class ConnectorTokenSecret(Base):
         UniqueConstraint(
             "connection_id", "kind", "version", name="uq_connector_token_secrets_version"
         ),
-        CheckConstraint("kind IN ('access_token', 'refresh_token')", name="valid_kind"),
+        CheckConstraint(
+            "kind IN ('access_token', 'refresh_token', 'webhook_signing')", name="valid_kind"
+        ),
         CheckConstraint("version >= 1", name="positive_version"),
         CheckConstraint(
             "status IN ('active', 'refresh_due', 'revoked', 'destroyed')", name="valid_status"

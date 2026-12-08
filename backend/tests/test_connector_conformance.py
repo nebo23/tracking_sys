@@ -18,7 +18,14 @@ from calendly_api import CLIENT_SECRET as CALENDLY_SECRET
 from calendly_api import CODE as CALENDLY_CODE
 from calendly_api import USER_URI as CALENDLY_USER
 from calendly_api import FakeCalendly
-from connector_kit import Subject, behavior_checks, declaration_checks, manifest_ids
+from connector_kit import (
+    REDIRECT,
+    STATE,
+    Subject,
+    behavior_checks,
+    declaration_checks,
+    manifest_ids,
+)
 from discovery_graph import APP_ID as PUBLIC_APP_ID
 from discovery_graph import APP_SECRET as PUBLIC_SECRET
 from discovery_graph import CODE as PUBLIC_CODE
@@ -49,6 +56,7 @@ from typeform_api import FakeTypeform
 from youtube_api import CLIENT_ID, CLIENT_SECRET, FakeYouTube
 
 from app.commerce import shopify_api as api
+from app.commerce import woocommerce_api
 from app.config import Settings
 from app.connectors import meta_ads
 from app.connectors.calendly import CalendlyProvider
@@ -68,8 +76,10 @@ from app.connectors.synthetic_meta_ads import SyntheticMetaAdsProvider
 from app.connectors.synthetic_meta_capi import SyntheticMetaCapiProvider
 from app.connectors.synthetic_shopify import SyntheticShopifyProvider
 from app.connectors.synthetic_typeform import SyntheticTypeformProvider
+from app.connectors.synthetic_woocommerce import SyntheticWooCommerceProvider
 from app.connectors.synthetic_youtube import SyntheticYouTubeProvider
 from app.connectors.typeform import TypeformProvider
+from app.connectors.woocommerce import WooCommerceProvider
 from app.connectors.youtube import Reply as GoogleReply
 from app.connectors.youtube import YouTubeProvider
 
@@ -112,6 +122,7 @@ def every_switch_on(settings: Settings, tmp_path) -> Settings:
                 "connector_gohighlevel_enabled": True,
                 "gohighlevel_client_id": GHL_CLIENT,
                 "gohighlevel_client_secret": SecretStr(GHL_SECRET),
+                "connector_woocommerce_enabled": True,
             }
         ),
     )
@@ -441,6 +452,79 @@ def _gohighlevel(tmp_path) -> Subject:
 
 
 STORE_SECRET = "synthetic-shopify-secret"
+WOO_STORE = "https://kit-woo.example/shop"
+
+
+# A synthetic WooCommerce store with three orders, two of them refunded, inside the default
+# 60-day window.
+def _woo_store(tmp_path) -> SyntheticWooCommerceProvider:
+    store = SyntheticWooCommerceProvider(tmp_path / "synthetic-woocommerce.sqlite3")
+    store.define_store(WOO_STORE)
+    moment = datetime.now(UTC).replace(microsecond=0)
+    for number in range(3):
+        at = moment - timedelta(days=2, hours=-number)
+        store.add_order(
+            WOO_STORE, 101 + number, status="completed", total="150.00", paid_at=at, modified_at=at
+        )
+    store.add_refund(WOO_STORE, 101, 501, amount="10.00", created_at=moment - timedelta(days=1))
+    store.add_refund(WOO_STORE, 102, 502, amount="5.00", created_at=moment - timedelta(hours=5))
+    return store
+
+
+# The key the stand-in store posts for an authorization URL, as the held key Connect exchanges.
+def _woo_key(store: SyntheticWooCommerceProvider, url: str) -> str:
+    approval = store.approve(url)
+    assert approval.body is not None
+    data = json.loads(approval.body)
+    return f"{data['consumer_key']}:{data['consumer_secret']}"
+
+
+def _synthetic_woocommerce(tmp_path) -> Subject:
+    store = _woo_store(tmp_path)
+    return Subject(
+        "synthetic_woocommerce",
+        store,
+        consent=lambda url: _woo_key(store, url),
+        refuse=lambda: "not-a-key",
+        throttle=lambda: store.set_behavior("fetch_script", "rate_limited:30"),
+        account=WOO_STORE,
+        streams=("orders",),
+    )
+
+
+# The live adapter reads the synthetic store's REST stand-in as its transport; a throttle makes
+# the next read answer 429.
+def _woocommerce(tmp_path) -> Subject:
+    store = _woo_store(tmp_path)
+    throttled: list[bool] = []
+
+    def transport(address, resource, query, authorization):
+        if throttled:
+            throttled.clear()
+            raise woocommerce_api.http_error(429, "2")
+        return store.rest(address, resource, query, authorization)
+
+    provider = WooCommerceProvider(transport=transport)
+
+    def consent(url: str) -> str:
+        stand_in = store.authorization_url(
+            state=STATE,
+            code_challenge=None,
+            redirect_uri=REDIRECT,
+            scopes=("read",),
+            account=WOO_STORE,
+        )
+        return _woo_key(store, stand_in)
+
+    return Subject(
+        "woocommerce",
+        provider,
+        consent=consent,
+        refuse=lambda: "not-a-key",
+        throttle=lambda: throttled.append(True),
+        account=WOO_STORE,
+        streams=("orders",),
+    )
 
 
 # The query Shopify sends to the redirect URI: the code, host, shop, state and timestamp, signed
@@ -519,6 +603,7 @@ SUBJECTS = {
     "synthetic_typeform": _synthetic_typeform,
     "synthetic_calendly": _synthetic_calendly,
     "synthetic_gohighlevel": _synthetic_gohighlevel,
+    "synthetic_woocommerce": _synthetic_woocommerce,
     "instagram": _instagram,
     "youtube": _youtube,
     "meta_ads": _meta_ads,
@@ -528,6 +613,7 @@ SUBJECTS = {
     "typeform": _typeform,
     "calendly": _calendly,
     "gohighlevel": _gohighlevel,
+    "woocommerce": _woocommerce,
 }
 
 

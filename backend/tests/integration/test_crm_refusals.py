@@ -38,7 +38,7 @@ from app.services.identity import _context
 
 pytestmark = pytest.mark.integration
 CONFIG = Config(str(BACKEND_ROOT / "alembic.ini"))
-HEAD = "0048_kept_funnel_reports"
+HEAD = "0049_woocommerce_commerce"
 PREVIOUS = "0046_kashier_payments"
 ZERO = {"applied": 0, "ignored": 0, "invalid": 0}
 DENIED = {"error": "access_denied"}
