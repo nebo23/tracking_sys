@@ -14,6 +14,7 @@ import hmac
 import http.server
 import json
 import re
+import socket
 import ssl
 import threading
 import time
@@ -21,6 +22,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -422,30 +424,44 @@ def test_a_trashed_order_becomes_a_deletion_record():
 
 def test_positions_start_inside_the_window_and_round_trip():
     first = api.first_position(None, None, NOW + timedelta(microseconds=900))
-    assert (first.since, first.until, first.anchor, first.skip, first.pages, first.phase) == (
+    assert (
+        first.since,
+        first.until,
+        first.anchor,
+        first.skip,
+        first.pages,
+        first.phase,
+        first.span,
+    ) == (
         NOW - timedelta(days=api.CONNECT_DAYS),
         NOW,
         NOW - timedelta(days=api.CONNECT_DAYS),
         0,
         0,
         "orders",
+        0,
     )
     clipped = api.first_position(START, NOW + timedelta(days=3), NOW)
     assert (clipped.since, clipped.until) == (START, NOW)
     reversed_window = api.first_position(NOW + timedelta(days=1), None, NOW)
     assert reversed_window.since == reversed_window.until == NOW
-    position = api.Position(START, NOW, START + timedelta(hours=1), 3, 2, "trash")
+    position = api.Position(START, NOW, START + timedelta(hours=1), 3, 2, "trash", 600)
     assert api.decode_position(api.encode_position(position)) == position
     good = api.encode_position(position)
+    assert good.startswith("w2|") and good.endswith("|trash|600")
     for cursor in (
-        good.replace("w1|", "w0|", 1),
+        good.replace("w2|", "w1|", 1),
         good.rsplit("|", 1)[0],
         good + "|extra",
         good.replace("|3|", "|-3|"),
         good.replace("|3|", "|\u0663|"),
-        good.replace("|trash", "|deleted"),
+        good.replace("|trash|", "|deleted|"),
+        good.replace("|600", "|-600"),
+        good.replace("|600", "|6e2"),
         api.encode_position(api.Position(START, NOW, NOW + timedelta(seconds=1), 0, 0, "orders")),
         api.encode_position(api.Position(START, NOW, START - timedelta(seconds=1), 0, 0, "orders")),
+        # Orders of a second are skipped only inside the window.
+        api.encode_position(api.Position(START, NOW, NOW, 1, 0, "orders")),
         good.replace("2026-12-01T00:00:00", "yesterday"),
         good + " " * 256,
         "",
@@ -455,18 +471,33 @@ def test_positions_start_inside_the_window_and_round_trip():
         assert code(refused.value) == (ErrorKind.PERMANENT, "invalid_cursor")
 
 
-def test_list_queries_are_anchored_and_strict():
-    position = api.Position(START, NOW, START + timedelta(hours=1), 4, 0, "orders")
-    assert api.list_query(position) == {
+def test_list_queries_read_a_window_of_whole_seconds_and_strict():
+    anchor = START + timedelta(hours=1)
+    assert api.list_query(api.Position(START, NOW, anchor, 0, 0, "orders")) == {
         "status": "any",
         "orderby": "modified",
         "order": "asc",
         "per_page": "100",
-        "offset": "4",
+        "offset": "0",
         "modified_after": "2026-12-01T00:59:59",
         "modified_before": "2026-12-08T12:00:00",
         "dates_are_gmt": "true",
     }
+    windowed = api.list_query(api.Position(START, NOW, anchor, 0, 0, "orders", 600))
+    assert (windowed["modified_after"], windowed["modified_before"]) == (
+        "2026-12-01T00:59:59",
+        "2026-12-01T01:10:00",
+    )
+    # A span beyond the run's window stops at its end.
+    late = api.Position(START, NOW, NOW - timedelta(seconds=5), 0, 0, "orders", 600)
+    assert api.list_query(late)["modified_before"] == "2026-12-08T12:00:00"
+    # Orders of the anchor's second already read: that second alone, from that offset.
+    second = api.list_query(api.Position(START, NOW, anchor, 4, 0, "orders", 600))
+    assert (second["offset"], second["modified_after"], second["modified_before"]) == (
+        "4",
+        "2026-12-01T00:59:59",
+        "2026-12-01T01:00:01",
+    )
     assert api.list_query(api.Position(START, NOW, START, 0, 0, "trash"))["status"] == "trash"
 
 
@@ -477,41 +508,54 @@ def read(order_id: int, modified: datetime) -> api.OrderRead:
 def test_a_list_that_ignores_its_filters_refuses_the_store():
     anchor = START + timedelta(hours=1)
     position = api.Position(START, NOW, anchor, 0, 0, "orders")
-    api.check_order(position, [read(1, anchor + timedelta(microseconds=500)), read(2, anchor)])
-    for orders in (
-        [read(1, anchor - timedelta(seconds=1))],
-        [read(1, NOW)],
-        [read(1, anchor + timedelta(seconds=5)), read(2, anchor + timedelta(seconds=4))],
+    # The order of an answer is not relied on, only its window.
+    api.check_order(
+        position,
+        [
+            read(1, anchor + timedelta(seconds=5)),
+            read(2, anchor + timedelta(microseconds=500)),
+            read(3, anchor),
+        ],
+    )
+    single = api.Position(START, NOW, anchor, 2, 0, "orders")
+    api.check_order(single, [read(1, anchor + timedelta(microseconds=999_999))])
+    for window, orders in (
+        (position, [read(1, anchor - timedelta(seconds=1))]),
+        (position, [read(1, NOW)]),
+        (
+            api.Position(START, NOW, anchor, 0, 0, "orders", 60),
+            [read(1, anchor + timedelta(seconds=60))],
+        ),
+        (single, [read(1, anchor + timedelta(seconds=1))]),
     ):
         with pytest.raises(ProviderError) as refused:
-            api.check_order(position, orders)
+            api.check_order(window, orders)
         assert code(refused.value) == (ErrorKind.PERMANENT, "unsupported_store")
-
-
-def test_the_anchor_counts_the_orders_read_at_its_second():
-    second = START + timedelta(hours=1)
-    position = api.Position(START, NOW, second, 2, 1, "orders")
-    assert api.advance(position, []) == position
-    same = api.advance(position, [read(1, second), read(2, second + timedelta(microseconds=10))])
-    assert (same.anchor, same.skip, same.pages) == (second, 4, 1)
-    later = second + timedelta(seconds=1)
-    moved = api.advance(position, [read(1, second), read(2, later), read(3, later)])
-    assert (moved.anchor, moved.skip) == (later, 2)
 
 
 # Pages -------------------------------------------------------------------------------------
 
 
 class FakeStore:
-    """A wc/v3 stand-in with WooCommerce's strict, whole-second date filters."""
+    """A wc/v3 stand-in with WooCommerce's strict, whole-second date filters.
 
-    def __init__(self) -> None:
+    With a zone it sorts as WordPress's post storage does: by the local modified time
+    (post_modified, then ID) while the filters use UTC (post_modified_gmt).
+    """
+
+    def __init__(self, zone: ZoneInfo | None = None) -> None:
         self.orders: dict[int, dict[str, object]] = {}
         self.refunds: dict[int, list[int]] = {}
         self.extra_refunds: dict[int, list[int]] = {}
         self.trashed: set[int] = set()
         self.calls: list[tuple[str, dict[str, str]]] = []
         self.ignore_filters = False
+        self.zone = zone
+
+    def sort_time(self, modified: datetime) -> datetime:
+        return (
+            modified if self.zone is None else modified.astimezone(self.zone).replace(tzinfo=None)
+        )
 
     def put(self, order_id: int, modified: datetime, refunds: tuple[int, ...] = ()) -> None:
         self.orders[order_id] = wc_order(
@@ -539,7 +583,7 @@ class FakeStore:
                 (order_id in self.trashed) == trash and after < modified < before
             ):
                 found.append((modified, order_id, order))
-        found.sort(key=lambda item: (item[0], item[1]))
+        found.sort(key=lambda item: (self.sort_time(item[0]), item[1]))
         offset = int(query["offset"])
         return [order for _, _, order in found[offset : offset + int(query["per_page"])]]
 
@@ -567,9 +611,9 @@ def sales(pages) -> list[int]:
     ]
 
 
-def test_a_run_reads_every_order_once_by_its_anchor_then_the_trash():
+def test_a_run_reads_every_order_once_by_windows_then_the_trash():
     store = FakeStore()
-    # Three orders share each second, so the first page ends inside a second.
+    # Three orders share each second, so a full answer ends inside a second.
     for index in range(250):
         store.put(index + 1, START + timedelta(minutes=1, seconds=index // 3))
     store.put(900, START + timedelta(hours=2))
@@ -577,14 +621,19 @@ def test_a_run_reads_every_order_once_by_its_anchor_then_the_trash():
     store.trashed |= {900, 901}
     position = api.first_position(START, NOW, NOW)
     pages = run(store, position)
-    assert [(item.phase, len(current.records)) for item, current in pages] == [
-        ("orders", 100),
-        ("orders", 100),
-        ("orders", 50),
-        ("trash", 2),
+    # A full answer keeps nothing and shortens the window to the seconds it held completely;
+    # a window complete in one answer is read whole.
+    assert [(item.phase, item.span, len(current.records)) for item, current in pages] == [
+        ("orders", 0, 0),
+        ("orders", 93, 99),
+        ("orders", 93, 0),
+        ("orders", 33, 99),
+        ("orders", 33, 52),
+        ("orders", 33, 0),
+        ("orders", 0, 0),
+        ("trash", 0, 2),
     ]
     assert sorted(sales(pages)) == list(range(1, 251))
-    assert pages[1][0].skip == 1  # the one order read at the first page's last second
     deleted = pages[-1][1].records
     assert [record.provider_object_id for record in deleted] == [
         "woocommerce:order:900",
@@ -603,17 +652,21 @@ def test_an_order_modified_between_pages_is_neither_skipped_nor_lost():
     for index in range(150):
         store.put(index + 1, START + timedelta(minutes=index))
     position = api.first_position(START, NOW, NOW)
-    first = page(store, position)
-    assert len(first.records) == 100
+    shortened = page(store, position)
+    assert shortened.records == ()
+    assert shortened.next_cursor is not None
+    first_position = api.decode_position(shortened.next_cursor)
+    first = page(store, first_position)
+    assert sales([(first_position, first)]) == list(range(1, 100))
     # Order 5 (already read) and order 120 (not yet read) change before the next page. Page
-    # numbers would now start one order later and skip order 101; the anchor does not.
+    # numbers would now start one order later and skip order 101; windows of time do not.
     store.put(5, START + timedelta(days=2))
     store.put(120, START + timedelta(days=2, seconds=1))
     assert first.next_cursor is not None
     rest = run(store, api.decode_position(first.next_cursor))
     read_later = sales(rest)
     assert 101 in read_later and 120 in read_later
-    assert set(sales([(position, first)]) + read_later) == set(range(1, 151))
+    assert set(sales([(first_position, first)]) + read_later) == set(range(1, 151))
     assert read_later.count(120) == 1
 
 
@@ -674,18 +727,98 @@ def test_a_page_stops_reading_refunds_after_ninety_seconds():
     assert api.decode_position(current.next_cursor).anchor == START
 
 
-def test_a_run_cut_at_ten_pages_reports_only_what_it_read():
+def test_a_run_cut_at_its_request_bound_reports_only_what_it_read():
     store = FakeStore()
-    for index in range(1050):
+    for index in range(1500):
         store.put(index + 1, START + timedelta(seconds=10 + index))
     pages = run(store, api.first_position(START, NOW, NOW))
     phases = [item.phase for item, _ in pages]
-    assert phases == ["orders"] * 10 + ["trash"]
-    assert sorted(sales(pages)) == list(range(1, 1001))
-    cut = START + timedelta(seconds=10 + 999)
+    assert api.RUN_PAGES == 15
+    assert phases == ["orders"] * 15 + ["trash"]
+    # Two full answers kept nothing; thirteen windows of 99 orders were read whole.
+    assert sorted(sales(pages)) == list(range(1, 1288))
+    cut = START + timedelta(seconds=10 + 1287)
     assert pages[-2][1].complete_through == cut
     assert pages[-1][0].until == cut and pages[-1][1].complete_through == cut
-    assert all(current.complete_through == NOW for _, current in pages[:9])
+    assert all(current.complete_through == NOW for _, current in pages[:14])
+
+
+# The one-day overlap reads the last day again, so an hourly run keeps up only with a store
+# whose orders change fewer times a day than one run reads (fact sheet section 6). 900 changes
+# a day, evenly spread: the run over the day before the watermark and the hour since must read
+# past the watermark. It does with 15 requests; 10 would stop 9 orders short of it.
+def test_an_hourly_run_keeps_up_with_nine_hundred_changed_orders_a_day():
+    store = FakeStore()
+    watermark = START + timedelta(days=1)
+    since, until = watermark - timedelta(days=1), watermark + timedelta(hours=1)
+    count = int((until - since).total_seconds()) // 96
+    for index in range(count):
+        store.put(index + 1, since + timedelta(seconds=96 * index))
+    pages = run(store, api.first_position(since, until, until))
+    assert pages[-1][1].complete_through > watermark
+    assert sorted(sales(pages)) == list(range(1, count + 1))
+
+
+def test_a_second_holding_more_than_one_answer_is_read_on_by_offset():
+    store = FakeStore()
+    second = START + timedelta(hours=1)
+    for index in range(150):
+        store.put(index + 1, second)
+    for index in range(10):
+        store.put(200 + index, second + timedelta(minutes=5 + index))
+    pages = run(store, api.first_position(START, NOW, NOW))
+    assert sorted(sales(pages)) == list(range(1, 151)) + list(range(200, 210))
+    singles = [(item.skip, len(current.records)) for item, current in pages if item.span == 1]
+    assert singles[:2] == [(0, 100), (100, 50)]
+    assert pages[-1][1].complete_through == NOW
+
+
+# R053-02: a store on WordPress's post storage sorts orders by its local modified time while
+# the filters use UTC. Cairo's clocks went back at 2026-10-29 21:00 UTC, so local 23:00 to 24:00
+# came twice (+03:00, then +02:00): sorted by local time, the orders of that hour are not in UTC
+# order, which neither refuses the store nor hides an order.
+CAIRO = ZoneInfo("Africa/Cairo")
+BACK = datetime(2026, 10, 29, 21, 0, tzinfo=UTC)
+
+
+def test_a_store_sorting_by_local_time_is_read_whole_across_its_repeated_hour():
+    store = FakeStore(zone=CAIRO)
+    # Local 23:10 and 23:40 before the change, 23:05 and 23:30 after it.
+    for order_id, minutes in ((1, -50), (2, -20), (3, 5), (4, 30)):
+        store.put(order_id, BACK + timedelta(minutes=minutes))
+    since, until = BACK - timedelta(hours=2), BACK + timedelta(hours=2)
+    pages = run(store, api.first_position(since, until, until))
+    assert sorted(sales(pages)) == [1, 2, 3, 4]
+    assert pages[-1][1].complete_through == until
+
+
+def test_an_answer_sorted_by_local_time_hides_no_earlier_order():
+    store = FakeStore(zone=CAIRO)
+    # 98 orders before the repeated hour, then in local order: 23:02 and 23:03 after the change,
+    # and 23:04 before it, which is the earlier of the three in UTC.
+    for index in range(98):
+        store.put(index + 1, BACK - timedelta(hours=1, minutes=59) + timedelta(seconds=index))
+    store.put(99, BACK + timedelta(minutes=2))
+    store.put(100, BACK + timedelta(minutes=3))
+    store.put(101, BACK - timedelta(minutes=56))
+    since, until = BACK - timedelta(hours=3), BACK + timedelta(hours=1)
+    pages = run(store, api.first_position(since, until, until))
+    assert sorted(sales(pages)) == list(range(1, 102))
+    assert pages[-1][1].complete_through == until
+
+
+def test_a_busy_repeated_hour_is_read_by_halving_windows():
+    store = FakeStore(zone=CAIRO)
+    # One order every minute of both passes of the repeated hour: 120 orders, interleaved.
+    for minute in range(60):
+        store.put(minute + 1, BACK - timedelta(hours=1) + timedelta(minutes=minute, seconds=7))
+        store.put(minute + 101, BACK + timedelta(minutes=minute, seconds=37))
+    since, until = BACK - timedelta(hours=2), BACK + timedelta(hours=2)
+    pages = run(store, api.first_position(since, until, until))
+    read_orders = sales(pages)
+    assert sorted(read_orders) == list(range(1, 61)) + list(range(101, 161))
+    assert len(read_orders) == len(set(read_orders))
+    assert pages[-1][1].complete_through == until
 
 
 # Webhooks ----------------------------------------------------------------------------------
@@ -858,6 +991,16 @@ def store_server(synthetic_pki):
                 self.end_headers()
                 self.wfile.write(body)
 
+            def drip(self, data):
+                # One byte every 50 ms, each in time for any single read's timeout.
+                self.close_connection = True
+                try:
+                    for index in range(len(data)):
+                        self.wfile.write(data[index : index + 1])
+                        time.sleep(0.05)
+                except OSError:
+                    return  # the client gave up
+
             def do_GET(self):  # noqa: N802
                 state.requests.append((self.path, dict(self.headers)))
                 behaviour = self.path.split("/")[1]
@@ -882,6 +1025,21 @@ def store_server(synthetic_pki):
                 elif behaviour == "slow":
                     time.sleep(1.5)
                     self.answer(200, b"[]", [("Content-Length", "2")])
+                elif behaviour == "drip":
+                    # The status line and headers, a byte at a time (about 3.6 seconds).
+                    self.drip(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nX-Pad: "
+                        + b"x" * 24
+                        + b"\r\n\r\n[]"
+                    )
+                elif behaviour == "trailer":
+                    # A complete chunked body, then a trailer of many short lines (about 4.1
+                    # seconds): http.client reads every trailer line within one read1 call.
+                    self.close_connection = True
+                    self.wfile.write(
+                        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n[]\r\n0\r\n"
+                    )
+                    self.drip(b"X-Pad: 1\r\n" * 8 + b"\r\n")
                 else:
                     self.answer(200, b"not json", [("Content-Length", "8")])
 
@@ -992,6 +1150,54 @@ def test_the_client_bounds_every_answer(synthetic_pki, store_server, behaviour, 
     store_client = client(synthetic_pki, state, **options)
     assert refused_with(store_client, f"https://{HOST}/{behaviour}") == expected
     assert len(state.requests) == 1  # a redirect is never followed
+
+
+# R053-01: one deadline bounds the whole request. A store that sends its status line and
+# headers, or a chunked answer's trailer, a byte at a time is refused when the deadline passes,
+# not when the store stops sending.
+@pytest.mark.parametrize("behaviour", ["drip", "trailer"])
+def test_one_deadline_bounds_an_answer_sent_a_byte_at_a_time(
+    synthetic_pki, store_server, behaviour
+):
+    state = store_server()
+    store_client = client(synthetic_pki, state, seconds=0.5)
+    started = time.monotonic()
+    assert refused_with(store_client, f"https://{HOST}/{behaviour}") == (
+        ErrorKind.RETRYABLE,
+        "timeout",
+    )
+    assert time.monotonic() - started < 2.0
+    assert len(state.requests) == 1
+
+
+# R053-01: the TLS handshake waits only for what connecting left of the deadline.
+def test_the_handshake_waits_only_for_what_connecting_left(synthetic_pki, monkeypatch):
+    # A listener that never accepts: the kernel completes the TCP connection, and the
+    # handshake then waits for an answer that never comes.
+    listener = socket.create_server(("127.0.0.1", 0))
+    connect = socket.create_connection
+
+    def slow_connect(address, timeout=None, *args, **kwargs):
+        time.sleep(1.3)
+        return connect(address, timeout, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "create_connection", slow_connect)
+    store_client = StoreClient(
+        resolver=Resolver("127.0.0.1"),
+        address_allowed=lambda address: address == "127.0.0.1",
+        port=listener.getsockname()[1],
+        context_factory=synthetic_pki.context,
+        seconds=1.5,
+    )
+    started = time.monotonic()
+    try:
+        assert refused_with(store_client, f"https://{HOST}/ok") == (
+            ErrorKind.RETRYABLE,
+            "timeout",
+        )
+        assert time.monotonic() - started < 2.2
+    finally:
+        listener.close()
 
 
 def test_the_client_requires_a_trusted_certificate_for_the_store_name(synthetic_pki, store_server):

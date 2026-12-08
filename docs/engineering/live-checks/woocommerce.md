@@ -88,7 +88,7 @@ Create the orders in the WordPress admin under **WooCommerce > Orders > Add orde
 | An order moved to the trash | As above; its sale stays counted | Whether the count changed |
 | An order in another currency (optional) | Kept in its own currency, never added to EGP | The currency shown |
 
-Then report the WooCommerce and WordPress versions (**WooCommerce > Status**), so that the controller facts of the fact sheet are confirmed against a real store.
+Then report the WooCommerce and WordPress versions (**WooCommerce > Status**) and the order data storage (**WooCommerce > Settings > Advanced > Features**: High-performance order storage or WordPress posts storage), so that the controller facts of the fact sheet are confirmed against a real store.
 
 ### The optional order webhook
 
