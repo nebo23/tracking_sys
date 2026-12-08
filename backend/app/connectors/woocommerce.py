@@ -22,16 +22,12 @@ tests drive this adapter through the synthetic store's REST stand-in as its tran
 StoreClient through loopback servers that only the tests allow.
 """
 
-import functools
 import http.client
-import io
 import json
-import socket
 import ssl
 import time
 from collections.abc import Callable, Mapping
 from datetime import datetime
-from typing import Any
 from urllib.parse import urlencode
 
 from app.commerce import woocommerce_api as api
@@ -46,6 +42,7 @@ from app.connectors.contracts import (
     WebhookDelivery,
     WebhookRejected,
 )
+from app.connectors.deadline_https import DeadlineConnection
 from app.connectors.synthetic_woocommerce import capability
 from app.links.verification import DnsResolver, Resolver, VerificationUnavailable, is_global_address
 from app.security import now_utc
@@ -55,68 +52,6 @@ CHUNK = 65536
 # One read: the store address, the wc/v3 resource, its query and the Authorization header,
 # answered with the parsed JSON body; an HTTP failure raises its ProviderError.
 Transport = Callable[[str, str, Mapping[str, str], str], object]
-
-
-class _DeadlineReader(io.RawIOBase):
-    """The bytes of an answer, each read waiting at most for what is left of the deadline.
-
-    http.client reads the status line, the headers and a chunked answer's framing and trailer
-    a line at a time, each line in as many reads as its bytes take. A socket timeout starts
-    again with every read, so without this a store that sends one byte at a time would hold
-    the request open far beyond its deadline (R053-01).
-    """
-
-    def __init__(self, raw: io.RawIOBase, sock: socket.socket, left: Callable[[], float]) -> None:
-        super().__init__()
-        self._raw, self._sock, self._left = raw, sock, left
-
-    def readable(self) -> bool:
-        return True
-
-    def readinto(self, buffer: Any) -> int | None:
-        self._sock.settimeout(self._left())
-        return self._raw.readinto(buffer)
-
-    def close(self) -> None:
-        if not self.closed:
-            self._raw.close()
-        super().close()
-
-
-class _DeadlineResponse(http.client.HTTPResponse):
-    def __init__(self, sock: Any, *args: Any, left: Callable[[], float], **kwargs: Any) -> None:
-        super().__init__(sock, *args, **kwargs)
-        # Nothing has been read yet: the socket's reader moves under the deadline as it is.
-        self.fp = io.BufferedReader(_DeadlineReader(self.fp.detach(), sock, left))
-
-
-class _PinnedConnection(http.client.HTTPSConnection):
-    """An HTTPS connection to an address checked beforehand, verified against the store's name.
-
-    left gives the seconds left of the request's deadline (raising once none are): connecting,
-    the TLS handshake and each read of the answer wait at most that long.
-    """
-
-    def __init__(
-        self,
-        host: str,
-        address: str,
-        port: int,
-        left: Callable[[], float],
-        context: ssl.SSLContext,
-    ) -> None:
-        super().__init__(host, port, timeout=left(), context=context)
-        self._address, self._left = address, left
-        self.response_class = functools.partial(_DeadlineResponse, left=left)
-
-    def connect(self) -> None:
-        raw = socket.create_connection((self._address, self.port), self._left())
-        try:
-            raw.settimeout(self._left())
-            self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
-        except BaseException:
-            raw.close()
-            raise
 
 
 class StoreClient:
@@ -173,8 +108,12 @@ class StoreClient:
         context.check_hostname = True
         context.verify_mode = ssl.CERT_REQUIRED
         context.minimum_version = ssl.TLSVersion.TLSv1_2
-        connection = _PinnedConnection(
-            host, sorted(addresses)[0], self.port, lambda: self._left(deadline), context
+        connection = DeadlineConnection(
+            host,
+            self.port,
+            lambda: self._left(deadline),
+            context,
+            address=sorted(addresses)[0],
         )
         try:
             connection.request(
@@ -195,7 +134,7 @@ class StoreClient:
                 raise ProviderError(ErrorKind.PERMANENT, "answer_too_large")
             body = bytearray()
             while True:
-                # Each read of the socket waits only for what is left (_DeadlineReader).
+                # Each read of the socket waits only for what is left (DeadlineReader).
                 chunk = response.read1(CHUNK)
                 if not chunk:
                     break

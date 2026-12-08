@@ -8,7 +8,7 @@ Research date: 2026-12-06, Africa/Cairo; every page read again on 2026-12-08. Pr
 
 Cash on delivery follows D-141 (3), the answer to WooCommerce's WC-1: an order posts nothing until the store records the collected amount as paid. Salla's paid signal is part of SA-2's experiment.
 
-**Base.** The branch is stacked on B1.2 ([PR 53](https://github.com/nebo23/tracking_sys/pull/53), head `5d1ea2e`, migration `0049_woocommerce_commerce`), whose provider-neutral commerce profiles it extends. Its migration is `0050_salla_commerce`.
+**Base.** The branch was prepared stacked on B1.2 ([PR 53](https://github.com/nebo23/tracking_sys/pull/53), head `5d1ea2e`, migration `0049_woocommerce_commerce`), whose provider-neutral commerce profiles it extends. PR 53 merged at `323a904` under D-131, and the branch took `main` at that merge, so it is no longer stacked. Its migration is `0050_salla_commerce`, after `0049`.
 
 **Corrections of 2026-12-08** (section 9 lists them): the list of orders carries no update time; the status's `customized` object is not a flag; the app's scopes are set in the Partners portal; and the reader, the backfill and the deletion rule follow from those facts. Writing the reader then showed that a pass cut short could never catch up, and the reader's bounds and failures were corrected before any code (section 9, second table).
 
@@ -202,7 +202,7 @@ A date without a named zone gives the order no place in time, so the page that c
 Connect's bounds per run:
 - 30 orders per page, at most 50 list pages, each with one details read of its last order (hourly passes only), at least one second apart;
 - `Retry-After` honoured, and the run deferred when `X-RateLimit-Remaining` reaches zero;
-- a 30-second timeout and a 4 MiB answer limit per request;
+- one 30-second deadline per request, which bounds connecting, the TLS handshake and every read of the answer, and a 4 MiB answer limit;
 - redirects refused;
 - the 009 runtime's turn and per-connection daily allocation.
 
@@ -326,4 +326,5 @@ Implementing the reader, the interface and their checks refined the contract fur
 | A store bound by its ID has no domain to show. | The summary named a store by its domain. | The summary adds `store.store_id`, and `store.domain` is null for such a store (section 7). |
 | Custom Mode is for the owner's store only (SA-1). | Not enforced. | The settings refuse a customer access setting that names `salla` (section 7). |
 | Section 9's first table said that `orders.read_write` was accepted, while section 7 refuses it. | Contradictory. | `orders.read_write` is refused with `scopes_missing`, as section 7 states, and a disposable PostgreSQL case checks it. |
+| B1.2's merge review (R053-01) found that a 30-second socket timeout bounds each wait, not the request, and `SallaClient` had the same defect. | Connecting and the handshake each had the whole limit, and the status line, the headers and a chunked answer's trailer each read with a fresh wait. | One deadline bounds every step, through `app.connectors.deadline_https`, which the WooCommerce client now shares. Four regression cases fail before the correction: headers and a chunked trailer sent a byte at a time, and a slow handshake on the loopback and the live path. |
 | The backfill rule said that an order older than the previous one fails the read, which is the normal order of a `created_at-desc` list. | Reversed. | An order newer than the previous one fails the read (section 4), as the reader does. |

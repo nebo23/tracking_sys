@@ -11,6 +11,7 @@ allow. Nothing contacts Salla; every store, token and order is synthetic.
 import hashlib
 import http.server
 import json
+import socket
 import ssl
 import threading
 import time
@@ -931,6 +932,16 @@ def salla_server(synthetic_pki):
                 self.end_headers()
                 self.wfile.write(body)
 
+            def drip(self, data):
+                # One byte every 50 ms, each in time for any single read's timeout.
+                self.close_connection = True
+                try:
+                    for index in range(len(data)):
+                        self.wfile.write(data[index : index + 1])
+                        time.sleep(0.05)
+                except OSError:
+                    return  # the client gave up
+
             def do_POST(self):  # noqa: N802
                 length = int(self.headers.get("Content-Length", "0"))
                 state.requests.append((self.path, dict(self.headers), self.rfile.read(length)))
@@ -962,6 +973,21 @@ def salla_server(synthetic_pki):
                 elif behaviour == "slow":
                     time.sleep(1.5)
                     self.answer(200, b"{}", [("Content-Length", "2")])
+                elif behaviour == "drip":
+                    # The status line and headers, a byte at a time (about 3.6 seconds).
+                    self.drip(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nX-Pad: "
+                        + b"x" * 24
+                        + b"\r\n\r\n{}"
+                    )
+                elif behaviour == "trailer":
+                    # A complete chunked body, then a trailer of many short lines (about 4.1
+                    # seconds): http.client reads every trailer line within one read1 call.
+                    self.close_connection = True
+                    self.wfile.write(
+                        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n"
+                    )
+                    self.drip(b"X-Pad: 1\r\n" * 8 + b"\r\n")
                 else:
                     self.answer(200, b"not json", [("Content-Length", "8")])
 
@@ -1047,6 +1073,55 @@ def test_the_client_bounds_every_answer(synthetic_pki, salla_server, behaviour, 
         salla_client(synthetic_pki, state, **options).send("GET", f"{API}/{behaviour}", {}, None)
     assert code(refused.value) == expected
     assert len(state.requests) == 1
+
+
+# One deadline bounds the whole request (the R053-01 analogue of the B1.2 merge review). An
+# answer whose status line and headers, or whose chunked trailer, arrive a byte at a time is
+# refused when the deadline passes, not when Salla stops sending.
+@pytest.mark.parametrize("behaviour", ["drip", "trailer"])
+def test_one_deadline_bounds_an_answer_sent_a_byte_at_a_time(
+    synthetic_pki, salla_server, behaviour
+):
+    state = salla_server("api.salla.dev")
+    started = time.monotonic()
+    with pytest.raises(ProviderError) as refused:
+        salla_client(synthetic_pki, state, seconds=0.5).send("GET", f"{API}/{behaviour}", {}, None)
+    assert code(refused.value) == (ErrorKind.RETRYABLE, "timeout")
+    assert time.monotonic() - started < 2.0
+    assert len(state.requests) == 1
+
+
+# The TLS handshake waits only for what connecting left of the deadline, on the loopback path
+# and on the live path, which connects to Salla's host by its name.
+@pytest.mark.parametrize("connect_to", ["127.0.0.1", None])
+def test_the_handshake_waits_only_for_what_connecting_left(synthetic_pki, monkeypatch, connect_to):
+    # A listener that never accepts: the kernel completes the TCP connection, and the
+    # handshake then waits for an answer that never comes.
+    listener = socket.create_server(("127.0.0.1", 0))
+    connect = socket.create_connection
+    reached = []
+
+    def slow_connect(address, timeout=None, *args, **kwargs):
+        reached.append(address[0])
+        time.sleep(1.3)
+        return connect(("127.0.0.1", address[1]), timeout, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "create_connection", slow_connect)
+    client = SallaClient(
+        connect_to=connect_to,
+        port=listener.getsockname()[1],
+        context_factory=synthetic_pki.context,
+        seconds=1.5,
+    )
+    started = time.monotonic()
+    try:
+        with pytest.raises(ProviderError) as refused:
+            client.send("GET", f"{API}/ok", {}, None)
+        assert code(refused.value) == (ErrorKind.RETRYABLE, "timeout")
+        assert time.monotonic() - started < 2.2
+        assert reached == [connect_to or "api.salla.dev"]
+    finally:
+        listener.close()
 
 
 def test_the_client_follows_no_redirect_and_reads_no_garbage(synthetic_pki, salla_server):

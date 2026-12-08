@@ -13,7 +13,8 @@ synthetic twin:
   connection's claim. Salla documents no revocation call: revocation is unsupported.
 - Reads: GET requests to https://api.salla.dev/admin/v2 with a bearer token, at least one
   second apart, through SallaClient: HTTPS to Salla's two hosts only, redirects refused, one
-  30-second deadline and a 4 MiB answer limit per request. A 429 defers the run by its
+  30-second deadline per request, which bounds connecting, the TLS handshake and every read of
+  the answer (app.connectors.deadline_https), and a 4 MiB answer limit. A 429 defers the run by its
   Retry-After, and an answer whose X-RateLimit-Remaining is zero defers the token's next request
   until X-RateLimit-Reset.
 - Webhooks are verified with the hex HMAC-SHA256 of the raw body under the app's webhook secret;
@@ -30,7 +31,6 @@ import hashlib
 import http.client
 import json
 import math
-import socket
 import ssl
 import threading
 import time
@@ -54,6 +54,7 @@ from app.connectors.contracts import (
     WebhookDelivery,
     WebhookRejected,
 )
+from app.connectors.deadline_https import DeadlineConnection
 from app.security import now_utc
 
 CHUNK = 65536
@@ -142,21 +143,11 @@ class SallaClient:
         context.check_hostname = True
         context.verify_mode = ssl.CERT_REQUIRED
         context.minimum_version = ssl.TLSVersion.TLSv1_2
-        connection = http.client.HTTPSConnection(
-            host, self.port, timeout=self._left(deadline), context=context
+        # Connecting, the handshake and each read of the answer wait only for what is left of
+        # the deadline (B1.2 merge review R053-01).
+        connection = DeadlineConnection(
+            host, self.port, lambda: self._left(deadline), context, address=self.connect_to
         )
-        if self.connect_to is not None:
-            address = self.connect_to
-
-            def connect() -> None:
-                raw = socket.create_connection((address, self.port), self._left(deadline))
-                try:
-                    connection.sock = context.wrap_socket(raw, server_hostname=host)
-                except BaseException:
-                    raw.close()
-                    raise
-
-            connection.connect = connect  # type: ignore[method-assign]
         try:
             connection.request(
                 method,
@@ -164,17 +155,12 @@ class SallaClient:
                 body=body,
                 headers={**headers, "User-Agent": USER_AGENT},
             )
-            # The socket the response reads from, kept: the connection may hand it over.
-            sock = connection.sock
             response = connection.getresponse()
             declared = response.getheader("Content-Length")
             if declared is not None and declared.isdigit() and int(declared) > self.limit:
                 raise ProviderError(ErrorKind.PERMANENT, "answer_too_large")
             raw_body = bytearray()
             while True:
-                left = self._left(deadline)
-                if sock is not None and sock.fileno() != -1:
-                    sock.settimeout(left)
                 chunk = response.read1(CHUNK)
                 if not chunk:
                     break
