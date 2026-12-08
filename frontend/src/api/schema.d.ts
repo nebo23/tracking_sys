@@ -9067,10 +9067,14 @@ export interface components {
         StoreReference: {
             /** Domain */
             domain: string | null;
+            /** Store Id */
+            store_id: string | null;
             /** Name */
             name: string | null;
             /** Development */
             development: boolean;
+            /** Kind */
+            kind: string | null;
         };
         /** StoreSummary */
         StoreSummary: {
@@ -9098,6 +9102,8 @@ export interface components {
             /** Deleted At Source */
             deleted_at_source: number;
             webhook: components["schemas"]["StoreWebhook"] | null;
+            /** Gated */
+            gated: boolean;
         };
         /** StoreWebhook */
         StoreWebhook: {
