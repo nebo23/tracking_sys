@@ -55,8 +55,7 @@ class DeadlineConnection(http.client.HTTPSConnection):
     address is where the connection goes: an address checked beforehand (WooCommerce), a
     loopback address in tests, or host itself when it is None. left gives the seconds left of
     the request's deadline: connecting, the TLS handshake and each read of the answer wait at
-    most that long. Sending the request waits at most for what the handshake left, since
-    sendall's timeout bounds the whole send.
+    most that long.
     """
 
     def __init__(
@@ -77,7 +76,6 @@ class DeadlineConnection(http.client.HTTPSConnection):
         try:
             raw.settimeout(self._left())
             self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
-            self.sock.settimeout(self._left())
         except BaseException:
             raw.close()
             raise
