@@ -23,6 +23,7 @@ LIVE = [
     "calendly",
     "gohighlevel",
     "woocommerce",
+    "salla",
 ]
 STAND_INS = [
     "synthetic",
@@ -32,6 +33,7 @@ STAND_INS = [
     "synthetic_meta_capi",
     "synthetic_shopify",
     "synthetic_woocommerce",
+    "synthetic_salla",
     "synthetic_instagram_public",
     "synthetic_typeform",
     "synthetic_calendly",
@@ -81,6 +83,9 @@ def test_members_with_client_read_see_the_catalog_before_the_click(lab) -> None:
     # 021-B1.2 (D-127 WB-1): a store named by its HTTPS address, whose key the store delivers.
     assert found["woocommerce"]["requirements"]["account"] == "store_url"
     assert (found["woocommerce"]["family"], found["woocommerce"]["lane"]) == ("commerce", "guided")
+    # 021-B2.1 (D-141 (4), SA-1): Salla's consent page names the store, so no account is typed.
+    assert found["salla"]["requirements"]["account"] is None
+    assert (found["salla"]["family"], found["salla"]["lane"]) == ("commerce", "authorized")
     # 021-IG-P (D-122): the reader of public profiles, a family of its own.
     assert (found["instagram_public"]["family"], found["instagram_public"]["lane"]) == (
         "public",

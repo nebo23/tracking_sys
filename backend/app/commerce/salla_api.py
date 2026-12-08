@@ -552,6 +552,10 @@ def _updates(get: Get, position: Position, listing: Listing, now: datetime) -> P
             if error.provider_code == "not_found":
                 return _restart(position, now)
             raise
+        # The probed order was updated after the pass started (the list may be Salla's
+        # 15-minute copy): its time says nothing about the page, so the pass starts again.
+        if probe > position.started:
+            return _restart(position, now)
         if position.last is not None and probe > position.last:
             raise ProviderError(ErrorKind.PERMANENT, "unsupported_order")
         records = [
@@ -589,9 +593,12 @@ def _created(position: Position, listing: Listing) -> ProviderPage:
     if position.page >= RUN_PAGES:
         # A backfill ends where it stopped: it covers the orders created after its oldest order
         # (orders created at that second may follow), and another backfill continues from there.
-        return _page(
-            position, records, None, min(position.until, oldest + timedelta(seconds=1)), None
-        )
+        # A bound reached before any order of the window (the widened dates' margin alone holds
+        # more pages) would repeat the same pages at every backfill, so it fails instead.
+        end = oldest + timedelta(seconds=1)
+        if end >= position.until:
+            raise ProviderError(ErrorKind.PERMANENT, "backlog_too_large")
+        return _page(position, records, None, end, None)
     following = replace(position, page=position.page + 1, last=oldest)
     return _page(position, records, following, None, None)
 

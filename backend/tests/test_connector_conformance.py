@@ -55,8 +55,8 @@ from typeform_api import FORM as TYPEFORM_FORM
 from typeform_api import FakeTypeform
 from youtube_api import CLIENT_ID, CLIENT_SECRET, FakeYouTube
 
+from app.commerce import salla_api, woocommerce_api
 from app.commerce import shopify_api as api
-from app.commerce import woocommerce_api
 from app.config import Settings
 from app.connectors import meta_ads
 from app.connectors.calendly import CalendlyProvider
@@ -65,6 +65,7 @@ from app.connectors.instagram import InstagramProvider, Reply
 from app.connectors.instagram_public import InstagramPublicProvider
 from app.connectors.manifest import MANIFESTS
 from app.connectors.meta_ads import MetaAdsProvider, MetaCapiProvider
+from app.connectors.salla import SallaProvider
 from app.connectors.shopify import Reply as StoreReply
 from app.connectors.shopify import ShopifyProvider
 from app.connectors.synthetic import WEBHOOK_HEADER, SyntheticProvider
@@ -74,6 +75,9 @@ from app.connectors.synthetic_instagram import SyntheticInstagramProvider
 from app.connectors.synthetic_instagram_public import SyntheticInstagramPublicProvider
 from app.connectors.synthetic_meta_ads import SyntheticMetaAdsProvider
 from app.connectors.synthetic_meta_capi import SyntheticMetaCapiProvider
+from app.connectors.synthetic_salla import AUTHORIZE_BASE as SALLA_TWIN_AUTHORIZE
+from app.connectors.synthetic_salla import CLIENT_ID as SALLA_CLIENT
+from app.connectors.synthetic_salla import SyntheticSallaProvider
 from app.connectors.synthetic_shopify import SyntheticShopifyProvider
 from app.connectors.synthetic_typeform import SyntheticTypeformProvider
 from app.connectors.synthetic_woocommerce import SyntheticWooCommerceProvider
@@ -123,6 +127,10 @@ def every_switch_on(settings: Settings, tmp_path) -> Settings:
                 "gohighlevel_client_id": GHL_CLIENT,
                 "gohighlevel_client_secret": SecretStr(GHL_SECRET),
                 "connector_woocommerce_enabled": True,
+                "connector_salla_enabled": True,
+                "salla_client_id": SALLA_CLIENT,
+                "salla_client_secret": SecretStr("kit-salla-client-secret"),
+                "salla_webhook_secret": SecretStr("kit-salla-webhook-secret"),
             }
         ),
     )
@@ -527,6 +535,74 @@ def _woocommerce(tmp_path) -> Subject:
     )
 
 
+SALLA_STORE = "1305146709"
+
+
+# A synthetic Salla demo store with 31 orders updated within the last day: two list pages of
+# an hourly pass (30 orders a page), so the kit also resumes a cursor.
+def _salla_store(tmp_path) -> SyntheticSallaProvider:
+    store = SyntheticSallaProvider(tmp_path / "synthetic-salla.sqlite3")
+    store.define_store(SALLA_STORE, name="Kit Salla Store", kind="demo")
+    moment = datetime.now(UTC).replace(microsecond=0)
+    store.add_orders(
+        SALLA_STORE,
+        218100001,
+        31,
+        start=moment - timedelta(days=1),
+        end=moment - timedelta(hours=1),
+    )
+    return store
+
+
+# The stand-in's consent page approves an authorization URL of the twin or of the live adapter
+# (whose consent page is Salla's) and returns the code of the callback query.
+def _salla_code(store: SyntheticSallaProvider, url: str) -> str:
+    if url.startswith(salla_api.AUTHORIZE_URL):
+        url = SALLA_TWIN_AUTHORIZE + url[len(salla_api.AUTHORIZE_URL) :]
+    return dict(store.approve(url, store=SALLA_STORE))["code"]
+
+
+def _salla_webhook(store: SyntheticSallaProvider):
+    body, _ = store.delivery("order.updated", SALLA_STORE, {"id": 218100001})
+    return body, store.webhook_headers
+
+
+def _synthetic_salla(tmp_path) -> Subject:
+    store = _salla_store(tmp_path)
+    return Subject(
+        "synthetic_salla",
+        store,
+        consent=lambda url: _salla_code(store, url),
+        refuse=lambda: "ssa_code_never_issued",
+        throttle=lambda: store.set_behavior("fetch_script", "rate_limited:30"),
+        streams=("orders",),
+        webhook=_salla_webhook(store),
+    )
+
+
+# The live adapter reads the synthetic store's HTTP stand-in as its transport, with the twin's
+# client and webhook secrets; a throttle makes the next list read answer 429.
+def _salla(tmp_path) -> Subject:
+    store = _salla_store(tmp_path)
+    provider = SallaProvider(
+        SALLA_CLIENT,
+        store.client_secret(),
+        store.webhook_secret(),
+        transport=store.answer,
+        clock=store.now,
+        pause=lambda seconds: None,
+    )
+    return Subject(
+        "salla",
+        provider,
+        consent=lambda url: _salla_code(store, url),
+        refuse=lambda: "ssa_code_never_issued",
+        throttle=lambda: store.set_behavior("fetch_script", "rate_limited:30"),
+        streams=("orders",),
+        webhook=_salla_webhook(store),
+    )
+
+
 # The query Shopify sends to the redirect URI: the code, host, shop, state and timestamp, signed
 # with the client secret over the sorted pairs (fact sheet section 3).
 def _signed_callback(url: str) -> tuple[tuple[str, str], ...]:
@@ -604,6 +680,7 @@ SUBJECTS = {
     "synthetic_calendly": _synthetic_calendly,
     "synthetic_gohighlevel": _synthetic_gohighlevel,
     "synthetic_woocommerce": _synthetic_woocommerce,
+    "synthetic_salla": _synthetic_salla,
     "instagram": _instagram,
     "youtube": _youtube,
     "meta_ads": _meta_ads,
@@ -614,6 +691,7 @@ SUBJECTS = {
     "calendly": _calendly,
     "gohighlevel": _gohighlevel,
     "woocommerce": _woocommerce,
+    "salla": _salla,
 }
 
 

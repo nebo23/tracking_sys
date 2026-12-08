@@ -31,7 +31,8 @@ PADDLE_API_KEY = re.compile(r"pdl_(live|sdbx)_apikey_[a-z0-9]{26}_[A-Za-z0-9]{22
 PADDLE_CLIENT_TOKEN = re.compile(r"(test|live)_[A-Za-z0-9]{27}")
 PADDLE_WEBHOOK_SECRET = re.compile(r"pdl_ntfset_[!-~]{5,245}")
 # The live providers that TRACKING_CONNECTOR_CUSTOMER_ACCESS may name (021-H1); a unit test
-# keeps this list equal to the live entries of app.connectors.manifest.
+# keeps this list and OWNER_ONLY_PROVIDERS together equal to the live entries of
+# app.connectors.manifest.
 CUSTOMER_ACCESS_PROVIDERS = (
     "instagram",
     "youtube",
@@ -43,8 +44,11 @@ CUSTOMER_ACCESS_PROVIDERS = (
     "calendly",
     "gohighlevel",
     "woocommerce",
-    "salla",
 )
+# Live providers that connect the owner's own accounts only and that
+# TRACKING_CONNECTOR_CUSTOMER_ACCESS may never name: Salla's Custom Mode is for the owner's
+# demo store until Easy Mode is decided with Spec 020 (021-B2.1, D-141 (4)).
+OWNER_ONLY_PROVIDERS = ("salla",)
 
 
 # Read and validate database connection settings shared by the API, worker, and migrations.
@@ -434,6 +438,11 @@ class Settings(DatabaseSettings):
         # The names of live providers of the manifest (app.connectors.manifest), which cannot
         # be imported here; a stand-in is always offered to everyone.
         for name in self.connector_customer_access:
+            if name in OWNER_ONLY_PROVIDERS:
+                raise ValueError(
+                    f"TRACKING_CONNECTOR_CUSTOMER_ACCESS cannot name {name}: it connects the "
+                    "owner's own accounts only."
+                )
             if name not in CUSTOMER_ACCESS_PROVIDERS:
                 raise ValueError(
                     "TRACKING_CONNECTOR_CUSTOMER_ACCESS names live providers only: "
