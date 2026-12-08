@@ -2422,6 +2422,7 @@ TABLES: dict[str, TablePolicy] = {
             **_same(
                 "crm.deal",
                 "deal_ref",
+                "deal_key",
                 "pipeline",
                 "stage",
                 "previous_stage",

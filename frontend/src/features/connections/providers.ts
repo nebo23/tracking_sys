@@ -200,6 +200,18 @@ export const isBookings = (provider: string): boolean => presentations[provider]
 /** True for a CRM account (021-A4.2), whose events the Bookings tab receives through a HighLevel source. */
 export const isCrm = (provider: string): boolean => presentations[provider]?.family === 'crm';
 
+/**
+ * True for a form, booking or CRM account. Its events reach Connect through the sources of the
+ * Integrations page, so the Connections page shows it in a section of its own (D-138 4.8).
+ */
+export const isIntegrationAccount = (provider: string): boolean => isForms(provider) || isBookings(provider) || isCrm(provider);
+
+/** The tab of the Integrations page that uses a form, booking or CRM account, or null for any other. */
+export function integrationTabOf(provider: string): 'forms' | 'bookings' | null {
+  if (isForms(provider)) return 'forms';
+  return isBookings(provider) || isCrm(provider) ? 'bookings' : null;
+}
+
 /** True for a connection that conversion destinations can send to. */
 export const isDataset = (provider: string): boolean => presentations[provider]?.family === 'conversions';
 

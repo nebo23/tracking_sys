@@ -5,6 +5,8 @@ Pure functions only. parse_deal reads {"type": "deal.stage_changed", "id", "occu
 "payment_reference"?}}. Text values are bounded and refused when they carry an email address, an
 international phone number or a card number; an amount is an exact decimal in major units of an
 allow-listed currency. Contacts, names and notes are not part of the contract and are dropped.
+The deal ID is kept only as a keyed digest (W4, D-138 4.9), so the card-number rule does not apply
+to it: a CRM may number its deals with 13 to 19 digits. Its other checks stay.
 """
 
 import re
@@ -26,6 +28,7 @@ _PHONE = re.compile(r"\+\s*\d(?:[\s().-]*\d){7,14}")
 
 @dataclass(frozen=True)
 class StageChange:
+    # The deal ID as received. It is held for the request only and stored as a keyed digest.
     deal_ref: str
     pipeline: str
     stage: str
@@ -35,7 +38,7 @@ class StageChange:
     payment_reference: str | None
 
 
-def _text(value: Any, required: bool = True) -> str | None:
+def _text(value: Any, required: bool = True, card_rule: bool = True) -> str | None:
     if value is None and not required:
         return None
     if isinstance(value, int) and not isinstance(value, bool):
@@ -47,7 +50,7 @@ def _text(value: Any, required: bool = True) -> str | None:
         or not value.isprintable()
         or _EMAIL.search(value)
         or _PHONE.search(value)
-        or contains_card_number(value)
+        or (card_rule and contains_card_number(value))
     ):
         raise Invalid("invalid_deal")
     return value
@@ -86,7 +89,7 @@ def parse_deal(body: Mapping[str, Any]) -> StageChange:
     if not isinstance(deal, Mapping):
         raise Invalid("invalid_deal")
     return StageChange(
-        _text(deal.get("id")),
+        _text(deal.get("id"), card_rule=False),
         _text(deal.get("pipeline")),
         _text(deal.get("stage")),
         _text(deal.get("previous_stage"), required=False),

@@ -19,10 +19,18 @@ window with the restricted key and maps them exactly as their events.
 purpose; receive_whop records one verified Whop event (app.payments.whop), and the read-back of a
 Whop source lists its payments of a bounded window with the key and maps each as
 payment.succeeded. Every event of a sandbox source is test_mode and posts nothing.
+
+021-A6.3 (D-122 GP-04, WA-9, D-136): a Kashier source is bound to a declared merchant ID
+and a declared mode (test or live) and holds the mode's Payment API Key, sealed;
+receive_kashier records one verified Kashier event (app.payments.kashier) with one diagnostic
+row. No Kashier amount posts until the owner confirms its unit, and nothing reads Kashier.
 Each source names the merchant's live integration IDs (D-070), and only a callback whose signed
 integration_id is among them can post. A refund or void whose parent sale is already stored
 posts only when both carry the same signed order ID; otherwise it is unmapped (invalid_parent)
 and stores nothing. Nothing here calls Paymob.
+
+W1 of the Wave A completion (D-138 4.4): delivery_counts reads the counts of one source's
+diagnostic rows over their 30-day retention for Owners and Admins, by outcome and reason.
 """
 
 import re
@@ -45,8 +53,8 @@ from app.models import (
     PaymentSourceSecret,
     RevenueEvidence,
 )
-from app.models.payments import MAX_LIVE_INTEGRATIONS
-from app.payments import stripe, whop
+from app.models.payments import MAX_LIVE_INTEGRATIONS, OUTCOMES
+from app.payments import kashier, stripe, whop
 from app.payments.paymob import REGIONS, Mapped, Posting, Verified, map_transaction, same_order
 from app.privacy.providers import feature_allowed, rule
 from app.privacy.token_secrets import LocalKeyring, SealedSecret, SecretContext, open_secret, seal
@@ -60,14 +68,26 @@ SECRET_OVERLAP = timedelta(hours=24)
 RULES = ("payments.processor_records", "paymob.accept")
 STRIPE_RULES = ("payments.processor_records", "stripe.payments")
 WHOP_RULES = ("payments.processor_records", "whop.payments")
+KASHIER_RULES = ("payments.processor_records", "kashier.payments")
 HMAC_SECRET = re.compile(r"[!-~]{16,256}")
 PUBLIC_KEY = re.compile(r"ppk_[A-Za-z0-9_-]{43}")
 CALLBACK_PATH = "/payments/paymob/callback/{public_key}"
 STRIPE_CALLBACK_PATH = "/payments/stripe/callback/{public_key}"
 WHOP_CALLBACK_PATH = "/payments/whop/callback/{public_key}"
+KASHIER_CALLBACK_PATH = "/payments/kashier/callback/{public_key}"
 # 021-A6.1: the reconciliation window and how often one source may be read back.
 RECONCILE_DAYS = 30
 RECONCILE_EVERY_SECONDS = 600
+# W1 (D-138 4.4): the delivery counts cover the diagnostics' retention (015 D14).
+DIAGNOSTIC_DAYS = 30
+
+
+@dataclass(frozen=True)
+class DeliveryCounts:
+    # Every outcome of OUTCOMES with its count, 0 included.
+    counts: dict[str, int]
+    # (outcome, reason, count) for every pair with a closed reason, sorted by outcome, then reason.
+    reasons: tuple[tuple[str, str, int], ...]
 
 
 class PaymentError(Exception):
@@ -115,19 +135,38 @@ def require_whop(settings: Settings, today: date) -> None:
         raise PaymentError("payments_unavailable", 503)
 
 
+# 021-A6.3: whether Kashier sources may be used today, as for Whop.
+def kashier_allowed(settings: Settings, today: date) -> bool:
+    return settings.payments_kashier_enabled and all(
+        feature_allowed(rule(name), today).allowed for name in KASHIER_RULES
+    )
+
+
+def require_kashier(settings: Settings, today: date) -> None:
+    if not kashier_allowed(settings, today):
+        raise PaymentError("payments_unavailable", 503)
+
+
 def require_provider(settings: Settings, provider: str, today: date) -> None:
-    gates = {"stripe": require_stripe, "whop": require_whop}
+    gates = {"stripe": require_stripe, "whop": require_whop, "kashier": require_kashier}
     gates.get(provider, require_paymob)(settings, today)
 
 
 def callback_path(source: PaymentSource) -> str:
-    templates = {"stripe": STRIPE_CALLBACK_PATH, "whop": WHOP_CALLBACK_PATH}
+    templates = {
+        "stripe": STRIPE_CALLBACK_PATH,
+        "whop": WHOP_CALLBACK_PATH,
+        "kashier": KASHIER_CALLBACK_PATH,
+    }
     return templates.get(source.provider, CALLBACK_PATH).format(public_key=source.public_key)
 
 
 # The sealed context of one secret version: Paymob's HMAC secret, a Stripe source's signing
-# secret or read key (021-A6.1), or a Whop source's webhook secret or API key (021-A6.2).
+# secret or read key (021-A6.1), a Whop source's webhook secret or API key (021-A6.2), or a
+# Kashier source's Payment API Key (021-A6.3), the only secret it holds.
 def _kind(source: PaymentSource, purpose: str) -> str:
+    if source.provider == "kashier":
+        return "kashier_signing"
     if source.provider not in ("stripe", "whop"):
         return "paymob_hmac"
     return f"{source.provider}_read_key" if purpose == "read" else f"{source.provider}_signing"
@@ -231,6 +270,26 @@ def _whop_binding(business_id: str, environment: str) -> tuple[str, str]:
     return business_id, environment
 
 
+# 021-A6.3: the mode's Payment API Key as Kashier shows it, and the merchant ID and mode the
+# source is bound to. Both are declared: Kashier's events carry neither.
+def _kashier_key(value: str) -> str:
+    if not isinstance(value, str) or not kashier.PAYMENT_KEY.fullmatch(value):
+        raise ValueError("The Payment API Key must be 8-256 printable characters without spaces.")
+    return value
+
+
+def _kashier_binding(merchant_id: str, mode: str) -> tuple[str, str]:
+    if (
+        not isinstance(merchant_id, str)
+        or len(merchant_id) > kashier.MAX_MERCHANT
+        or not kashier.MERCHANT.fullmatch(merchant_id)
+    ):
+        raise ValueError("The merchant ID starts with MID-.")
+    if mode not in kashier.MODES:
+        raise ValueError("The mode is test or live.")
+    return merchant_id, mode
+
+
 # Owner/Admin administration of payment sources (D3, D10); audited in the caller's transaction.
 class PaymentSourceAdmin(TenancyService):
     def __init__(self, session: Session, actor_user_id: UUID, settings: Settings) -> None:
@@ -325,6 +384,47 @@ class PaymentSourceAdmin(TenancyService):
                 .limit(100)
             )
         )
+
+    # W1 of the Wave A completion (D-138 4.4): the counts of one source's verified deliveries
+    # over the diagnostics' retention, by outcome and by outcome and reason. A read: no write
+    # path, no row lock and no audit. The cutoff is bound from one reading of the clock, so the
+    # received_at index can serve it. Never an amount, an identifier or a single delivery.
+    def delivery_counts(self, agency_id: UUID, client_id: UUID, source_id: UUID) -> DeliveryCounts:
+        self._manager(agency_id)
+        self.get_client(agency_id, client_id)
+        source = self.session.scalar(
+            select(PaymentSource.id).where(
+                PaymentSource.agency_id == agency_id,
+                PaymentSource.client_id == client_id,
+                PaymentSource.id == source_id,
+            )
+        )
+        if source is None:
+            raise AccessDenied()
+        cutoff = self.session.scalar(select(func.clock_timestamp())) - timedelta(
+            days=DIAGNOSTIC_DAYS
+        )
+        rows = self.session.execute(
+            select(
+                PaymentCallbackDiagnostic.outcome,
+                PaymentCallbackDiagnostic.reason,
+                func.count(),
+            )
+            .where(
+                PaymentCallbackDiagnostic.agency_id == agency_id,
+                PaymentCallbackDiagnostic.client_id == client_id,
+                PaymentCallbackDiagnostic.source_id == source_id,
+                PaymentCallbackDiagnostic.received_at >= cutoff,
+            )
+            .group_by(PaymentCallbackDiagnostic.outcome, PaymentCallbackDiagnostic.reason)
+        ).all()
+        counts = dict.fromkeys(OUTCOMES, 0)
+        reasons: list[tuple[str, str, int]] = []
+        for outcome, reason, count in rows:
+            counts[outcome] += count
+            if reason is not None:
+                reasons.append((outcome, reason, count))
+        return DeliveryCounts(counts, tuple(sorted(reasons)))
 
     # A new merchant secret version; the previous versions stay valid for SECRET_OVERLAP.
     def replace_secret(
@@ -468,6 +568,54 @@ class PaymentSourceAdmin(TenancyService):
             )
         return source
 
+    # 021-A6.3 (WA-9): a Kashier source bound to its declared merchant ID and mode, with the
+    # mode's Payment API Key, sealed at once and never returned.
+    def create_kashier(
+        self,
+        agency_id: UUID,
+        client_id: UUID,
+        *,
+        name: str,
+        merchant_id: str,
+        mode: str,
+        payment_api_key: str,
+        confirm_no_overlap: bool = False,
+    ) -> PaymentSource:
+        actor = self._manager(agency_id, write=True)
+        self.get_client(agency_id, client_id)
+        overlap = self._overlap(agency_id, client_id, confirm_no_overlap)
+        merchant, bound = _kashier_binding(merchant_id, mode)
+        signing = _kashier_key(payment_api_key)
+        require_kashier(self.settings, self._today())
+        keyring = require_token_keys(self.settings)
+        source = PaymentSource(
+            id=uuid4(),
+            agency_id=agency_id,
+            client_id=client_id,
+            provider="kashier",
+            region="egypt",
+            name=self._name(name),
+            status="active",
+            public_key="ppk_" + new_token(),
+            live_integration_ids=[],
+            account_ref=merchant,
+            environment=bound,
+            created_by_membership_id=actor.id,
+        )
+        self.session.add(source)
+        self.session.flush()
+        _store_secret(self.session, keyring, source, signing, 1, "signing")
+        self._audit(agency_id, "payment_source.created", "payment_source", source.id, client_id)
+        if overlap:
+            self._audit(
+                agency_id,
+                "payment_source.overlap_confirmed",
+                "payment_source",
+                source.id,
+                client_id,
+            )
+        return source
+
     # 021-A6.1: replace a Stripe source's signing secret (the previous one stays valid for
     # SECRET_OVERLAP while Stripe rolls it), its read key (retired at once), or both.
     def replace_stripe_keys(
@@ -511,6 +659,19 @@ class PaymentSourceAdmin(TenancyService):
         signing = None if webhook_secret is None else _whop_secret(webhook_secret)
         read = None if api_key is None else _whop_key(api_key)
         return self._replace_keys(agency_id, client_id, source, signing, read)
+
+    # 021-A6.3: replace a Kashier source's Payment API Key; the previous one stays valid for
+    # SECRET_OVERLAP, as a Paymob secret does.
+    def replace_kashier_key(
+        self, agency_id: UUID, client_id: UUID, source_id: UUID, payment_api_key: str
+    ) -> PaymentSource:
+        self._manager(agency_id, write=True)
+        self.get_client(agency_id, client_id)
+        source = self._source(agency_id, client_id, source_id)
+        if source.provider != "kashier":
+            raise PaymentError("provider_mismatch", 409)
+        signing = _kashier_key(payment_api_key)
+        return self._replace_keys(agency_id, client_id, source, signing, None)
 
     def _replace_keys(
         self,
@@ -795,6 +956,15 @@ def receive_whop(
     return _receive(session, source, mapped, event.delivery_digest)
 
 
+# 021-A6.3 (WA-9, D-136): record one verified Kashier event of a source, decided from its signed
+# fields and the source's declared mode (app.payments.kashier), with one diagnostic row keyed by
+# a digest of the received signature. Nothing posts until the owner confirms the unit of the
+# webhook amount, and nothing reads Kashier.
+def receive_kashier(session: Session, source: PaymentSource, event: kashier.KashierEvent) -> Mapped:
+    mapped = kashier.map_event(event, source.environment or "")
+    return _receive(session, source, mapped, event.delivery_digest)
+
+
 def _receive(session: Session, source: PaymentSource, mapped: Mapped, digest: str) -> Mapped:
     received = lock_revenue(session, source.client_id)
     mapped = _post(session, source, mapped, received, True)
@@ -824,6 +994,9 @@ class Reconciled:
     deferred: bool
     # 021-A6.2: the payments a Whop source read back; None for a Stripe source.
     payments: int | None = None
+    # O-4 of the A6.2 review (D-136): (outcome, reason, count) for every object that was not
+    # counted and carries a closed reason code, sorted by outcome, then reason.
+    reasons: tuple[tuple[str, str, int], ...] = ()
 
 
 # 021-A6.1 (WA-7): read back the charges, refunds and disputes created in the last `days` days
@@ -905,7 +1078,7 @@ class PaymentReconciler(TenancyService):
             for resource, page in pages.items()
             for item in page.items
         ]
-        counts, project = self._append(agency_id, client_id, source, mapped)
+        counts, reasons, project = self._append(agency_id, client_id, source, mapped)
         return Reconciled(
             len(pages["charges"].items),
             len(pages["refunds"].items),
@@ -913,6 +1086,7 @@ class PaymentReconciler(TenancyService):
             counts,
             any(page.truncated for page in pages.values()),
             not project,
+            reasons=reasons,
         )
 
     # 021-A6.2 (WA-8): the payments created in the window, on the source's environment's host;
@@ -929,13 +1103,14 @@ class PaymentReconciler(TenancyService):
         except stripe.ReadUnavailable:
             raise PaymentError("provider_unavailable", 503) from None
         mapped = [whop.map_read(item, business, environment) for item in page.items]
-        counts, project = self._append(agency_id, client_id, source, mapped)
-        return Reconciled(0, 0, 0, counts, page.truncated, not project, len(page.items))
+        counts, reasons, project = self._append(agency_id, client_id, source, mapped)
+        return Reconciled(0, 0, 0, counts, page.truncated, not project, len(page.items), reasons)
 
-    # Append every mapped object under the client's revenue lock and audit the read.
+    # Append every mapped object under the client's revenue lock and audit the read. Each
+    # object that is not counted keeps the closed reason its mapper gave (O-4, D-136).
     def _append(
         self, agency_id: UUID, client_id: UUID, source: PaymentSource, mapped: list[Mapped]
-    ) -> tuple[dict[str, int], bool]:
+    ) -> tuple[dict[str, int], tuple[tuple[str, str, int], ...], bool]:
         from app.services.declarations import INLINE_RECEIPT_WORK
 
         received = lock_revenue(self.session, client_id)
@@ -947,8 +1122,14 @@ class PaymentReconciler(TenancyService):
         postings = sum(item.posting is not None for item in mapped)
         project = postings * ((history or 0) + postings) <= INLINE_RECEIPT_WORK
         counts = dict.fromkeys(("stored", "duplicate", "not_posted", "unmapped", "test_mode"), 0)
+        reasons: dict[tuple[str, str], int] = {}
         for item in mapped:
-            counts[_post(self.session, source, item, received, project).outcome] += 1
+            result = _post(self.session, source, item, received, project)
+            counts[result.outcome] += 1
+            if result.reason is not None:
+                key = (result.outcome, result.reason)
+                reasons[key] = reasons.get(key, 0) + 1
         self._audit(agency_id, "payment_source.reconciled", "payment_source", source.id, client_id)
         self.session.flush()
-        return counts, project
+        named = tuple((outcome, reason, n) for (outcome, reason), n in sorted(reasons.items()))
+        return counts, named, project

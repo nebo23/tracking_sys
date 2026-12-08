@@ -105,6 +105,7 @@ const sample = {
   disputes: 2,
   payments: 3,
   business: 'biz_8m3Qk2',
+  merchant: 'MID-12345-678',
   api: 'https://api.whop.com/api/v1/webhooks',
   stored: 4,
   duplicate: 1,

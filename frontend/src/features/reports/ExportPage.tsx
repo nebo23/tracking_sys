@@ -51,8 +51,10 @@ function OpenReport({ item }: { item: ReportExport }) {
         </Link>
       );
     default: {
-      const tab = item.family === 'funnel' ? ('funnel' as const) : item.family === 'roas' ? ('roas' as const) : undefined;
-      const grouping = item.parameters.group_by;
+      const tabs = { funnel: 'funnel', roas: 'roas', content_funnel: 'content' } as const;
+      const tab = item.family in tabs ? tabs[item.family as keyof typeof tabs] : undefined;
+      // Content to sale always reads by content; the page's grouping belongs to its other tabs.
+      const grouping = item.family === 'content_funnel' ? undefined : item.parameters.group_by;
       const group = grouping === 'content' || grouping === 'link' || grouping === 'recipient' ? grouping : undefined;
       const model = typeof item.parameters.model_version === 'string' ? item.parameters.model_version : undefined;
       return (

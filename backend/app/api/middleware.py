@@ -10,8 +10,8 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 # WhatsApp notifications up to 3 MiB (Meta's documented maximum), the CSV preview and
 # commit up to 2 MiB, the 016-C branding logo up to 256 KiB (D-095 D11), and the 017-C Paddle
 # webhook up to 256 KiB (D-103 D7), the 021-B1.1 Shopify notifications up to 256 KiB
-# (D-118) and the 021-A3.2 Typeform responses and 021-A3.3 ClickFunnels submissions up to
-# 256 KiB. Each entry is a method, a
+# (D-118), the 021-A3.2 Typeform responses and 021-A3.3 ClickFunnels submissions up to
+# 256 KiB, and the 021-A6.3 Kashier callback up to 64 KiB. Each entry is a method, a
 # full-path pattern and a limit in bytes; every other route keeps the default.
 ROUTE_LIMITS: tuple[tuple[str, re.Pattern[str], int], ...] = (
     ("POST", re.compile(r"/payments/paymob/callback/[^/]+"), 65536),
@@ -19,6 +19,8 @@ ROUTE_LIMITS: tuple[tuple[str, re.Pattern[str], int], ...] = (
     ("POST", re.compile(r"/payments/stripe/callback/[^/]+"), 262144),
     # 021-A6.2 (WA-8): Whop events carry the whole payment, refund or dispute.
     ("POST", re.compile(r"/payments/whop/callback/[^/]+"), 262144),
+    # 021-A6.3 (WA-9): Kashier events carry one transaction, as Paymob callbacks do.
+    ("POST", re.compile(r"/payments/kashier/callback/[^/]+"), 65536),
     ("POST", re.compile(r"/integrations/(?:cal-com|webhook)/[^/]+"), 65536),
     ("POST", re.compile(r"/integrations/whatsapp/webhook"), 3145728),
     (

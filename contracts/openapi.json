@@ -26183,6 +26183,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/FunnelExportInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ContentFunnelExportInput"
                   }
                 ],
                 "discriminator": {
@@ -26193,7 +26196,8 @@
                     "revenue": "#/components/schemas/RevenueExportInput",
                     "attribution": "#/components/schemas/AttributionExportInput",
                     "roas": "#/components/schemas/RoasExportInput",
-                    "funnel": "#/components/schemas/FunnelExportInput"
+                    "funnel": "#/components/schemas/FunnelExportInput",
+                    "content_funnel": "#/components/schemas/ContentFunnelExportInput"
                   }
                 },
                 "title": "Data"
@@ -29233,6 +29237,183 @@
         }
       }
     },
+    "/agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}/delivery-counts": {
+      "get": {
+        "tags": [
+          "Payments"
+        ],
+        "summary": "Payment Delivery Counts",
+        "operationId": "payment_delivery_counts_agencies__agency_id__clients__client_id__payment_sources__source_id__delivery_counts_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SecureSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "agency_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Agency Id"
+            }
+          },
+          {
+            "name": "client_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Client Id"
+            }
+          },
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Source Id"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required for mutations.",
+              "title": "Origin"
+            },
+            "description": "Required for mutations."
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Session-bound token from login or /auth/me; required for mutations.",
+              "title": "X-Csrf-Token"
+            },
+            "description": "Session-bound token from login or /auth/me; required for mutations."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentDeliveryCounts"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}/secret": {
       "put": {
         "tags": [
@@ -30335,6 +30516,370 @@
         }
       }
     },
+    "/agencies/{agency_id}/clients/{client_id}/payment-sources/kashier": {
+      "post": {
+        "tags": [
+          "Payments"
+        ],
+        "summary": "Create Kashier Source",
+        "operationId": "create_kashier_source_agencies__agency_id__clients__client_id__payment_sources_kashier_post",
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SecureSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "agency_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Agency Id"
+            }
+          },
+          {
+            "name": "client_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Client Id"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required for mutations.",
+              "title": "Origin"
+            },
+            "description": "Required for mutations."
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Session-bound token from login or /auth/me; required for mutations.",
+              "title": "X-Csrf-Token"
+            },
+            "description": "Session-bound token from login or /auth/me; required for mutations."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KashierSourceInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentSourceResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}/kashier-key": {
+      "put": {
+        "tags": [
+          "Payments"
+        ],
+        "summary": "Replace Kashier Key",
+        "operationId": "replace_kashier_key_agencies__agency_id__clients__client_id__payment_sources__source_id__kashier_key_put",
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SecureSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "agency_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Agency Id"
+            }
+          },
+          {
+            "name": "client_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Client Id"
+            }
+          },
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Source Id"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required for mutations.",
+              "title": "Origin"
+            },
+            "description": "Required for mutations."
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Session-bound token from login or /auth/me; required for mutations.",
+              "title": "X-Csrf-Token"
+            },
+            "description": "Session-bound token from login or /auth/me; required for mutations."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KashierKeyInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentSourceResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}/reconcile": {
       "post": {
         "tags": [
@@ -30912,6 +31457,130 @@
           },
           "503": {
             "description": "Whop sources are not enabled, or Whop's production API could not confirm a live payment (Whop delivers the event again).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/payments/kashier/callback/{public_key}": {
+      "post": {
+        "tags": [
+          "Payment callbacks"
+        ],
+        "summary": "Kashier Callback",
+        "operationId": "kashier_callback_payments_kashier_callback__public_key__post",
+        "parameters": [
+          {
+            "name": "public_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Public Key"
+            }
+          },
+          {
+            "name": "x-kashier-signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Hex HMAC-SHA256 of the sorted signatureKeys fields of data as key=value pairs with RFC 3986 encoded values, joined by &."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Received; no body, as Kashier asks."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Invalid signature or unknown source.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Kashier sources are not enabled.",
             "content": {
               "application/json": {
                 "schema": {
@@ -31584,6 +32253,183 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/agencies/{agency_id}/clients/{client_id}/integration-sources/{source_id}/delivery-counts": {
+      "get": {
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Integration Delivery Counts",
+        "operationId": "integration_delivery_counts_agencies__agency_id__clients__client_id__integration_sources__source_id__delivery_counts_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SecureSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "agency_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Agency Id"
+            }
+          },
+          {
+            "name": "client_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Client Id"
+            }
+          },
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Source Id"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required for mutations.",
+              "title": "Origin"
+            },
+            "description": "Required for mutations."
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Session-bound token from login or /auth/me; required for mutations.",
+              "title": "X-Csrf-Token"
+            },
+            "description": "Session-bound token from login or /auth/me; required for mutations."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationDeliveryCounts"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         }
       }
@@ -38843,6 +39689,63 @@
         ],
         "title": "ContentFunnelDeliveryCount"
       },
+      "ContentFunnelExportInput": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "family": {
+            "type": "string",
+            "const": "content_funnel",
+            "title": "Family"
+          },
+          "group_by": {
+            "type": "string",
+            "const": "content",
+            "title": "Group By",
+            "default": "content"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          },
+          "compare": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "previous"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compare"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "family"
+        ],
+        "title": "ContentFunnelExportInput"
+      },
       "ContentFunnelFailedForm": {
         "properties": {
           "source_id": {
@@ -39211,6 +40114,51 @@
           "fetched_at"
         ],
         "title": "ContentFunnelMeasure"
+      },
+      "ContentFunnelParameters": {
+        "properties": {
+          "family": {
+            "type": "string",
+            "const": "content_funnel",
+            "title": "Family"
+          },
+          "group_by": {
+            "type": "string",
+            "const": "content",
+            "title": "Group By",
+            "default": "content"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          },
+          "compare": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "previous"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compare"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "family"
+        ],
+        "title": "ContentFunnelParameters"
       },
       "ContentFunnelQuietSource": {
         "properties": {
@@ -41040,10 +41988,6 @@
             "format": "uuid",
             "title": "Id"
           },
-          "deal_ref": {
-            "type": "string",
-            "title": "Deal Ref"
-          },
           "pipeline": {
             "type": "string",
             "title": "Pipeline"
@@ -41115,7 +42059,6 @@
         "type": "object",
         "required": [
           "id",
-          "deal_ref",
           "pipeline",
           "stage",
           "previous_stage",
@@ -43723,6 +44666,91 @@
         ],
         "title": "ImportRecord"
       },
+      "IntegrationDeliveryCounts": {
+        "properties": {
+          "days": {
+            "type": "integer",
+            "title": "Days"
+          },
+          "outcomes": {
+            "$ref": "#/components/schemas/IntegrationOutcomeCounts"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/IntegrationDeliveryReason"
+            },
+            "type": "array",
+            "title": "Reasons"
+          }
+        },
+        "type": "object",
+        "required": [
+          "days",
+          "outcomes",
+          "reasons"
+        ],
+        "title": "IntegrationDeliveryCounts"
+      },
+      "IntegrationDeliveryReason": {
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "ignored",
+              "invalid"
+            ],
+            "title": "Outcome"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "unsupported_event",
+              "invalid_booking",
+              "invalid_deal",
+              "invalid_submission",
+              "form_mismatch",
+              "read_failed",
+              "object_missing",
+              "location_mismatch"
+            ],
+            "title": "Reason"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "outcome",
+          "reason",
+          "count"
+        ],
+        "title": "IntegrationDeliveryReason"
+      },
+      "IntegrationOutcomeCounts": {
+        "properties": {
+          "applied": {
+            "type": "integer",
+            "title": "Applied"
+          },
+          "ignored": {
+            "type": "integer",
+            "title": "Ignored"
+          },
+          "invalid": {
+            "type": "integer",
+            "title": "Invalid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "applied",
+          "ignored",
+          "invalid"
+        ],
+        "title": "IntegrationOutcomeCounts"
+      },
       "InvitationInput": {
         "properties": {
           "email": {
@@ -43843,6 +44871,69 @@
           "key"
         ],
         "title": "IssuedServiceKey"
+      },
+      "KashierKeyInput": {
+        "properties": {
+          "payment_api_key": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 8,
+            "pattern": "^[!-~]+$",
+            "title": "Payment Api Key"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "payment_api_key"
+        ],
+        "title": "KashierKeyInput"
+      },
+      "KashierSourceInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "merchant_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 5,
+            "pattern": "^MID-[A-Za-z0-9]+(-[A-Za-z0-9]+)*$",
+            "title": "Merchant Id"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "live",
+              "test"
+            ],
+            "title": "Mode"
+          },
+          "payment_api_key": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 8,
+            "pattern": "^[!-~]+$",
+            "title": "Payment Api Key"
+          },
+          "confirm_no_overlap": {
+            "type": "boolean",
+            "title": "Confirm No Overlap",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "merchant_id",
+          "mode",
+          "payment_api_key"
+        ],
+        "title": "KashierSourceInput"
       },
       "LedgerEntry": {
         "properties": {
@@ -45318,6 +46409,77 @@
         ],
         "title": "PasswordReset"
       },
+      "PaymentDeliveryCounts": {
+        "properties": {
+          "days": {
+            "type": "integer",
+            "title": "Days"
+          },
+          "outcomes": {
+            "$ref": "#/components/schemas/ReconcileCounts"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/PaymentDeliveryReason"
+            },
+            "type": "array",
+            "title": "Reasons"
+          }
+        },
+        "type": "object",
+        "required": [
+          "days",
+          "outcomes",
+          "reasons"
+        ],
+        "title": "PaymentDeliveryCounts"
+      },
+      "PaymentDeliveryReason": {
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "not_posted",
+              "unmapped",
+              "test_mode"
+            ],
+            "title": "Outcome"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "authorization",
+              "failed",
+              "pending",
+              "card_token",
+              "unsupported_state",
+              "unsupported_currency",
+              "invalid_time",
+              "invalid_amount",
+              "invalid_parent",
+              "undeclared_integration",
+              "unsupported_event",
+              "dispute_held",
+              "dispute_closed",
+              "account_mismatch",
+              "amount_unit_unconfirmed",
+              "unsigned_field"
+            ],
+            "title": "Reason"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "outcome",
+          "reason",
+          "count"
+        ],
+        "title": "PaymentDeliveryReason"
+      },
       "PaymentSourceInput": {
         "properties": {
           "provider": {
@@ -45422,7 +46584,8 @@
                 "type": "string",
                 "enum": [
                   "live",
-                  "sandbox"
+                  "sandbox",
+                  "test"
                 ]
               },
               {
@@ -46461,6 +47624,34 @@
         "type": "object",
         "title": "ReconcileInput"
       },
+      "ReconcileReason": {
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "not_posted",
+              "unmapped",
+              "test_mode"
+            ],
+            "title": "Outcome"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "outcome",
+          "reason",
+          "count"
+        ],
+        "title": "ReconcileReason"
+      },
       "ReconcileResult": {
         "properties": {
           "charges": {
@@ -46477,6 +47668,13 @@
           },
           "outcomes": {
             "$ref": "#/components/schemas/ReconcileCounts"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ReconcileReason"
+            },
+            "type": "array",
+            "title": "Reasons"
           },
           "truncated": {
             "type": "boolean",
@@ -46504,6 +47702,7 @@
           "refunds",
           "disputes",
           "outcomes",
+          "reasons",
           "truncated",
           "deferred"
         ],
@@ -46974,7 +48173,8 @@
               "revenue",
               "attribution",
               "roas",
-              "funnel"
+              "funnel",
+              "content_funnel"
             ],
             "title": "Family"
           },
@@ -49458,12 +50658,16 @@
                   },
                   {
                     "$ref": "#/components/schemas/FunnelParameters"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ContentFunnelParameters"
                   }
                 ],
                 "discriminator": {
                   "propertyName": "family",
                   "mapping": {
                     "attribution": "#/components/schemas/AttributionParameters",
+                    "content_funnel": "#/components/schemas/ContentFunnelParameters",
                     "funnel": "#/components/schemas/FunnelParameters",
                     "revenue": "#/components/schemas/RevenueParameters",
                     "roas": "#/components/schemas/RoasParameters",
@@ -49608,6 +50812,9 @@
               },
               {
                 "$ref": "#/components/schemas/FunnelParameters"
+              },
+              {
+                "$ref": "#/components/schemas/ContentFunnelParameters"
               }
             ],
             "title": "Report",
@@ -49615,6 +50822,7 @@
               "propertyName": "family",
               "mapping": {
                 "attribution": "#/components/schemas/AttributionParameters",
+                "content_funnel": "#/components/schemas/ContentFunnelParameters",
                 "funnel": "#/components/schemas/FunnelParameters",
                 "revenue": "#/components/schemas/RevenueParameters",
                 "roas": "#/components/schemas/RoasParameters",

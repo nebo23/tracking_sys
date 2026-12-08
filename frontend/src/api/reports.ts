@@ -329,14 +329,11 @@ export const spendNamesQuery = (scope: ReportScope, connectionId: string, level:
     },
   });
 
-export type ReportFamily = 'social' | 'spend' | 'revenue' | 'attribution' | 'funnel' | 'roas';
 /**
- * The families a page offers as a CSV file. Content to sale (021-A7) is a direct CSV only: a kept
- * export or a schedule of it is refused by the API, which pins the six report families.
+ * The report families. A page offers each as a CSV file and as a kept export, and Reports
+ * schedules each (016-C); Content to sale joined them in 021-A7 W2 (D-138 4.5).
  */
-export type CsvFamily = ReportFamily | 'content_funnel';
-
-export const exportable = (family: CsvFamily): family is ReportFamily => family !== 'content_funnel';
+export type ReportFamily = 'social' | 'spend' | 'revenue' | 'attribution' | 'funnel' | 'roas' | 'content_funnel';
 
 const csvPaths = {
   social: '/agencies/{agency_id}/clients/{client_id}/reports/social',
@@ -352,7 +349,7 @@ const csvPaths = {
  * The same report as a CSV file, straight from the API (016-A, "CSV"): the request carries the
  * session cookie and the file never passes through a stored link.
  */
-export async function reportCsv(scope: ReportScope, family: CsvFamily, parameters: Record<string, string>): Promise<Blob> {
+export async function reportCsv(scope: ReportScope, family: ReportFamily, parameters: Record<string, string>): Promise<Blob> {
   const query = {
     start: scope.range.start,
     end: scope.range.end,

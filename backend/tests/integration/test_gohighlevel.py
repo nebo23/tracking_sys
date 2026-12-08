@@ -19,6 +19,7 @@ from uuid import UUID
 import pytest
 from alembic import command
 from alembic.config import Config
+from crm_support import deal_key_of
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from sqlalchemy import select, text, update
 from sqlalchemy.exc import DBAPIError
@@ -280,8 +281,11 @@ def test_a42_05_an_opportunity_event_records_the_read_state_never_the_payload(gh
     # The event's own stage and value are not trusted: the read decides.
     assert ghl.deliver(opportunity_event()).status_code == 200
     [deal] = _deals(ghl.w)
-    assert (deal.deal_ref, deal.pipeline, deal.stage, deal.previous_stage) == (
-        "Opp0000000000000001",
+    # W4: the deal is kept by the keyed digest of the opportunity ID, never the ID itself.
+    key = deal_key_of(ghl.w.db.migration, ghl.config, deal.source_id, "Opp0000000000000001")
+    assert (deal.deal_ref, deal.deal_key, deal.pipeline, deal.stage, deal.previous_stage) == (
+        None,
+        key,
         PIPELINE,
         "StageDemo000000001",
         None,
@@ -332,6 +336,7 @@ def test_a42_07_a_read_that_started_earlier_never_replaces_a_later_read(ghl):
         source = session.get(IntegrationSource, source_id)
         _apply_deal(
             session,
+            ghl.config.token_keys(),
             source,
             Opportunity("Opp0000000000000009", LOCATION, PIPELINE, "StageLater00000001", "open"),
             later,
@@ -339,6 +344,7 @@ def test_a42_07_a_read_that_started_earlier_never_replaces_a_later_read(ghl):
         )
         _apply_deal(
             session,
+            ghl.config.token_keys(),
             source,
             Opportunity("Opp0000000000000009", LOCATION, PIPELINE, "StageEarly00000001", "open"),
             earlier,
@@ -400,7 +406,8 @@ def test_a42_10_an_event_reaches_only_its_locations_source(ghl):
     event = opportunity_event("Opp0000000000000002", OTHER_LOCATION)
     assert ghl.deliver(event).status_code == 200
     [deal] = _deals(ghl.w)
-    assert (deal.client_id, deal.deal_ref) == (ghl.w.a2, "Opp0000000000000002")
+    key = deal_key_of(ghl.w.db.migration, ghl.config, deal.source_id, "Opp0000000000000002")
+    assert (deal.client_id, deal.deal_ref, deal.deal_key) == (ghl.w.a2, None, key)
     # A location without an active source: answered, nothing stored.
     stray = opportunity_event("Opp0000000000000003", "LocUnknown00000001")
     assert ghl.deliver(stray).status_code == 200
@@ -516,6 +523,55 @@ def test_a42_13_unsupported_and_unreadable_events_are_recorded(ghl):
     assert _count(ghl.w, "crm_deals") == 0
     too_large = ghl.deliver(opportunity_event(name="x" * 300_000))
     assert too_large.status_code == 413
+
+
+def test_w4_highlevel_refusals_are_counted_on_their_source(ghl, monkeypatch):
+    # W4 (D-138 4.9): each refusal of the HighLevel paths is counted by its reason, and an
+    # opportunity is kept by its key, so a later read updates the same deal.
+    source = _source(ghl)["source"]
+    ghl.twin.put_opportunity(LOCATION, "Opp0000000000000001", PIPELINE, "StageFirst00000001")
+    assert ghl.deliver(opportunity_event()).status_code == 200
+    ghl.twin.put_opportunity(LOCATION, "Opp0000000000000001", PIPELINE, "StageSecond0000001")
+    assert ghl.deliver(opportunity_event()).status_code == 200
+    [deal] = _deals(ghl.w)
+    assert (deal.stage, deal.previous_stage, deal.deal_ref) == (
+        "StageSecond0000001",
+        "StageFirst00000001",
+        None,
+    )
+    ghl.twin.set_behavior("api_script", "forbidden")
+    assert ghl.deliver(opportunity_event(kind="OpportunityStatusUpdate")).status_code == 200
+    ghl.twin.set_behavior("api_script", "")
+    monkeypatch.setattr(
+        SyntheticGoHighLevelProvider,
+        "opportunity",
+        lambda self, token, found: Opportunity(found, OTHER_LOCATION, PIPELINE, "StageX", "open"),
+    )
+    assert ghl.deliver(opportunity_event()).status_code == 200
+    monkeypatch.undo()
+    ghl.twin.delete_object("Opp0000000000000001")
+    assert ghl.deliver(opportunity_event()).status_code == 200
+    assert (
+        ghl.deliver({"type": "ContactCreate", "locationId": LOCATION, "id": "C1"}).status_code
+        == 200
+    )
+    broken = opportunity_event()
+    broken["id"] = "not an id!"
+    assert ghl.deliver(broken).status_code == 200
+    counts = ghl.browser().get(ghl.sources() + f"/{source['id']}/delivery-counts")
+    assert counts.status_code == 200, counts.text
+    assert counts.json() == {
+        "days": 30,
+        "outcomes": {"applied": 2, "ignored": 3, "invalid": 2},
+        "reasons": [
+            {"outcome": "ignored", "reason": "object_missing", "count": 1},
+            {"outcome": "ignored", "reason": "read_failed", "count": 1},
+            {"outcome": "ignored", "reason": "unsupported_event", "count": 1},
+            {"outcome": "invalid", "reason": "invalid_deal", "count": 1},
+            {"outcome": "invalid", "reason": "location_mismatch", "count": 1},
+        ],
+    }
+    assert "Opp0000000000000001" not in counts.text and LOCATION not in counts.text
 
 
 def test_a42_14_an_uninstall_turns_the_source_off_and_asks_for_a_reconnect(ghl):

@@ -21,7 +21,7 @@ import { isCrm } from '@/features/connections/providers';
 import type { MessageId } from '@/i18n';
 import { focusFirstInvalid } from '@/lib/focusFirstInvalid';
 
-import { callbackAddress, IntegrationCard, NAME_MAX, NameDialog, nameError, OnOff } from './shared';
+import { callbackAddress, IntegrationCard, IntegrationDeliveryCounts, NAME_MAX, NameDialog, nameError, OnOff } from './shared';
 
 const highLevelErrors = {
   validation_failed: 'integrations.sources.error.refused',
@@ -247,6 +247,7 @@ export function HighLevelCard() {
                     <span className="c-table__sub">
                       <FormattedMessage id="integrations.kind.gohighlevel" />
                     </span>
+                    <IntegrationDeliveryCounts sourceId={source.id} />
                   </td>
                   <td>
                     <OnOff on={source.status === 'active'} onWord="integrations.state.receiving" />

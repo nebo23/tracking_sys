@@ -275,6 +275,11 @@ class Settings(DatabaseSettings):
     # webhook secret and Account API key are entered through the API and sealed under the token
     # keyring; none belongs in .env.
     payments_whop_enabled: bool = False
+    # Kashier payments (specification 021-A6.3, D-122 WA-9, D-136): off unless enabled, and
+    # usable only while the payments.processor_records and kashier.payments rules are current.
+    # Each source's Payment API Key is entered through the API and sealed under the token
+    # keyring; none belongs in .env. No Kashier amount posts until its unit is confirmed.
+    payments_kashier_enabled: bool = False
     # Bookings and CRM (specification 015-D, D-068 E2, E5 and E11). The Cal.com source kind
     # stays off unless enabled and usable only while the calcom.webhooks rule is current; the
     # provider-neutral signed webhook kind stays off unless enabled. Signing secrets are

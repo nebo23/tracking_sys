@@ -29,7 +29,7 @@ import { RowMenu, type RowAction } from '@/components/RowMenu';
 import type { MessageId } from '@/i18n';
 import { focusFirstInvalid } from '@/lib/focusFirstInvalid';
 
-import { callbackAddress, IntegrationCard, NAME_MAX, NameDialog, nameError, OnOff } from './shared';
+import { callbackAddress, DeliveryCounts, IntegrationCard, NAME_MAX, NameDialog, nameError, NotCounted, OnOff, readTone } from './shared';
 
 /** The webhook's secret, an API key and the receiving business, as Whop shows them (WhopSourceInput). */
 const SECRET = /^ws_[!-~]{8,250}$/;
@@ -116,6 +116,9 @@ function SecretFields({
     </>
   );
 }
+
+/** A Whop source is bound to live or sandbox (0045); the shared response type also names Kashier's test mode. */
+const environmentOf = (source: PaymentSource): WhopEnvironment => (source.environment === 'sandbox' ? 'sandbox' : 'live');
 
 /** Live or sandbox, chosen once: every event of a sandbox source is a test (WA-8). */
 function EnvironmentLabel({ environment }: { environment: WhopEnvironment }) {
@@ -327,7 +330,7 @@ function KeysDialog({ source, onClose }: { source: PaymentSource; onClose: () =>
 /** What to set in Whop: the webhook, its events and the API key's permission (021-A6.2). */
 function WhopSetup({ source, onClose }: { source: PaymentSource; onClose: () => void }) {
   const mono = (text: string) => <span className="u-mono u-ltr a-break">{text}</span>;
-  const environment = source.environment ?? 'live';
+  const environment = environmentOf(source);
   return (
     <FormDialog
       isOpen
@@ -424,7 +427,7 @@ function WhopSourceCard({ source, onSetup }: { source: PaymentSource; onSetup: (
           </div>
         </div>
         <div className="l-cluster">
-          <EnvironmentLabel environment={source.environment ?? 'live'} />
+          <EnvironmentLabel environment={environmentOf(source)} />
           <OnOff on={active} onWord="integrations.state.receiving" />
           <RowMenu label={intl.formatMessage({ id: 'links.actionsForNamed' }, { name: source.name })} actions={actions} />
         </div>
@@ -437,7 +440,7 @@ function WhopSourceCard({ source, onSetup }: { source: PaymentSource; onSetup: (
           </p>
         ) : null}
         {read ? (
-          <Notice tone={read.truncated ? 'warning' : 'success'} quiet title={<FormattedMessage id="integrations.whop.read.title" />}>
+          <Notice tone={readTone(read)} quiet title={<FormattedMessage id="integrations.whop.read.title" />}>
             <FormattedMessage
               id="integrations.whop.read.text"
               values={{
@@ -455,7 +458,9 @@ function WhopSourceCard({ source, onSetup }: { source: PaymentSource; onSetup: (
             ) : null}
           </Notice>
         ) : null}
+        {read ? <NotCounted reasons={read.reasons} /> : null}
         <CopyField id={`whop-callback-${source.id}`} label={<FormattedMessage id="integrations.callback" />} value={callbackAddress(source.callback_path)} hint={<FormattedMessage id="integrations.whop.callbackHint" />} />
+        <DeliveryCounts sourceId={source.id} />
       </div>
       {open === 'keys' ? <KeysDialog source={source} onClose={() => setOpen(null)} /> : null}
       {open === 'rename' ? (

@@ -23,7 +23,7 @@ from app.models import AgencyMembership
 
 pytestmark = pytest.mark.integration
 CONFIG = Config(str(BACKEND_ROOT / "alembic.ini"))
-HEAD = "0045_whop_payments"
+HEAD = "0048_kept_funnel_reports"
 PREVIOUS = "0032_report_delivery"
 NEW_TABLES = ("agency_exports", "agency_export_parts", "agency_purges")
 # The plan history and the purge record (017-B D8), and since 017-C (D-103 D10) the agency's

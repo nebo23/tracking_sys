@@ -2383,6 +2383,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}/delivery-counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Payment Delivery Counts */
+        get: operations["payment_delivery_counts_agencies__agency_id__clients__client_id__payment_sources__source_id__delivery_counts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}/secret": {
         parameters: {
             query?: never;
@@ -2485,6 +2502,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agencies/{agency_id}/clients/{client_id}/payment-sources/kashier": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Kashier Source */
+        post: operations["create_kashier_source_agencies__agency_id__clients__client_id__payment_sources_kashier_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}/kashier-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace Kashier Key */
+        put: operations["replace_kashier_key_agencies__agency_id__clients__client_id__payment_sources__source_id__kashier_key_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}/reconcile": {
         parameters: {
             query?: never;
@@ -2553,6 +2604,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/payments/kashier/callback/{public_key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Kashier Callback */
+        post: operations["kashier_callback_payments_kashier_callback__public_key__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/billing/paddle/webhook": {
         parameters: {
             query?: never;
@@ -2597,6 +2665,23 @@ export interface paths {
         };
         /** Read Connection Forms */
         get: operations["read_connection_forms_agencies__agency_id__clients__client_id__connections__connection_id__forms_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agencies/{agency_id}/clients/{client_id}/integration-sources/{source_id}/delivery-counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Integration Delivery Counts */
+        get: operations["integration_delivery_counts_agencies__agency_id__clients__client_id__integration_sources__source_id__delivery_counts_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4213,6 +4298,34 @@ export interface components {
             /** Count */
             count: number;
         };
+        /** ContentFunnelExportInput */
+        ContentFunnelExportInput: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            family: "content_funnel";
+            /**
+             * Group By
+             * @default content
+             * @constant
+             */
+            group_by: "content";
+            /** Model Version */
+            model_version?: string | null;
+            /** Compare */
+            compare?: "previous" | null;
+        };
         /** ContentFunnelFailedForm */
         ContentFunnelFailedForm: {
             /**
@@ -4318,6 +4431,24 @@ export interface components {
             observed_at: string | null;
             /** Fetched At */
             fetched_at: string | null;
+        };
+        /** ContentFunnelParameters */
+        ContentFunnelParameters: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            family: "content_funnel";
+            /**
+             * Group By
+             * @default content
+             * @constant
+             */
+            group_by: "content";
+            /** Model Version */
+            model_version?: string | null;
+            /** Compare */
+            compare?: "previous" | null;
         };
         /** ContentFunnelQuietSource */
         ContentFunnelQuietSource: {
@@ -4922,8 +5053,6 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /** Deal Ref */
-            deal_ref: string;
             /** Pipeline */
             pipeline: string;
             /** Stage */
@@ -5903,6 +6032,38 @@ export interface components {
              */
             committed_at: string;
         };
+        /** IntegrationDeliveryCounts */
+        IntegrationDeliveryCounts: {
+            /** Days */
+            days: number;
+            outcomes: components["schemas"]["IntegrationOutcomeCounts"];
+            /** Reasons */
+            reasons: components["schemas"]["IntegrationDeliveryReason"][];
+        };
+        /** IntegrationDeliveryReason */
+        IntegrationDeliveryReason: {
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "ignored" | "invalid";
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "unsupported_event" | "invalid_booking" | "invalid_deal" | "invalid_submission" | "form_mismatch" | "read_failed" | "object_missing" | "location_mismatch";
+            /** Count */
+            count: number;
+        };
+        /** IntegrationOutcomeCounts */
+        IntegrationOutcomeCounts: {
+            /** Applied */
+            applied: number;
+            /** Ignored */
+            ignored: number;
+            /** Invalid */
+            invalid: number;
+        };
         /** InvitationInput */
         InvitationInput: {
             /** Email */
@@ -5955,6 +6116,30 @@ export interface components {
             credential: components["schemas"]["ServiceKeyResponse"];
             /** Key */
             key: string;
+        };
+        /** KashierKeyInput */
+        KashierKeyInput: {
+            /** Payment Api Key */
+            payment_api_key: string;
+        };
+        /** KashierSourceInput */
+        KashierSourceInput: {
+            /** Name */
+            name: string;
+            /** Merchant Id */
+            merchant_id: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "live" | "test";
+            /** Payment Api Key */
+            payment_api_key: string;
+            /**
+             * Confirm No Overlap
+             * @default false
+             */
+            confirm_no_overlap: boolean;
         };
         /** LedgerEntry */
         LedgerEntry: {
@@ -6498,6 +6683,29 @@ export interface components {
              */
             password: string;
         };
+        /** PaymentDeliveryCounts */
+        PaymentDeliveryCounts: {
+            /** Days */
+            days: number;
+            outcomes: components["schemas"]["ReconcileCounts"];
+            /** Reasons */
+            reasons: components["schemas"]["PaymentDeliveryReason"][];
+        };
+        /** PaymentDeliveryReason */
+        PaymentDeliveryReason: {
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "not_posted" | "unmapped" | "test_mode";
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "authorization" | "failed" | "pending" | "card_token" | "unsupported_state" | "unsupported_currency" | "invalid_time" | "invalid_amount" | "invalid_parent" | "undeclared_integration" | "unsupported_event" | "dispute_held" | "dispute_closed" | "account_mismatch" | "amount_unit_unconfirmed" | "unsigned_field";
+            /** Count */
+            count: number;
+        };
         /** PaymentSourceInput */
         PaymentSourceInput: {
             /**
@@ -6544,7 +6752,7 @@ export interface components {
             /** Account Ref */
             account_ref: string | null;
             /** Environment */
-            environment: ("live" | "sandbox") | null;
+            environment: ("live" | "sandbox" | "test") | null;
             /**
              * Created At
              * Format: date-time
@@ -6907,6 +7115,18 @@ export interface components {
              */
             days: number;
         };
+        /** ReconcileReason */
+        ReconcileReason: {
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "not_posted" | "unmapped" | "test_mode";
+            /** Reason */
+            reason: string;
+            /** Count */
+            count: number;
+        };
         /** ReconcileResult */
         ReconcileResult: {
             /** Charges */
@@ -6916,6 +7136,8 @@ export interface components {
             /** Disputes */
             disputes: number;
             outcomes: components["schemas"]["ReconcileCounts"];
+            /** Reasons */
+            reasons: components["schemas"]["ReconcileReason"][];
             /** Truncated */
             truncated: boolean;
             /** Deferred */
@@ -7084,7 +7306,7 @@ export interface components {
              * Family
              * @enum {string}
              */
-            family: "social" | "spend" | "revenue" | "attribution" | "roas" | "funnel";
+            family: "social" | "spend" | "revenue" | "attribution" | "roas" | "funnel" | "content_funnel";
             /** Parameters */
             parameters: {
                 [key: string]: unknown;
@@ -7865,7 +8087,7 @@ export interface components {
             /** Name */
             name?: string | null;
             /** Report */
-            report?: (components["schemas"]["SocialParameters"] | components["schemas"]["SpendParameters"] | components["schemas"]["RevenueParameters"] | components["schemas"]["AttributionParameters"] | components["schemas"]["RoasParameters"] | components["schemas"]["FunnelParameters"]) | null;
+            report?: (components["schemas"]["SocialParameters"] | components["schemas"]["SpendParameters"] | components["schemas"]["RevenueParameters"] | components["schemas"]["AttributionParameters"] | components["schemas"]["RoasParameters"] | components["schemas"]["FunnelParameters"] | components["schemas"]["ContentFunnelParameters"]) | null;
             /** Sale Values */
             sale_values?: boolean | null;
             /** Cadence */
@@ -7886,7 +8108,7 @@ export interface components {
             /** Name */
             name: string;
             /** Report */
-            report: components["schemas"]["SocialParameters"] | components["schemas"]["SpendParameters"] | components["schemas"]["RevenueParameters"] | components["schemas"]["AttributionParameters"] | components["schemas"]["RoasParameters"] | components["schemas"]["FunnelParameters"];
+            report: components["schemas"]["SocialParameters"] | components["schemas"]["SpendParameters"] | components["schemas"]["RevenueParameters"] | components["schemas"]["AttributionParameters"] | components["schemas"]["RoasParameters"] | components["schemas"]["FunnelParameters"] | components["schemas"]["ContentFunnelParameters"];
             /**
              * Sale Values
              * @default false
@@ -25098,7 +25320,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SocialExportInput"] | components["schemas"]["SpendExportInput"] | components["schemas"]["RevenueExportInput"] | components["schemas"]["AttributionExportInput"] | components["schemas"]["RoasExportInput"] | components["schemas"]["FunnelExportInput"];
+                "application/json": components["schemas"]["SocialExportInput"] | components["schemas"]["SpendExportInput"] | components["schemas"]["RevenueExportInput"] | components["schemas"]["AttributionExportInput"] | components["schemas"]["RoasExportInput"] | components["schemas"]["FunnelExportInput"] | components["schemas"]["ContentFunnelExportInput"];
             };
         };
         responses: {
@@ -26808,6 +27030,107 @@ export interface operations {
             };
         };
     };
+    payment_delivery_counts_agencies__agency_id__clients__client_id__payment_sources__source_id__delivery_counts_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for mutations. */
+                Origin?: string | null;
+                /** @description Session-bound token from login or /auth/me; required for mutations. */
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                agency_id: string;
+                client_id: string;
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentDeliveryCounts"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     replace_payment_secret_agencies__agency_id__clients__client_id__payment_sources__source_id__secret_put: {
         parameters: {
             query?: never;
@@ -27436,6 +27759,215 @@ export interface operations {
             };
         };
     };
+    create_kashier_source_agencies__agency_id__clients__client_id__payment_sources_kashier_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for mutations. */
+                Origin?: string | null;
+                /** @description Session-bound token from login or /auth/me; required for mutations. */
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                agency_id: string;
+                client_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KashierSourceInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentSourceResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    replace_kashier_key_agencies__agency_id__clients__client_id__payment_sources__source_id__kashier_key_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for mutations. */
+                Origin?: string | null;
+                /** @description Session-bound token from login or /auth/me; required for mutations. */
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                agency_id: string;
+                client_id: string;
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KashierKeyInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentSourceResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     reconcile_stripe_source_agencies__agency_id__clients__client_id__payment_sources__source_id__reconcile_post: {
         parameters: {
             query?: never;
@@ -27838,6 +28370,105 @@ export interface operations {
                 };
             };
             /** @description Whop sources are not enabled, or Whop's production API could not confirm a live payment (Whop delivers the event again). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    kashier_callback_payments_kashier_callback__public_key__post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Hex HMAC-SHA256 of the sorted signatureKeys fields of data as key=value pairs with RFC 3986 encoded values, joined by &. */
+                "x-kashier-signature": string;
+            };
+            path: {
+                public_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Received; no body, as Kashier asks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid signature or unknown source. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Kashier sources are not enabled. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -28251,6 +28882,107 @@ export interface operations {
                 };
             };
             /** @description Typeform is unavailable or not enabled. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    integration_delivery_counts_agencies__agency_id__clients__client_id__integration_sources__source_id__delivery_counts_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for mutations. */
+                Origin?: string | null;
+                /** @description Session-bound token from login or /auth/me; required for mutations. */
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                agency_id: string;
+                client_id: string;
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationDeliveryCounts"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

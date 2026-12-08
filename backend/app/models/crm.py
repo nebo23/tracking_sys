@@ -66,7 +66,10 @@ class CrmStageRule(Base):
 # The latest known stage of one deal of one source, with an optional amount and payment reference.
 # Each optional value keeps the occurrence time of the change that supplied it (amount_at,
 # payment_reference_at), so the latest supplied value wins in any delivery order (R007).
-# SELECT deal_ref, pipeline, stage, stage_at, updated_at FROM public.crm_deals
+# Since 0047 (W4, D-138 4.9) a deal is kept by deal_key, a keyed digest of its ID under the
+# client's matching key; a row stored before holds its plain deal_ref until its next delivery
+# converts it, and exactly one of the two is set.
+# SELECT deal_key IS NOT NULL AS keyed, pipeline, stage, stage_at, updated_at FROM public.crm_deals
 # WHERE client_id = '00000000-0000-0000-0000-000000000003'::uuid ORDER BY updated_at DESC LIMIT 100;
 class CrmDeal(Base):
     __tablename__ = "crm_deals"
@@ -81,9 +84,11 @@ class CrmDeal(Base):
             ],
         ),
         UniqueConstraint("source_id", "deal_ref", name="uq_crm_deals_deal"),
+        UniqueConstraint("source_id", "deal_key", name="uq_crm_deals_deal_key"),
         Index("ix_crm_deals_client_updated", "client_id", "updated_at"),
         CheckConstraint(
-            "length(deal_ref) BETWEEN 1 AND 128 AND length(pipeline) BETWEEN 1 AND 128 "
+            "(deal_ref IS NULL OR length(deal_ref) BETWEEN 1 AND 128) "
+            "AND length(pipeline) BETWEEN 1 AND 128 "
             "AND length(stage) BETWEEN 1 AND 128 "
             "AND (previous_stage IS NULL OR length(previous_stage) BETWEEN 1 AND 128) "
             "AND (payment_reference IS NULL OR length(payment_reference) BETWEEN 1 AND 128)",
@@ -101,12 +106,15 @@ class CrmDeal(Base):
             "AND (payment_reference IS NULL) = (payment_reference_at IS NULL)",
             name="valid_value_times",
         ),
+        CheckConstraint("deal_key IS NULL OR deal_key ~ '^[0-9a-f]{64}$'", name="valid_key"),
+        CheckConstraint("num_nonnulls(deal_ref, deal_key) = 1", name="one_deal_ref"),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     agency_id: Mapped[UUID] = mapped_column(Uuid)
     client_id: Mapped[UUID] = mapped_column(Uuid)
     source_id: Mapped[UUID] = mapped_column(Uuid)
-    deal_ref: Mapped[str] = mapped_column(String(128))
+    deal_ref: Mapped[str | None] = mapped_column(String(128))
+    deal_key: Mapped[str | None] = mapped_column(String(64))
     pipeline: Mapped[str] = mapped_column(String(128))
     stage: Mapped[str] = mapped_column(String(128))
     previous_stage: Mapped[str | None] = mapped_column(String(128))

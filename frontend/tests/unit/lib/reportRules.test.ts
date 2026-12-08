@@ -3,12 +3,14 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import type { Member } from '@/api/team';
+import { reportNameId } from '@/features/reports/describe';
 import { comparesWith, exportInput } from '@/features/reports/SaveExport';
 import { reportOf } from '@/features/reports/ScheduleDialog';
 import {
   daysLeft,
   EXPORT_LIMIT,
   exportGone,
+  families,
   goneReasons,
   mayReceive,
   needsFinance,
@@ -16,9 +18,11 @@ import {
   RECIPIENT_LIMIT,
   runError,
   runErrors,
+  saleValueFamilies,
   SCHEDULE_LIMIT,
   scheduleNameProblem,
 } from '@/features/reports/rules';
+import { messages, type MessageId } from '@/i18n';
 
 import { inRepository } from '../support/files';
 
@@ -52,6 +56,19 @@ describe('the rules of exports and schedules', () => {
     expect(schedules).toContain(`RECIPIENT_LIMIT = ${RECIPIENT_LIMIT}`);
   });
 
+  it('offer every family the API keeps and schedules, each named in English and Arabic (021-A7 W2)', () => {
+    const stored = /^FAMILIES = \(([^)]+)\)$/m.exec(backend('models', 'report_delivery.py'))?.[1] ?? '';
+    expect([...families].sort()).toEqual([...stored.matchAll(/"([a-z_]+)"/g)].map((match) => match[1]).sort());
+    for (const family of families) {
+      for (const id of [`reports.family.${family}`, `reports.export.openPage.${family}`, reportNameId(family, {})] as MessageId[]) {
+        expect(messages.en[id], id).toMatch(/\S/);
+        expect(messages.ar[id], id).toMatch(/\S/);
+      }
+    }
+    expect(messages.en['reports.name.content_funnel']).toBe(messages.en['attribution.tab.content']);
+    expect(messages.ar['reports.name.content_funnel']).toBe(messages.ar['attribution.tab.content']);
+  });
+
   it('name every reason an export is gone, every pause and every failed run, and no other', () => {
     const delivery = backend('api', 'report_delivery.py');
     expect(Object.keys(goneReasons).filter((reason) => reason !== 'expired').sort()).toEqual(literal(delivery, 'revoked_reason'));
@@ -66,9 +83,12 @@ describe('the rules of exports and schedules', () => {
     const reporting = backend('services', 'reporting.py');
     expect(reporting).toContain('"spend": "finance:read"');
     expect(reporting).toContain('"social": "client:read"');
-    // Content to sale (021-A7) splits its sale values the same way, but the API keeps no export
-    // and runs no schedule of it, so it is not a family of these rules.
     expect(reporting).toContain('FINANCE_SPLIT = frozenset({"attribution", "funnel", "content_funnel"})');
+    expect([...saleValueFamilies].sort()).toEqual(['attribution', 'content_funnel', 'funnel']);
+    // A schedule of Content to sale may hold sale values, as the database allows (D-140).
+    expect(backend('models', 'report_delivery.py')).toContain("NOT sale_values OR family IN ('attribution', 'funnel', 'content_funnel')");
+    expect(needsFinance('content_funnel', false)).toBe(false);
+    expect(needsFinance('content_funnel', true)).toBe(true);
     expect(needsFinance('revenue', false)).toBe(true);
     expect(needsFinance('roas', false)).toBe(true);
     expect(needsFinance('social', true)).toBe(false);
@@ -115,6 +135,9 @@ describe('the report an export or a schedule keeps', () => {
     expect(exportInput({ scope, family: 'social', parameters: { connection_id: 'x', view: 'content_cohort' } })).toMatchObject({ compare: null, view: 'content_cohort' });
     expect(comparesWith({ scope, family: 'attribution', parameters: { view: 'models', group_by: 'campaign' } })).toBe(false);
     expect(exportInput({ scope: { ...scope, compare: false }, family: 'spend', parameters: { connection_id: 'x', level: 'ad' } })).toMatchObject({ compare: null, level: 'ad' });
+    // Content to sale is never compared, even when the address still asks for a comparison.
+    expect(comparesWith({ scope, family: 'content_funnel', parameters: { model_version: 'v' } })).toBe(false);
+    expect(exportInput({ scope, family: 'content_funnel', parameters: { model_version: 'v' } })).toEqual({ family: 'content_funnel', start: '2026-11-01', end: '2026-11-08', model_version: 'v', compare: null });
   });
 
   it('carries the choices of the schedule form, without days', () => {
@@ -137,5 +160,8 @@ describe('the report an export or a schedule keeps', () => {
     expect(reportOf(draft)).toEqual({ family: 'funnel', group_by: 'campaign', model_version: null, compare: 'previous' });
     expect(reportOf({ ...draft, family: 'social', connectionId: 'k', view: 'content_cohort' })).toEqual({ family: 'social', connection_id: 'k', view: 'content_cohort', compare: null });
     expect(reportOf({ ...draft, family: 'roas', connectionId: 'k', modelVersion: 'v' })).toEqual({ family: 'roas', connection_id: 'k', level: 'campaign', model_version: 'v', compare: 'previous' });
+    // Content to sale reads by content and is never compared, whatever the form still holds.
+    expect(reportOf({ ...draft, family: 'content_funnel', group: 'link', modelVersion: 'v' })).toEqual({ family: 'content_funnel', group_by: 'content', model_version: 'v', compare: null });
+    expect(reportOf({ ...draft, family: 'content_funnel' })).toEqual({ family: 'content_funnel', group_by: 'content', model_version: null, compare: null });
   });
 });

@@ -90,8 +90,8 @@ function draftOf(schedule: ReportSchedule | null): Draft {
   };
 }
 
-/** Whether the report is compared: a content cohort never is (016-A). */
-const comparable = (draft: Draft) => !(draft.family === 'social' && draft.view !== 'daily');
+/** Whether the report is compared: a content cohort and Content to sale never are (016-A, 021-A7). */
+const comparable = (draft: Draft) => !(draft.family === 'social' && draft.view !== 'daily') && draft.family !== 'content_funnel';
 
 /** The report of the schedule, as the API takes it: the family's parameters, without days. */
 export function reportOf(draft: Draft): ScheduleReport {
@@ -110,6 +110,9 @@ export function reportOf(draft: Draft): ScheduleReport {
       return { family: 'funnel', group_by: draft.group === 'recipient' ? 'campaign' : draft.group, model_version: model, compare };
     case 'roas':
       return { family: 'roas', connection_id: draft.connectionId, level: draft.level, model_version: model, compare };
+    case 'content_funnel':
+      // Always by content and never compared, as the Content to sale tab reads it (021-A7 W2).
+      return { family: 'content_funnel', group_by: 'content', model_version: model, compare: null };
   }
 }
 
@@ -281,7 +284,7 @@ export function ScheduleDialog({ schedule, onClose }: { schedule: ReportSchedule
             }))}
           />
         ) : null}
-        {(draft.family === 'attribution' || draft.family === 'funnel' || draft.family === 'roas') && versions.length > 0 ? (
+        {(draft.family === 'attribution' || draft.family === 'funnel' || draft.family === 'roas' || draft.family === 'content_funnel') && versions.length > 0 ? (
           <SelectField<string>
             label={<FormattedMessage id="attribution.model.label" />}
             value={draft.modelVersion}

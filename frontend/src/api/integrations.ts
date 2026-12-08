@@ -62,6 +62,23 @@ export function replacePaymentSecret(agencyId: string, clientId: string, sourceI
   );
 }
 
+// W1 of the Wave A completion (D-138 4.4): what one source's verified deliveries of the last 30
+// days became, by outcome and closed reason; never an amount, an identifier or a delivery.
+export type PaymentDeliveryCounts = components['schemas']['PaymentDeliveryCounts'];
+export type PaymentDeliveryReason = PaymentDeliveryCounts['reasons'][number]['reason'];
+
+/** The delivery counts of any payment source. Owners and admins only, as the API allows. */
+export const deliveryCountsQuery = (agencyId: string, clientId: string, sourceId: string) =>
+  queryOptions({
+    queryKey: integrationsKey(agencyId, clientId, `delivery-counts-${sourceId}`),
+    queryFn: () =>
+      call(
+        api.GET('/agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}/delivery-counts', {
+          params: { path: { ...scope(agencyId, clientId), source_id: sourceId } },
+        }),
+      ),
+  });
+
 // 021-A6.1 (D-122 WA-7): Stripe sources, their keys and the bounded read-back.
 export type StripeSourceInput = components['schemas']['StripeSourceInput'];
 export type ReconcileResult = components['schemas']['ReconcileResult'];
@@ -113,11 +130,47 @@ export function replaceWhopKeys(agencyId: string, clientId: string, sourceId: st
 /** Reads back the payments of the last days with the source's API key (the same route as Stripe's). */
 export const reconcileWhopSource = reconcileStripeSource;
 
+// 021-A6.3 (D-122 WA-9, D-136): Kashier sources bound to a declared merchant and mode, and their key.
+export type KashierSourceInput = components['schemas']['KashierSourceInput'];
+export type KashierMode = KashierSourceInput['mode'];
+
+/** Adds a Kashier source; the Payment API Key is sealed and never shown again. */
+export function createKashierSource(agencyId: string, clientId: string, input: KashierSourceInput) {
+  return call(api.POST('/agencies/{agency_id}/clients/{client_id}/payment-sources/kashier', { params: { path: scope(agencyId, clientId) }, body: input }));
+}
+
+/** Replaces the Payment API Key; the previous one works 24 hours more. */
+export function replaceKashierKey(agencyId: string, clientId: string, sourceId: string, paymentApiKey: string) {
+  return call(
+    api.PUT('/agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}/kashier-key', {
+      params: { path: { ...scope(agencyId, clientId), source_id: sourceId } },
+      body: { payment_api_key: paymentApiKey },
+    }),
+  );
+}
+
 // ------------------------------------------------------ Bookings and the CRM --
 export const integrationSourcesQuery = (agencyId: string, clientId: string) =>
   queryOptions({
     queryKey: integrationsKey(agencyId, clientId, 'integration-sources'),
     queryFn: () => call(api.GET('/agencies/{agency_id}/clients/{client_id}/integration-sources', { params: { path: scope(agencyId, clientId) } })),
+  });
+
+// W4 of the Wave A completion (D-138 4.9): what one integration source's verified deliveries of
+// the last 30 days became, by outcome and refusal reason; never an identifier or a delivery.
+export type IntegrationDeliveryCounts = components['schemas']['IntegrationDeliveryCounts'];
+export type IntegrationDeliveryReason = IntegrationDeliveryCounts['reasons'][number]['reason'];
+
+/** The delivery counts of any integration source. Owners and admins only, as the API allows. */
+export const integrationDeliveryCountsQuery = (agencyId: string, clientId: string, sourceId: string) =>
+  queryOptions({
+    queryKey: integrationsKey(agencyId, clientId, `integration-delivery-counts-${sourceId}`),
+    queryFn: () =>
+      call(
+        api.GET('/agencies/{agency_id}/clients/{client_id}/integration-sources/{source_id}/delivery-counts', {
+          params: { path: { ...scope(agencyId, clientId), source_id: sourceId } },
+        }),
+      ),
   });
 
 /** A Cal.com source takes the client's own secret; a signed webhook source is issued one, returned once. */

@@ -15,8 +15,9 @@ import { acceptInvitation, attributionPass, inviteAs, standInAccount, withClient
 // identified visitor follows the link and becomes a lead, which one attribution pass credits. A
 // second website source receives nothing and a Tally submission arrives without the visitor's
 // reference. The owner reads the post's figures beside the visit and the lead, the steps that are
-// not credited to content and the four checks, and downloads the CSV; an analyst without financial
-// access, in Arabic, sees the same content but neither the source checks nor a sale value.
+// not credited to content and the four checks, downloads the CSV, and keeps the report as an
+// export whose file holds none of the checks for Owners and Admins only (W2); an analyst without
+// financial access, in Arabic, sees the same content but neither the source checks nor a sale value.
 // Every value is synthetic; nothing calls Instagram or Tally.
 
 const shop = 'https://shop.content.example';
@@ -209,9 +210,8 @@ test('021-A7: an owner follows a post to the lead it brought, and an analyst see
     expect(found).toEqual([]);
   });
 
-  await test.step('content to sale is downloaded as a CSV, never compared and never kept as an export', async () => {
+  await test.step('content to sale is downloaded as a CSV, never compared', async () => {
     await expect(page.getByRole('checkbox', { name: 'Compare with the previous period' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Save as export' })).toHaveCount(0);
     const download = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Download CSV' }).click();
     const file = await download;
@@ -219,6 +219,34 @@ test('021-A7: an owner follows a post to the lead it brought, and an analyst see
     const text = readFileSync(await file.path(), 'utf8');
     expect(text).toContain(post.provider_object_id);
     expect(text).toContain('content_item');
+    // The owner's own file names the quiet source and the submission that did not link.
+    expect(text).toContain('source_without_events');
+    expect(text).toContain('form_delivery');
+  });
+
+  await test.step('the owner keeps it as an export, whose file holds no check for Owners and Admins only (W2)', async () => {
+    await page.getByRole('button', { name: 'Save as export' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Save this report as an export?' });
+    await expect(dialog.getByText('Content to sale', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('Compared with')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Save export' }).click();
+    await page.getByRole('link', { name: 'Open the export' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: /^Content to sale/ })).toBeVisible();
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download CSV' }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toBe('report-content_funnel.csv');
+    const text = readFileSync(await file.path(), 'utf8');
+    expect(text).toContain(post.provider_object_id);
+    expect(text).toContain('content_item');
+    expect(text).not.toContain('source_without_events');
+    expect(text).not.toContain('form_delivery');
+    expect(text).toContain('permission_unavailable');
+    // The export opens the tab again on its days, without a comparison.
+    await page.getByRole('link', { name: 'Open Content to sale for these days' }).click();
+    await expect(page.getByRole('tab', { name: 'Content to sale' })).toHaveAttribute('aria-selected', 'true');
+    const opened = new URL(page.url()).searchParams;
+    expect([opened.get('from'), opened.get('to'), opened.get('compare')]).toEqual([from, today, null]);
   });
 
   await test.step('an analyst without financial access, in Arabic, sees the content but not the source checks or a sale value', async () => {
