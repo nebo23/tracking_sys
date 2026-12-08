@@ -234,7 +234,7 @@ class AuditEvent(Base):
             "'commerce_gateway.updated', 'commerce_gateway.no_overlap', "
             "'payment_source.overlap_confirmed', 'public_profile.added', "
             "'public_profile.removed', 'payment_source.reconciled', "
-            "'connector.webhook_secret_replaced', 'connector.webhook_secret_removed')",
+            "'connector.webhook_secret_issued', 'connector.webhook_secret_removed')",
             name="valid_action",
         ),
         CheckConstraint(

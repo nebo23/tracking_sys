@@ -1,0 +1,39 @@
+{
+  "description": "WooCommerce store address rules (specification 021-B1.2, WB-2). Each accepted entry is [what a person typed, the address the API stores]; each refused entry has no address. The backend (app.commerce.woocommerce_api.normalize_address) and the frontend connect dialog are both tested against this list.",
+  "accepted": [
+    ["https://shop.example.test", "https://shop.example.test"],
+    ["https://Shop.Example.TEST", "https://shop.example.test"],
+    ["HTTPS://shop.example.test", "https://shop.example.test"],
+    ["  https://shop.example.test/  ", "https://shop.example.test"],
+    ["https://shop.example.test.", "https://shop.example.test"],
+    ["https://shop.example.test:443/store/", "https://shop.example.test/store"],
+    ["https://shop.example.test//store//shop", "https://shop.example.test/store/shop"],
+    ["https://my-shop.co.example/Store_1", "https://my-shop.co.example/Store_1"],
+    ["https://xn--mgbh0fb.example", "https://xn--mgbh0fb.example"]
+  ],
+  "refused": [
+    "",
+    "shop.example.test",
+    "http://shop.example.test",
+    "ftp://shop.example.test",
+    "https://shop.example.test:8443",
+    "https://user:pass@shop.example.test",
+    "https://shop.example.test/?page=1",
+    "https://shop.example.test/#top",
+    "https://shop.example.test\\admin",
+    "https://shop.example.test/a b",
+    "https://shop.example.test/../admin",
+    "https://shop.example.test/%2e%2e/admin",
+    "https://127.0.0.1",
+    "https://[::1]",
+    "https://10.0.0.8/shop",
+    "https://localhost",
+    "https://shop",
+    "https://shop.123",
+    "https://-shop.example.test",
+    "https://shop_1.example.test",
+    "https://sh\u00f6p.example.test",
+    "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.test",
+    "https://shop.example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ]
+}

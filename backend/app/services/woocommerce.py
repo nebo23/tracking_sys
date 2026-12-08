@@ -164,7 +164,7 @@ class WebhookAdmin(ConnectorAdmin):
         row.revocation = "not_required"
         self.session.add(row)
         self._audit(
-            agency_id, "connector.webhook_secret_replaced", "connection", connection.id, client_id
+            agency_id, "connector.webhook_secret_issued", "connection", connection.id, client_id
         )
         self.session.flush()
         return value

@@ -115,8 +115,10 @@ def _is_address(host: str) -> bool:
     return True
 
 
+# A stored address: exactly the normalized form, so the account check of a connect request and
+# the adapter's own check agree (an address literal or a dot segment fits ADDRESS's shape).
 def valid_address(value: object) -> bool:
-    return isinstance(value, str) and ADDRESS.fullmatch(value) is not None
+    return isinstance(value, str) and normalize_address(value) == value
 
 
 # The store key of a normalized address: its host and path, without the scheme.

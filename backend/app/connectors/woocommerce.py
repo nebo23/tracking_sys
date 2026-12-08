@@ -149,8 +149,11 @@ class StoreClient:
                 raise ProviderError(ErrorKind.PERMANENT, "answer_too_large")
             body = bytearray()
             while True:
-                if sock is not None:
-                    sock.settimeout(self._left(deadline))
+                # A response that closes its connection (HTTP/1.0, Connection: close) closes
+                # the socket once its last byte is read; the next read then returns nothing.
+                left = self._left(deadline)
+                if sock is not None and sock.fileno() != -1:
+                    sock.settimeout(left)
                 chunk = response.read1(CHUNK)
                 if not chunk:
                     break

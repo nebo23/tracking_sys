@@ -328,6 +328,8 @@ ACCOUNT_FORMS = {
 
 
 def valid_account(capability: Capability, account: str | None) -> bool:
+    if capability.named_account == "store_url":
+        return woocommerce_api.valid_address(account)
     form = ACCOUNT_FORMS.get(capability.named_account or "")
     return form is not None and isinstance(account, str) and form.fullmatch(account) is not None
 
