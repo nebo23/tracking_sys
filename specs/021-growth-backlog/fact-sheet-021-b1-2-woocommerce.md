@@ -17,6 +17,9 @@ Research date: 2026-12-06, Africa/Cairo. Prepared under D-120 and D-136 on `code
 
   All eight are unchanged.
 - **Departures.** Section 7 records where the built contract departs from the first proposal, each with its reason.
+- **Merge review (2026-12-08, D-131).** Claude's review ([merge review](merge-review-021-b1-2-woocommerce.md)) corrected two findings:
+  - R053-01: one deadline now bounds every step of a request (section 6).
+  - R053-02: a store on WordPress's post storage sorts orders by its local time. The reads therefore no longer rely on the order of a list (sections 2 and 4). The sources added for it are [wp-query] and [hpos-query].
 
 **Method:**
 - Every fact comes from WooCommerce's official documentation or from the source code of WooCommerce and WordPress on their official repositories (the `trunk` branches), read on 2026-12-06. Source code is cited where the documentation is silent; it describes current behavior, not a documented promise, and is read again before the live adapter is enabled.
@@ -38,6 +41,8 @@ Research date: 2026-12-06, Africa/Cairo. Prepared under D-120 and D-136 on `code
   - [orders]: `rest-api/Controllers/Version2/class-wc-rest-orders-v2-controller.php` and `Version3/class-wc-rest-orders-controller.php`
   - [refunds]: `rest-api/Controllers/Version2/class-wc-rest-order-refunds-v2-controller.php` and `Version3/class-wc-rest-order-refunds-controller.php`
 - [wp-http]: WordPress `src/wp-includes/http.php` on [wordpress-develop](https://raw.githubusercontent.com/WordPress/wordpress-develop/trunk/src/wp-includes/http.php)
+- [wp-query]: WordPress `src/wp-includes/class-wp-query.php` on [wordpress-develop](https://raw.githubusercontent.com/WordPress/wordpress-develop/trunk/src/wp-includes/class-wp-query.php), read 2026-12-08 in the merge review
+- [hpos-query]: WooCommerce `src/Internal/DataStores/Orders/OrdersTableQuery.php` on the same repository, read 2026-12-08 in the merge review
 
 **Selected product:** the WooCommerce REST API, namespace `wc/v3`, over HTTPS with HTTP Basic authentication. The Store API (`/wp-json/wc/store/`) is not used: REST keys "do not authenticate requests to the Store API" [auth].
 
@@ -60,7 +65,8 @@ Research date: 2026-12-06, Africa/Cairo. Prepared under D-120 and D-136 on `code
 |---|---|---|
 | `GET /wp-json/wc/v3/orders`:<br>• `per_page`: default 10, minimum 1, maximum 100<br>• `page` (from 1) and `offset`<br>• `after` and `before`: the published date<br>• `modified_after` and `modified_before`: the modified date<br>• `dates_are_gmt`: default false; true selects the UTC columns<br>• `orderby`: `date`, `id`, `include`, `title`, `slug`, `modified`<br>• `order`: `asc` or `desc`<br>• `status`: `any`, `trash` or an order status<br><br>The answer has `X-WP-Total` and `X-WP-TotalPages`, and `Link` with `next` and `prev`. | [crud], [orders], [rest] | Incremental reads use `modified_after` (UTC), `orderby=modified`, `order=asc` and `per_page=100`. |
 | `modified_after` and `modified_before` become a WordPress date query with no `inclusive` flag, so both are strict (`>` and `<`), at whole seconds. `orderby=modified` is extended to `modified ID` "for consistency with pagination". `status=any` becomes WordPress's `any`, which leaves out statuses excluded from search (the trash); `status=trash` reads trashed orders. (Controller source read 2026-12-08.) | [crud], [orders] | Reads advance on a time anchor, not on page numbers (section 4). The trash is read separately (section 4). |
-| Under High-Performance Order Storage, whether the modified filters use the order's own modified time, and whether `any` leaves out the trash in the same way, are not verified. An older WooCommerce that ignores `modified_after` is not detected by the API itself. | not verified | Each page is checked: an order modified before the page's anchor ends the read with `unsupported_store`, and nothing is stored from that page. The owner check confirms both. |
+| Under High-Performance Order Storage, whether the modified filters use the order's own modified time, and whether `any` leaves out the trash in the same way, are not verified. An older WooCommerce that ignores `modified_after` is not detected by the API itself. | not verified | Each answer is checked: an order modified outside the window read ends the read with `unsupported_store`, and nothing is stored from that answer. The owner check confirms both. |
+| The sort order differs by storage:<br>• WordPress's post storage sorts `modified ID` as `post_modified` (the site's local time), then `ID`, while the filters with `dates_are_gmt` use `post_modified_gmt`.<br>• High-Performance Order Storage sorts by `date_updated_gmt`, then `id`.<br>When a site's clocks go back, an hour of local times repeats. A list sorted by local time is then not in UTC order; Cairo's 23:00 to 24:00 repeats each October. One UTC second is one local second, so both storages sort the orders of one second by ID. (Merge review, 2026-12-08.) | [crud], [wp-query], [hpos-query] | Connect does not rely on the order of a list (section 4, R053-02). |
 | An order has `id`, `parent_id`, `status`, `currency`, `total`, `date_created_gmt`, `date_modified_gmt`, `date_paid_gmt`, `date_completed_gmt`, `payment_method`, `transaction_id` and `refunds`. It also has the customer, billing, shipping, line items and metadata. The `_gmt` fields are derived from the site-time fields. Status is returned without the `wc-` prefix. | [orders] | The allowlist of section 5 keeps the first group only. |
 | "Any decimal monetary amount, such as prices or totals, will be returned as strings with two decimal places." IDs are integers and dates are ISO 8601. | [rest] | Amounts are read exactly with the ledger's parser. Trailing zeros are accepted, so `1000.00` is 1,000 JPY. Extra non-zero digits are refused. |
 | `refunds` inside an order lists `id`, `reason`, `total` (negative) and `total_tax`. `GET /wp-json/wc/v3/orders/<id>/refunds` gives each refund's `id`, `date_created_gmt`, `amount`, `reason`, `refunded_by` and `refunded_payment` ("If the payment was refunded via the API"). A refund can be deleted (`DELETE`, `force`). | [orders], [refunds] | The refund date comes from the refunds route, read only for orders whose `refunds` changed. A deleted refund is covered in section 4. |
@@ -86,7 +92,7 @@ Research date: 2026-12-06, Africa/Cairo. Prepared under D-120 and D-136 on `code
 |---|---|---|
 | Topics: `order.created` (new order), `order.updated` (also a refund created or deleted), `order.deleted` (sent to trash) and `order.restored`. The payload is the order as the REST API gives it when the delivery is built; a deletion sends only `{"id": ...}`. | [wc-webhook] | Deliveries are hints. Connect reads the named order again and never maps the payload. |
 | Deliveries are queued at the end of the request and sent asynchronously through Action Scheduler ("only schedule one webhook every 10 minutes"). One attempt per delivery was found in the code; retries of a failed scheduled action are not verified. 200 to 302 count as success. The webhook is disabled after more than 5 consecutive failures, a filterable number. | [webhook-fns], [wc-webhook], [hooks] | No order or delivery guarantee. The hourly read is the baseline (WB-1 as amended). The webhook only brings a read forward and may be absent. |
-| Paging is by page number, so an order modified between two pages moves to the end of the list. Every later order then shifts one place, and the next page skips one. | [crud] | Connect never pages by number. Each request is anchored on the last `date_modified_gmt` read:<br>• it asks for orders modified after one second before that time, and skips the orders already read at that second by count (`offset`);<br>• a run ends at the time it started (`modified_before`), and the watermark advances only to the last fully read order;<br>• the runtime's one-day overlap reads the last day again, and stored facts deduplicate. |
+| Paging is by page number, so an order modified between two pages moves to the end of the list. Every later order then shifts one place, and the next page skips one. | [crud] | Connect never pages by number and never relies on the order of a list (section 2). Each request reads the orders modified in a window of whole seconds, `modified_after` one second before its start and `modified_before` its end (merge review R053-02):<br>• An answer of fewer than 100 orders is the whole window, whatever its order. Its orders are read in UTC then ID order.<br>• A full answer may not be the whole window, so nothing of it is kept. A shorter window from the same start is read next: up to the latest second the answer held when it was in UTC order, otherwise half the window.<br>• A second holding 100 orders or more is read alone, by `offset`. A page cut short by its refund reads continues with the rest of its last order's second, read alone the same way.<br>• A run ends at the time it started, and the watermark advances only to the end of the last window read whole.<br>• The runtime's one-day overlap reads the last day again, and stored facts deduplicate. |
 | A revoked key or a deleted user ends access; the exact error answer of a revoked key is not verified. | [auth] | Any 401 or 403 from the store moves the connection to `reconnect_required`, with the 021-A1 recovery guidance. |
 | With scope `read`, Connect cannot delete its key. | [wc-auth] | At disconnect Connect destroys its sealed copy. The confirmation tells the person to revoke the key in WooCommerce (Settings, Advanced, REST API). |
 | A refund can be deleted, and an order can be sent to trash, after Connect has posted it. | [refunds], [wc-webhook] | The fact's `source_deleted_at` is set, the store card counts it, and the ledger is not changed. This follows D-138 4.3 as approved for a refund that fails after it succeeded: the posted evidence stays, the card names the later change, and a correction route is a later addition.<br><br>A deleted refund is found when its order is read again: the order's embedded `refunds` list no longer names it. A trashed order is found by one read per run with `status=trash` over the same window. Whether trashing changes `date_modified_gmt` is not verified, and the owner check confirms it. A fact deleted before it posted never posts. An order restored from the trash clears the mark when it is read again. |
@@ -150,12 +156,12 @@ No rate limit is documented: the store's own server answers.
 
 Connect's bounds:
 - **Per page:**
-  - 100 orders;
+  - one list of at most 100 orders. An answer of 100 orders keeps nothing and shortens the window (section 4);
   - the refunds of each order whose embedded `refunds` list is not empty, at most 20 refund reads. The adapter keeps no state, so it cannot know which lists changed;
-  - 90 seconds. When the refund reads or the time run out, the page ends at the last order whose refunds were all read, and the next page starts after it.
-- **Per run:** at most 10 order pages, then the trash read. A run that stops at 10 pages ends at the last fully read order, and the next hourly run continues from there.
+  - 90 seconds. When the refund reads or the time run out, the page ends at the last order, in UTC then ID order, whose refunds were all read. The next page reads the rest of that order's second, then the rest of the window.
+- **Per run:** at most 15 order requests, full answers included, then the trash read. The first design read 10 pages of 100; a full answer now keeps nothing and is read again shorter, so 15 requests read about as many orders (merge review R053-02). A run that stops at 15 ends at the start of the window it would read next. The next hourly run continues from there, after the runtime's one-day overlap.
 - **Per request:**
-  - a 30-second limit for the whole request, connection and reading together;
+  - a 30-second limit for the whole request, connection and reading together. Connecting, the TLS handshake and every read of the answer wait only for what is left of it, so a store that sends one byte at a time is refused at the deadline (merge review R053-01);
   - a 4 MiB answer limit, counted as the bytes arrive, whatever `Content-Length` says;
   - redirects refused.
 
@@ -163,8 +169,11 @@ Connect's bounds:
 - **From the runtime:** the 009 turn and the per-connection daily allocation.
 
 **Estimate:**
-- A run reads at most 1,000 changed orders, plus at most 200 refund reads.
+- A run reads at most 15 windows of at most 99 orders each, plus at most 300 refund reads. With its full answers read again shorter, that is about 1,000 changed orders.
 - Because the one-day overlap reads the last day again, an hourly run keeps up with a store whose orders change fewer than about 1,000 times a day.
+  - The merge review measured this on synthetic stores, with changes spread at random: every run kept up at 900 a day, 31 of 40 at 1,000, and 11 of 40 at 1,100.
+  - The unit test case is 900 a day, evenly spread.
+  - A store above that never moves its watermark past the overlap, because each hourly run reads the same day again (observation O-2 of the merge review).
 - A larger backlog continues in the next run from the watermark, and the store card's coverage shows how far reads have reached.
 
 ## 7. Contract for implementation
@@ -243,9 +252,13 @@ Disconnect erasure uses the connection's own intake. The Shopify compliance rece
   - the callback's shape against the capability, both ways: a WooCommerce request through `code`, and a code provider's request through `success` and `user_id`.
 - **Address rules:** `http`, a private or loopback address literal, a name that resolves to a private address, a redirect, another port, user information, an oversized answer and a timeout.
 - **Reads:**
-  - the watermark, and the anchor with orders sharing one second;
+  - the watermark, and windows of time:
+    - a full answer that shortens the window;
+    - a second holding more than one answer;
+    - a store that sorts by its local time across the hour its clocks repeat (R053-02);
+    - the run's request bound, and a run that keeps up with 900 changed orders a day;
   - an order modified between two pages, which page numbers would skip;
-  - an order older than the anchor (`unsupported_store`);
+  - an order outside the window read (`unsupported_store`);
   - the refunds read and its bounds;
   - the trash read.
 - **Every row of the mapping table**, with cash on delivery under D-141 (3), **plus:**

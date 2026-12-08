@@ -10,9 +10,12 @@ Shared by the live adapter (app.connectors.woocommerce) and its synthetic twin
 - Authorization is WooCommerce's /wc-auth/v1/authorize with scope read: the store posts the key
   to Connect's key route, and the browser returns with success and user_id (Connect's state).
   The key is used as HTTP Basic credentials over HTTPS only.
-- Orders are read from wc/v3 by modified time, anchored on the last modified time read (the
-  date filters are strict, at whole seconds, and the list is ordered by modified time and ID),
-  never by page number. Refunds are read per order; the trash is read once per run.
+- Orders are read from wc/v3 by modified time in windows of whole seconds, never by page number
+  (the date filters are strict and in UTC). A window is used only when one answer holds every
+  order of it; a fuller window is read again shorter. The order of an answer is not relied on:
+  a store on WordPress's post storage sorts by its local time, which repeats an hour when its
+  clocks go back (merge review R053-02). Refunds are read per order; the trash is read once per
+  run.
 - Only the allow-listed fields become facts: the order ID, status, currency, total, payment and
   modified times and the payment method as the gateway key; the refund ID, order, amount and
   time. Nothing else of an order is kept (no customer, address, line item or metadata).
@@ -50,14 +53,17 @@ PAGE_ORDERS = 100
 PAGE_REFUNDS = 100
 REFUND_READS = 20
 PAGE_SECONDS = 90.0
-RUN_PAGES = 10
+# An answer of 100 orders keeps nothing and is read again shorter, so 15 requests read about
+# as many orders as the 10 pages of 100 of the first design: an hourly run still keeps up with
+# about 1,000 changed orders a day across the one-day overlap (merge review R053-02).
+RUN_PAGES = 15
 REQUEST_SECONDS = 30.0
 MAX_ANSWER = 4 * 1024 * 1024
 MAX_KEYS_BODY = 4096
 MAX_WEBHOOK_BODY = 524_288
 CONNECT_DAYS = 60
 HISTORY_DAYS = 395
-CURSOR_VERSION = "w1"
+CURSOR_VERSION = "w2"
 THROTTLE_DEFAULT = 60
 PAID_STATUSES = frozenset({"processing", "completed"})
 WAITING_STATUSES = frozenset({"pending", "on-hold", "processing"})
@@ -424,9 +430,11 @@ def _iso_z(value: datetime) -> str:
     return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-# Where a run's read stands: its window (since, until), the anchor (the last modified time
-# read, whole seconds) and how many orders read at that second to skip, the order pages read in
-# this run, and the phase (the orders, then the trash).
+# Where a run's read stands: its window (since, until); the anchor, before which every order of
+# the window has been read (whole seconds); skip, the orders of the anchor's second already read
+# when that second is read on its own (from that offset); the requests made in this phase
+# (pages); the phase (the orders, then the trash); and span, the seconds of the next window read
+# from the anchor (0: the rest of the run's window).
 @dataclass(frozen=True)
 class Position:
     since: datetime
@@ -435,6 +443,7 @@ class Position:
     skip: int
     pages: int
     phase: str
+    span: int = 0
 
 
 def first_position(since: datetime | None, until: datetime | None, now: datetime) -> Position:
@@ -454,31 +463,51 @@ def encode_position(position: Position) -> str:
             str(position.skip),
             str(position.pages),
             position.phase,
+            str(position.span),
         )
     )
 
 
+def _count(value: str) -> int | None:
+    return int(value) if value.isascii() and value.isdigit() and len(value) <= 12 else None
+
+
 def decode_position(cursor: str) -> Position:
     parts = cursor.split("|")
-    if len(parts) != 7 or parts[0] != CURSOR_VERSION or len(cursor) > 256:
+    if len(parts) != 8 or parts[0] != CURSOR_VERSION or len(cursor) > 256:
         raise ProviderError(ErrorKind.PERMANENT, "invalid_cursor")
     since, until, anchor = (instant(item) for item in parts[1:4])
-    skip, pages, phase = parts[4], parts[5], parts[6]
+    skip, pages, span = _count(parts[4]), _count(parts[5]), _count(parts[7])
+    phase = parts[6]
     if (
         since is None
         or until is None
         or anchor is None
-        or not (skip.isascii() and skip.isdigit() and pages.isascii() and pages.isdigit())
+        or skip is None
+        or pages is None
+        or span is None
         or phase not in ("orders", "trash")
         or not since <= anchor <= until
+        or (skip > 0 and anchor >= until)
     ):
         raise ProviderError(ErrorKind.PERMANENT, "invalid_cursor")
-    return Position(since, until, anchor, int(skip), int(pages), phase)
+    return Position(since, until, anchor, skip, pages, phase, span)
+
+
+# The end of the window a position reads next: the anchor's second alone while orders of it
+# were already read (skip), otherwise span seconds from the anchor, within the run's window.
+def window_end(position: Position) -> datetime:
+    if position.skip > 0:
+        return position.anchor + timedelta(seconds=1)
+    if position.span > 0:
+        return min(position.anchor + timedelta(seconds=position.span), position.until)
+    return position.until
 
 
 # The list query of a position: orders modified after one second before the anchor (strict,
-# so the anchor's own second is included) and before the window's end, in modified then ID
-# order, skipping the orders already read at the anchor's second.
+# so the anchor's own second is included) and before the window's end, from offset skip of the
+# anchor's second. Modified then ID order makes that offset stable: one UTC second is one
+# local second, so both of WooCommerce's order storages sort its orders by ID.
 def list_query(position: Position) -> dict[str, str]:
     return {
         "status": "any" if position.phase == "orders" else "trash",
@@ -487,31 +516,61 @@ def list_query(position: Position) -> dict[str, str]:
         "per_page": str(PAGE_ORDERS),
         "offset": str(position.skip),
         "modified_after": iso(position.anchor - timedelta(seconds=1)),
-        "modified_before": iso(position.until),
+        "modified_before": iso(window_end(position)),
         "dates_are_gmt": "true",
     }
 
 
-# Check that a list honours its query: every order inside the window, in modified order. A
-# store that ignores the filters (an older WooCommerce) would otherwise move the watermark past
-# orders it never sent.
+# Check that an answer honours its window: every order modified inside the window read. A store
+# that ignores the date filters (an older WooCommerce) would otherwise move the anchor past
+# orders it never sent. The order of the answer is not checked: it is not relied on.
 def check_order(position: Position, orders: Sequence[OrderRead]) -> None:
-    previous = position.anchor
+    end = window_end(position)
     for order in orders:
         modified = _whole(order.modified_at)
-        if modified < previous or modified >= position.until:
+        if modified < position.anchor or modified >= end:
             raise ProviderError(ErrorKind.PERMANENT, "unsupported_store")
-        previous = modified
 
 
-# The position after the given orders were read completely (in list order).
-def advance(position: Position, read: Sequence[OrderRead]) -> Position:
-    if not read:
-        return position
-    anchor = _whole(read[-1].modified_at)
-    same = sum(1 for order in read if _whole(order.modified_at) == anchor)
-    skip = position.skip + same if anchor == position.anchor else same
-    return Position(position.since, position.until, anchor, skip, position.pages, position.phase)
+def _seconds(value: timedelta) -> int:
+    return int(value.total_seconds())
+
+
+# The shorter window to read after an answer that was full: under an answer sorted by UTC (a
+# store on High-Performance Order Storage, or any hour its clocks do not repeat) the window up
+# to the latest second it holds is complete in one answer; an answer that is not sorted by UTC
+# halves the window instead, so the windows always shrink.
+def _shorter(position: Position, end: datetime, orders: Sequence[OrderRead]) -> int:
+    seconds = [_whole(order.modified_at) for order in orders]
+    if all(earlier <= later for earlier, later in zip(seconds, seconds[1:], strict=False)):
+        span = _seconds(max(seconds) - position.anchor)
+    else:
+        span = _seconds(end - position.anchor) // 2
+    return max(1, span)
+
+
+# The position after an answer whose orders were read in UTC then ID order (read, a prefix of
+# ordered). A read cut short by the refund budget continues with the rest of its last order's
+# second, read on its own; a full answer of one second continues at the next offset; otherwise
+# the window is complete and the next one starts at its end, over the rest of the run's window
+# when this one held fewer than half an answer.
+def _after(
+    position: Position,
+    end: datetime,
+    ordered: Sequence[OrderRead],
+    read: Sequence[OrderRead],
+    full: bool,
+) -> Position:
+    pages = position.pages + 1
+    if len(read) < len(ordered):
+        second = _whole(read[-1].modified_at)
+        same = sum(1 for order in read if _whole(order.modified_at) == second)
+        skip = position.skip + same if second == position.anchor else same
+        return replace(position, anchor=second, skip=skip, pages=pages)
+    if full:
+        return replace(position, skip=position.skip + len(read), pages=pages)
+    span = position.span if len(ordered) >= PAGE_ORDERS // 2 else 0
+    return replace(position, anchor=end, skip=0, pages=pages, span=span)
 
 
 # One read of the store's REST API: a resource under wc/v3 ("orders", "orders/12/refunds") and
@@ -524,23 +583,32 @@ def refunds_query() -> dict[str, str]:
 
 
 # One page of a run (sections 4 and 6), shared by the live adapter and the synthetic twin.
-# Orders: one anchored list of up to 100 orders, then the refunds of each order that lists
-# any, at most REFUND_READS reads within PAGE_SECONDS; the page ends at the last order whose
+# Orders: one list of the orders modified in the position's window. An answer of 100 orders
+# may not hold the whole window, so nothing of it is kept and a shorter window is read next
+# (one second alone is read on by offset). Otherwise the answer is the whole window, whatever
+# its order: its orders are read in UTC then ID order with the refunds of each order that lists
+# any, at most REFUND_READS reads within PAGE_SECONDS, and the page ends at the last order whose
 # refunds were all read. A refund is kept only when its order lists it, so a refund created
-# between the two reads waits for the order's next read. After RUN_PAGES order pages the run
-# ends at the last fully read order: the window's end becomes that order's second, which the
-# last page reports as complete. Then the trash of the same window is read, anchored the same
-# way, at most RUN_PAGES pages, and every trashed order becomes a deletion record. clock is a
-# monotonic clock in seconds.
+# between the two reads waits for the order's next read. After RUN_PAGES requests the run ends
+# at the anchor: the window's end becomes that second, which the last page reports as complete.
+# Then the trash of the same window is read the same way, at most RUN_PAGES requests, and every
+# trashed order becomes a deletion record. clock is a monotonic clock in seconds.
 def read_page(get: Get, position: Position, key: str, clock: Callable[[], float]) -> ProviderPage:
     started = clock()
+    end = window_end(position)
     orders = parse_orders(get("orders", list_query(position)))
     check_order(position, orders)
+    full = len(orders) == PAGE_ORDERS
     found: list[ProviderRecord] = []
     read: list[OrderRead] = []
-    if position.phase == "orders":
+    ordered = sorted(orders, key=lambda order: (_whole(order.modified_at), order.id))
+    if full and end - position.anchor > timedelta(seconds=1):
+        following = replace(
+            position, span=_shorter(position, end, orders), pages=position.pages + 1
+        )
+    elif position.phase == "orders":
         reads = 0
-        for order in orders:
+        for order in ordered:
             refunds = None
             if order.refund_ids:
                 spent = clock() - started
@@ -555,11 +623,11 @@ def read_page(get: Get, position: Position, key: str, clock: Callable[[], float]
                 reads += 1
             found.extend(records(order, refunds, key))
             read.append(order)
+        following = _after(position, end, ordered, read, full)
     else:
-        found = [deletion_record(order, key) for order in orders]
-        read = list(orders)
-    following = replace(advance(position, read), pages=position.pages + 1)
-    more = len(read) < len(orders) or len(orders) == PAGE_ORDERS
+        found = [deletion_record(order, key) for order in ordered]
+        following = _after(position, end, ordered, ordered, full)
+    more = following.anchor < position.until
     following_position: Position | None
     if more and following.pages < RUN_PAGES:
         following_position = following
@@ -610,7 +678,6 @@ __all__ = [
     "OrderRead",
     "Position",
     "RefundRead",
-    "advance",
     "authorize_url",
     "basic_auth",
     "check_order",
@@ -630,4 +697,5 @@ __all__ = [
     "sale_state",
     "store_key",
     "verify_signature",
+    "window_end",
 ]
