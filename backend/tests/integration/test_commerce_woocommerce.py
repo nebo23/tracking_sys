@@ -551,6 +551,10 @@ def test_store_deletions_are_marked_and_never_post(lab):
     lab.store.add_refund(
         STORE, 31, 3101, amount="10.00", created_at=now_utc() - timedelta(minutes=80)
     )
+    # A second refund of the same order, which the store keeps: only the deleted one is marked.
+    lab.store.add_refund(
+        STORE, 31, 3102, amount="5.00", created_at=now_utc() - timedelta(minutes=75)
+    )
     lab.order(33, gateway="stripe", total="60.00", minutes_ago=90)
     lab.order(32, gateway="paypal", total="40.00", minutes_ago=90)
     connection = lab.connect("owner_a", w.a, w.a1)
@@ -560,6 +564,7 @@ def test_store_deletions_are_marked_and_never_post(lab):
     assert lab.facts(connection) == {
         "order:31": "posted",
         "refund:3101": "posted",
+        "refund:3102": "posted",
         "order:33": "posted",
         "order:32": "held_authority",
     }
