@@ -2,8 +2,8 @@
 
 Prepared: 2026-12-06 under D-137 on `codex/spec-021a-wave-a-completion`. The branch starts at the head of `codex/spec-021a63-kashier` (`a886580`, PR 46), because D-137 and the A6.3 tracker rows exist only on that branch. Its pull request targets that branch. After PR 46 merged, this pull request (PR 47) was retargeted to `main` and merged under D-138 (section 7).
 
-**Wave A is not complete.**
-- A6.3 (Kashier) merged in PR 46 under D-138. Its counting stays gated until the owner's test-mode values (W7 of the [implementation prompt](implementation-prompt-021-wave-a-completion.md)).
+**Status on 2026-12-08 (D-141).** Every Wave A row is merged or deferred by the owner, and the [closing summary](closure-021-wave-a.md) (W8) lists them. Wave A closes when the closure's pull request merges.
+- A6.3 (Kashier) merged in PR 46 under D-138. Its counting stays gated. The gate (W7 of the [implementation prompt](implementation-prompt-021-wave-a-completion.md)) is deferred by the owner beyond Wave A (D-141 (1), section 8) and is built as its own unit when the owner sends the test-mode values.
 - A5 (ManyChat) and A6.4 (Paymob reads) are deferred by the owner beyond Wave A (D-139, section 8). They are not built. The pages that settle their contracts could not be read on 2026-12-06; their contracts and migrations stay approved in advance (D-138), and each unit resumes only on the owner's instruction, with the pages supplied then.
 - Section 4 asked for the decisions that the remaining follow-ups need. Merging this document approved none of them; section 7 records the owner's answers (D-138).
 
@@ -173,7 +173,8 @@ Each item gives a recommendation and an alternative. A migration number is alloc
 - **Kashier.** The Kashier test-mode experiment ([guide](../../docs/engineering/live-checks/kashier.md)), with no real payment.
 - **Sandbox checks.** Stripe and Whop in their sandboxes only ([Stripe](../../docs/engineering/live-checks/stripe.md), [Whop](../../docs/engineering/live-checks/whop.md)). A sandbox read lists nothing under Not counted, because test mode is decided first.
 - **Calendly.** The live check on the owner's free account (D-133 (2), [guide](../../docs/engineering/live-checks/calendly.md)).
-- **The native `tracking_sys`.** It moves only to migrations merged on `main`, after a verified backup, by the owner. `0046` is on `main` since PR 46 merged (D-138).
+- **The native `tracking_sys`.** It moves only to migrations merged on `main`, after a verified backup, by the owner. `0046` is on `main` since PR 46 merged (D-138), and `main`'s head is `0048_kept_funnel_reports` since PR 51.
+- **All open live checks** are listed in section 2 of the [closing summary](closure-021-wave-a.md).
 
 ## 7. The owner's answers (D-138, 2026-12-06)
 
@@ -190,3 +191,6 @@ The owner reviewed this request with Claude on 2026-12-06 and answered:
   - Under D-120 and D-136 both units count as explicitly deferred by the owner. W5 and W6 of the [implementation prompt](implementation-prompt-021-wave-a-completion.md) are not built, and WA-6 and WA-10 are not asked again in Wave A.
   - Their contracts and migrations stay approved in advance (D-138 (3)) but unbuilt. Each unit resumes only on the owner's instruction, with the documentation pages supplied then; a documented fact that changes an approved decision still goes back to the owner.
   - W2 (item 4.5) starts under D-138 (2). The Kashier gate (W7) still waits for the owner's test-mode values, and Wave A closes with W8 only when every Wave A row is merged or deferred by the owner.
+- **D-141 (2026-12-08).** The owner deferred the Kashier gate (W7) beyond Wave A, as A5 and A6.4 were, and started Wave B.
+  - A6.3 stays merged with every Kashier amount gated, and nothing posts for Kashier. The decision rule of section 3 of the [Kashier fact sheet](fact-sheet-021-a6-3-kashier.md) stays approved in advance (D-138), and W7 is built as its own unit, in a free pull-request slot, when the owner sends the test-mode values.
+  - W8 closes Wave A now: the [closing summary](closure-021-wave-a.md) lists every row, the open live checks and the open follow-ups.
