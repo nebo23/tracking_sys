@@ -26,7 +26,8 @@ Every run used the synthetic WooCommerce store, synthetic transports, loopback T
 | `86434b2` | Reserved `example.com` addresses in the address hint (found by the bundle check, section 6) |
 | `9ef00e0` | The deletion test gains a refund the store keeps (found by the mutation check, section 5) |
 | `f4efdf2`, `20ba255` | This evidence and the tracker row, then PR 53 named in both |
-| The commit that adds this row | The affected journeys and the tracker's browser journeys recorded, the fact sheet's state name corrected (`reconnect_required`) |
+| `0bf8e05` | The affected journeys and the tracker's browser journeys recorded, the fact sheet's state name corrected (`reconnect_required`) |
+| The commit that adds this row | The served build of the two failing Firefox runs recorded (section 4) |
 
 ## 2. Environment
 
@@ -59,7 +60,7 @@ Every run used the synthetic WooCommerce store, synthetic transports, loopback T
 | `build` and `build:check`, at `86434b2` | Passed: 164 files, 3,552 KiB. Only the existing chunk-size warning. The bundle check found no secret, key, token or backend setting |
 | Journey 28 (stores), Chromium and Firefox, at `31c04f8` and again at `86434b2` | 2 of 2 in each browser, each time: the Shopify case and the new WooCommerce case |
 | Journey 10 (accessibility), `--trace off`, at `86434b2` | Chromium 22 of 22. Firefox 22 of 22, including the 10 Arabic cases |
-| The affected journeys 13, 14, 19, 22, 29, 30 and 31 at `20ba255`: the connect and disconnect flows and the provider lists that B1.2 extends | Chromium 10 of 10. Firefox 10 of 10 in the last two of four runs; see below |
+| The affected journeys 13, 14, 19, 22, 29, 30 and 31 at `20ba255`: the connect and disconnect flows and the provider lists that B1.2 extends | Chromium 10 of 10. Firefox 10 of 10 in the last two of four runs. The first two served an application that this branch does not build; see below |
 
 **Journey 28's WooCommerce case.** An owner:
 - connects a store by its address, after an `http` address is refused, by typing `HTTPS://HOST:443/shop/`, which is normalized;
@@ -70,13 +71,18 @@ Every run used the synthetic WooCommerce store, synthetic transports, loopback T
 - turns the webhook off, after which the old secret answers 401;
 - disconnects, with the text that asks to revoke the key in WooCommerce. The teardown counts one disconnected connection.
 
-**The affected journeys in Firefox.** The same seven files ran four times at `20ba255`, with no file changed between the runs:
+**The affected journeys in Firefox.** The same seven files ran four times at `20ba255`, with no committed file changed between the runs:
 - The first two runs failed all 10 cases, each at its first page. After `/auth/me` and `/agencies` answered 200, the page showed the router's error page ("Something went wrong!"). The error was logged as an object and was not captured.
 - Between those runs, journey 13 alone passed 3 of 3.
 - The third run, with a console listener added to journey 13 for that run only, passed 10 of 10.
 - The fourth run, on the clean tree, passed 10 of 10.
 
-The cause of the first two runs was not found. It is recorded here for the review.
+The application served in the first two runs was not built from this branch:
+- The retained trace of the first case lists `index-D1SV-waJ.js`, `providers-Cg1F1R-n.js` and `ClientsPage-Co_JDKE6.js`.
+- This branch's build is deterministic. Two builds of the same tree with the stack's settings (`VITE_API_ORIGIN`, `VITE_BILLING=true`, `VITE_GOOGLE_SIGN_IN=false`, `VITE_SYNTHETIC_PROVIDERS=true`) gave the same 163 files. They include `index-VxfwSkJh.js`, `providers-Kwh0axph.js` and `ClientsPage-B-Wjkc-s.js`. Of the 27 files in the trace, 22 are not among them. The 5 shared are the stylesheet, a font, the bundler runtime and two small modules (`initials`, `sort`).
+- A later run of journey 13 with its trace kept served exactly those names and passed.
+
+The API answers in the trace (`/auth/me`, `/agencies`) were normal. The stack starts `vite preview` with `--strictPort`, but its readiness wait accepts any server that answers on port 5183, even if its own preview has not yet stopped with an error. The likely cause is therefore another application served on port 5183 during those runs; which one was not found. Nothing listened on the journey ports afterwards. A readiness check that confirms the stack's own build is a follow-up for the test support, outside B1.2.
 
 **Intermittent cases (D-141 prompt).** Journey 10 in Firefox, Arabic included, passed 22 of 22 in one run. `test_a42_05` (`test_gohighlevel.py`) passed in integration batch 11. Neither failed in this unit.
 
