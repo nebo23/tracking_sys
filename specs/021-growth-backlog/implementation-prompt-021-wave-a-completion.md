@@ -207,6 +207,8 @@ Add an owner live-check guide, in Paymob's test mode only. A fact that changes t
 
 ### W7: opening the Kashier gate (when the owner's experiment values arrive)
 
+**Deferred by the owner (D-141 (1)); not built.** On 2026-12-08 the owner deferred the Kashier gate beyond Wave A, as A5 and A6.4 were. A6.3 stays merged with every Kashier amount gated, and nothing posts for Kashier. The text below stays approved in advance (D-138) and is kept for when the owner sends the test-mode values: W7 is then built as its own unit, in a free pull-request slot.
+
 Branch `codex/spec-021a63-kashier-gate`. Its migration is approved in advance (D-138), for example `kashier` in `valid_intake` and a sealed Secret Key.
 
 **The values.** Record the owner's values in section 2 of the [fact sheet](fact-sheet-021-a6-3-kashier.md), without any key, card or payload.
@@ -228,7 +230,7 @@ A value outside the rule's table, or a change that the rule does not cover, is a
 
 ### W8: closing Wave A
 
-Branch `codex/spec-021a-wave-a-closure`. Documents only.
+Branch `codex/spec-021a-wave-a-closure`. Documents only. Built under D-141 (1) on 2026-12-08: the [closing summary](closure-021-wave-a.md) lists every Wave A row, the open live checks and the open follow-ups. D-141 (2) is the owner's instruction that starts Wave B. Merged in PR 52 under D-131 after its [merge review](merge-review-021-wave-a-closure.md), which closed Wave A.
 
 When W1 to W7 are merged, or the owner has explicitly deferred an item:
 - update the tracker, so that every Wave A row is merged or deferred;
