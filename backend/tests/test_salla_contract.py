@@ -65,6 +65,7 @@ def salla_order(
     slug: object = "completed",
     method: object = "credit_card",
     currency: object = "SAR",
+    zone: str = "Asia/Riyadh",
 ) -> dict[str, object]:
     return {
         "id": order_id,
@@ -72,7 +73,7 @@ def salla_order(
         "status": {"id": 1, "name": "Synthetic status", "slug": slug},
         "payment_method": method,
         "total": {"amount": 115, "currency": currency},
-        "date": salla_date(created),
+        "date": salla_date(created, zone),
         "customer": {"first_name": "Synthetic", "email": "buyer@example.invalid"},
         "items": [{"name": "Synthetic item"}],
     }
@@ -93,11 +94,11 @@ def listing(orders: list[dict], current: int, pages: int) -> dict[str, object]:
     }
 
 
-def details(order_id: int, updated: datetime) -> dict[str, object]:
+def details(order_id: int, updated: datetime, zone: str = "Asia/Riyadh") -> dict[str, object]:
     return {
         "status": 200,
         "success": True,
-        "data": {"id": order_id, "updated_at": salla_date(updated)},
+        "data": {"id": order_id, "updated_at": salla_date(updated, zone)},
     }
 
 
@@ -461,8 +462,10 @@ def test_list_queries_follow_the_pass_mode():
 class Script:
     """A Merchant API answering list pages and order details from fixed tables."""
 
-    def __init__(self, pages: dict[int, dict], updated: dict[int, datetime]) -> None:
-        self.pages, self.updated, self.calls = pages, updated, []
+    def __init__(
+        self, pages: dict[int, dict], updated: dict[int, datetime], zone: str = "Asia/Riyadh"
+    ) -> None:
+        self.pages, self.updated, self.zone, self.calls = pages, updated, zone, []
 
     def __call__(self, resource: str, query) -> object:
         self.calls.append((resource, dict(query)))
@@ -472,7 +475,7 @@ class Script:
         assert dict(query) == {"format": "light"}
         if order_id not in self.updated:
             raise ProviderError(ErrorKind.PERMANENT, "not_found")
-        return details(order_id, self.updated[order_id])
+        return details(order_id, self.updated[order_id], self.zone)
 
 
 def orders_between(first: int, count: int, created: datetime) -> list[dict]:
@@ -662,6 +665,65 @@ def test_a_backfill_ends_where_its_bound_stops_it_or_fails_without_progress():
     with pytest.raises(ProviderError) as refused:
         api.read_page(Script({api.RUN_PAGES: listing(margin, api.RUN_PAGES, 80)}, {}), start, NOW)
     assert code(refused.value) == (ErrorKind.PERMANENT, "backlog_too_large")
+
+
+# A zone whose clocks go back (evidence section 8) ----------------------------------------------
+#
+# Salla's dates are wall times with a named zone, and the pages show only Asia/Riyadh, which
+# keeps one offset all year. Cairo's clocks went back at 2026-10-30 00:00 local (21:00 UTC), so
+# 23:00 to 24:00 local on 2026-10-29 happened twice. A wall time of that hour does not say which
+# time it was, and the reader reads it as the first (fold 0). These cases pin the current
+# behavior, which is a finding for the owner, not the intended end state:
+# - a list sorted by local time stays in order, and an order of the second pass is an hour early;
+# - a list sorted by the true instant looks out of order, and the read fails (unsupported_order).
+
+CAIRO = "Africa/Cairo"
+SECOND_PASS = datetime(2026, 10, 29, 21, 50, tzinfo=UTC)  # 23:50 local, after the change
+FIRST_PASS = datetime(2026, 10, 29, 20, 55, tzinfo=UTC)  # 23:55 local, before it
+
+
+@pytest.mark.parametrize("by_instant", [True, False])
+def test_an_hourly_pass_across_a_repeated_hour(by_instant):
+    upper, lower = (SECOND_PASS, FIRST_PASS) if by_instant else (FIRST_PASS, SECOND_PASS)
+    script = Script(
+        {
+            1: listing(orders_between(60, 30, NOW), 1, 2),
+            2: listing(orders_between(30, 30, NOW), 2, 2),
+        },
+        {31: upper, 1: lower},
+        CAIRO,
+    )
+    first = api.read_page(script, api.first_position(None, None, NOW, STORE), NOW)
+    following = api.decode_position(first.next_cursor or "")
+    if by_instant:
+        with pytest.raises(ProviderError) as refused:
+            api.read_page(script, following, NOW + timedelta(seconds=2))
+        assert code(refused.value) == (ErrorKind.PERMANENT, "unsupported_order")
+        return
+    last = api.read_page(script, following, NOW + timedelta(seconds=2))
+    assert {record.observed_at for record in last.records} == {SECOND_PASS - timedelta(hours=1)}
+
+
+@pytest.mark.parametrize("by_instant", [True, False])
+def test_a_backfill_across_a_repeated_hour(by_instant):
+    since, until = datetime(2026, 10, 28, tzinfo=UTC), datetime(2026, 10, 31, tzinfo=UTC)
+    earliest = datetime(2026, 10, 29, 20, 40, tzinfo=UTC)
+    sequence = (
+        [(3, SECOND_PASS), (2, FIRST_PASS)] if by_instant else [(2, FIRST_PASS), (3, SECOND_PASS)]
+    )
+    orders = [salla_order(order_id, created, zone=CAIRO) for order_id, created in sequence]
+    orders.append(salla_order(1, earliest, zone=CAIRO))
+    script = Script({1: listing(orders, 1, 1)}, {})
+    position = api.first_position(since, until, NOW, STORE)
+    if by_instant:
+        with pytest.raises(ProviderError) as refused:
+            api.read_page(script, position, NOW)
+        assert code(refused.value) == (ErrorKind.PERMANENT, "unsupported_order")
+        return
+    page = api.read_page(script, position, NOW)
+    created = {record.provider_object_id: record.observed_at for record in page.records}
+    assert created["salla:order:3"] == SECOND_PASS - timedelta(hours=1)
+    assert created["salla:order:2"] == FIRST_PASS
 
 
 # The live adapter --------------------------------------------------------------------------
