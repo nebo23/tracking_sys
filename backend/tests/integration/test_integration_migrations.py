@@ -78,7 +78,11 @@ def test_0023_and_0024_privileges(db):
         },
         "booking_events": {"booking_id"},
         "crm_stage_rules": {"outcome", "status", "updated_at"},
+        # W4 (0047): the conversion of a plain deal ID to its key; crm_deals_ref_guard refuses
+        # every other change of these two columns.
         "crm_deals": {
+            "deal_key",
+            "deal_ref",
             "pipeline",
             "stage",
             "previous_stage",
@@ -99,7 +103,7 @@ def test_0023_and_0024_privileges(db):
         "bookings": {"client_id", "provider", "first_received_at"},
         "booking_events": {"ref", "kind", "occurred_at"},
         "crm_stage_rules": {"pipeline", "stage", "client_id"},
-        "crm_deals": {"deal_ref", "source_id", "client_id"},
+        "crm_deals": {"source_id", "client_id"},
     }
     for table, columns in allowed.items():
         for column in columns:

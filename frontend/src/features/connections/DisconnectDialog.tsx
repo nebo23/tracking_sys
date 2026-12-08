@@ -11,7 +11,7 @@ import { FormDialog } from '@/components/FormDialog';
 import { ErrorNotice } from '@/components/Notice';
 
 import { connectionErrors } from './errors';
-import { isStore } from './providers';
+import { isKeyStore, isStore } from './providers';
 
 interface DisconnectDialogProps {
   agencyId: string;
@@ -25,7 +25,9 @@ interface DisconnectDialogProps {
 /**
  * Disconnecting stops the reading now and removes what was stored, and it cannot be undone. So
  * it is asked twice: the dialog says what happens, and the person ticks that they understand. A
- * store's disconnect also erases its sales and refunds and recalculates attribution (D-118 A4).
+ * store's disconnect also erases its sales and refunds and recalculates attribution (D-118 A4). A
+ * WooCommerce store keeps the read key it gave Connect until someone revokes it in WooCommerce
+ * (021-B1.2), so its dialog says where.
  */
 export function DisconnectDialog({ agencyId, clientId, connection, name, onClose }: DisconnectDialogProps) {
   const queryClient = useQueryClient();
@@ -71,6 +73,11 @@ export function DisconnectDialog({ agencyId, clientId, connection, name, onClose
       <p>
         <FormattedMessage id={isStore(connection.provider) ? 'connections.disconnect.storeText' : 'connections.disconnect.text'} />
       </p>
+      {isKeyStore(connection.provider) ? (
+        <p>
+          <FormattedMessage id="connections.disconnect.storeKey" />
+        </p>
+      ) : null}
       <ErrorNotice message={problem} />
       <div className="c-field">
         <Checkbox

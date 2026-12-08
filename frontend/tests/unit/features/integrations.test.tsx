@@ -1,13 +1,19 @@
+import { readFileSync } from 'node:fs';
+
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { preferences } from '@/app/preferences';
 import { pendingConnection } from '@/features/connections/pendingConnection';
+import { paymentReasons, readReasons, refusalReasons } from '@/features/integrations/shared';
+import { messages } from '@/i18n';
 import { goTo } from '@/lib/browser';
 
 import { enter, everythingStored } from '../support/actions';
 import { agency, asRole, client, connection, fakeApi, json, refused, withClients } from '../support/api';
 import { forgetEverything, openApp } from '../support/app';
+import { inRepository } from '../support/files';
 
 // Leaving the application for a provider is recorded instead of done.
 vi.mock('@/lib/browser', async (original) => ({ ...(await original<typeof import('@/lib/browser')>()), goTo: vi.fn() }));
@@ -49,6 +55,10 @@ const destination = {
   actions: { update: true },
   ...stamp,
 };
+// W1 (D-138 4.4): the delivery counts of a payment source; nothing arrived in the window.
+const noDeliveries = { days: 30, outcomes: { stored: 0, duplicate: 0, not_posted: 0, unmapped: 0, test_mode: 0 }, reasons: [] };
+// W4 (D-138 4.9): the delivery counts of an integration source; nothing arrived in the window.
+const noIntegrationDeliveries = { days: 30, outcomes: { applied: 0, ignored: 0, invalid: 0 }, reasons: [] };
 const delivery = (given: Record<string, unknown> = {}) => ({
   id: 'a7777777-7777-4777-8777-777777777777',
   destination_id: destination.id,
@@ -76,7 +86,9 @@ type Routes = Parameters<typeof fakeApi>[0];
 const serving = (more: Routes = {}): Routes => ({
   ...withClients([client], { [client.id]: [dataset] }),
   [`GET ${base}/payment-sources`]: json(200, [paymob]),
+  [`GET ${base}/payment-sources/${paymob.id}/delivery-counts`]: json(200, noDeliveries),
   [`GET ${base}/integration-sources`]: json(200, [calcom]),
+  [`GET ${base}/integration-sources/${calcom.id}/delivery-counts`]: json(200, noIntegrationDeliveries),
   [`GET ${base}/bookings`]: json(200, { totals: { requested: 1, scheduled: 6, cancelled: 2, rejected: 0, completed: 9, linked: 4 }, bookings: [] }),
   [`GET ${base}/crm/stage-rules`]: json(200, [rule]),
   [`GET ${base}/crm/deals`]: json(200, { totals: { open: 12, won_verified: 3, won_unverified: 1, lost: 5 }, deals: [], has_more: false, next_after: null }),
@@ -96,6 +108,11 @@ const serving = (more: Routes = {}): Routes => ({
 const tab = async (user: UserEvent, name: string) => user.click(await screen.findByRole('tab', { name }));
 const card = async (title: string) => within((await screen.findByRole('heading', { name: title, level: 2 })).closest('section') as HTMLElement);
 const rowOf = async (text: string) => within((await screen.findByText(text, { selector: '.c-table__primary' })).closest('tr') as HTMLElement);
+/** The lines under Not counted of a read-back summary: each reason with its count (O-4, D-136). */
+const notCounted = (scope: ReturnType<typeof within>) => {
+  const list = scope.getByText('Not counted').nextElementSibling as HTMLElement;
+  return [...list.querySelectorAll('dt')].map((term) => [term.textContent, term.nextElementSibling?.textContent]);
+};
 const menuOf = async (user: UserEvent, row: ReturnType<typeof within>, name: string) => {
   await user.click(row.getByRole('button', { name: `Actions for ${name}` }));
   return within(await screen.findByRole('menu'));
@@ -128,6 +145,7 @@ describe('the integrations of a client', () => {
     await tab(user, 'Meta conversions');
     expect(await screen.findByText('Olive pixel')).toBeInTheDocument();
     for (const list of ['payment-sources', 'integration-sources', 'crm/stage-rules', 'whatsapp-numbers']) expect(server.sent(`GET ${base}/${list}`), list).toHaveLength(0);
+    expect(server.requests.filter((request) => request.path.endsWith('/delivery-counts'))).toHaveLength(0);
   });
 });
 
@@ -654,6 +672,8 @@ describe('a ClickFunnels source (021-A3.3)', () => {
     expect(await sourcesCard.findByText('Webinar opt-in')).toBeInTheDocument();
     expect(sourcesCard.getByText('42')).toBeInTheDocument();
     expect(sourcesCard.getByText('77')).toBeInTheDocument();
+    // D-138 4.6: no ClickFunnels order source; its sales count through the processor's source.
+    expect(sourcesCard.getByText(/ClickFunnels sales are counted through the payment source that processed them, for example a Stripe source\./)).toBeInTheDocument();
     await tab(user, 'Bookings and CRM');
     const bookings = await card('Booking and CRM sources');
     expect(await bookings.findByText('Bookings')).toBeInTheDocument();
@@ -927,7 +947,18 @@ describe('Stripe payments (021-A6.1)', () => {
     const server = fakeApi(
       serving({
         [`GET ${base}/payment-sources`]: json(200, [paymob, stripe]),
-        [reconcile]: json(200, { charges: 4, refunds: 1, disputes: 2, outcomes: { stored: 4, duplicate: 1, not_posted: 2, unmapped: 0, test_mode: 0 }, truncated: false, deferred: false }),
+        [reconcile]: json(200, {
+          charges: 4,
+          refunds: 1,
+          disputes: 2,
+          outcomes: { stored: 4, duplicate: 1, not_posted: 2, unmapped: 0, test_mode: 0 },
+          reasons: [
+            { outcome: 'not_posted', reason: 'authorization', count: 1 },
+            { outcome: 'not_posted', reason: 'dispute_held', count: 1 },
+          ],
+          truncated: false,
+          deferred: false,
+        }),
       }),
     );
     const user = userEvent.setup();
@@ -942,6 +973,37 @@ describe('Stripe payments (021-A6.1)', () => {
     await user.click(menu.getByRole('menuitem', { name: 'Read the last 30 days' }));
     await waitFor(() => expect(server.sent(reconcile)[0]?.body).toEqual({ days: 30 }));
     expect(await source.findByText('4 charges, 1 refund and 2 disputes read: 4 new, 1 already recorded, 0 in test mode.')).toBeInTheDocument();
+    // O-4 (D-136): what was not counted and why. Authorized and disputed payments are expected states.
+    expect(notCounted(source)).toEqual([
+      ['Authorized, not captured', '1'],
+      ['Disputes still open', '1'],
+    ]);
+    expect(source.getByText('Read from Stripe').closest('.c-banner')).toHaveClass('c-banner--success');
+  });
+
+  it('warns when the read met objects it could not map, and says which (O-4)', async () => {
+    const reconcile = `POST ${base}/payment-sources/${stripe.id}/reconcile`;
+    fakeApi(
+      serving({
+        [`GET ${base}/payment-sources`]: json(200, [stripe]),
+        [reconcile]: json(200, {
+          charges: 1,
+          refunds: 1,
+          disputes: 0,
+          outcomes: { stored: 1, duplicate: 0, not_posted: 0, unmapped: 1, test_mode: 0 },
+          reasons: [{ outcome: 'unmapped', reason: 'invalid_parent', count: 1 }],
+          truncated: false,
+          deferred: false,
+        }),
+      }),
+    );
+    const user = userEvent.setup();
+    openApp(page);
+    const source = within((await screen.findByRole('heading', { name: 'Online store', level: 3 })).closest('article') as HTMLElement);
+    await user.click((await menuOf(user, source, 'Online store')).getByRole('menuitem', { name: 'Read the last 30 days' }));
+    expect(await source.findByText('1 charge, 1 refund and 0 disputes read: 1 new, 0 already recorded, 0 in test mode.')).toBeInTheDocument();
+    expect(source.getByText('Read from Stripe').closest('.c-banner')).toHaveClass('c-banner--warning');
+    expect(notCounted(source)).toEqual([['Refunds or disputes that name no payment', '1']]);
   });
 
   it('says when Stripe refuses the restricted key', async () => {
@@ -1064,7 +1126,16 @@ describe('Whop payments (021-A6.2)', () => {
     const server = fakeApi(
       serving({
         [`GET ${base}/payment-sources`]: json(200, [paymob, whop, sandbox]),
-        [reconcile]: json(200, { charges: 0, refunds: 0, disputes: 0, payments: 3, outcomes: { stored: 2, duplicate: 1, not_posted: 0, unmapped: 0, test_mode: 0 }, truncated: false, deferred: false }),
+        [reconcile]: json(200, {
+          charges: 0,
+          refunds: 0,
+          disputes: 0,
+          payments: 3,
+          outcomes: { stored: 2, duplicate: 1, not_posted: 0, unmapped: 0, test_mode: 0 },
+          reasons: [],
+          truncated: false,
+          deferred: false,
+        }),
       }),
     );
     const user = userEvent.setup();
@@ -1081,6 +1152,43 @@ describe('Whop payments (021-A6.2)', () => {
     await user.click(menu.getByRole('menuitem', { name: 'Read the last 30 days' }));
     await waitFor(() => expect(server.sent(reconcile)[0]?.body).toEqual({ days: 30 }));
     expect(await source.findByText('3 payments read: 2 new, 1 already recorded, 0 from the sandbox.')).toBeInTheDocument();
+    // Nothing was left out, so nothing is listed as not counted.
+    expect(source.queryByText('Not counted')).toBeNull();
+    expect(source.getByText('Read from Whop').closest('.c-banner')).toHaveClass('c-banner--success');
+  });
+
+  it('says why payments were not counted, and warns when they belong to another business (O-4)', async () => {
+    const reconcile = `POST ${base}/payment-sources/${whop.id}/reconcile`;
+    fakeApi(
+      serving({
+        [`GET ${base}/payment-sources`]: json(200, [whop]),
+        [reconcile]: json(200, {
+          charges: 0,
+          refunds: 0,
+          disputes: 0,
+          payments: 4,
+          outcomes: { stored: 0, duplicate: 0, not_posted: 0, unmapped: 4, test_mode: 0 },
+          reasons: [
+            { outcome: 'unmapped', reason: 'account_mismatch', count: 3 },
+            { outcome: 'unmapped', reason: 'reason_added_later', count: 1 },
+          ],
+          truncated: false,
+          deferred: false,
+        }),
+      }),
+    );
+    const user = userEvent.setup();
+    openApp(page);
+    const source = await article('Course sales');
+    await user.click((await menuOf(user, source, 'Course sales')).getByRole('menuitem', { name: 'Read the last 30 days' }));
+    expect(await source.findByText('4 payments read: 0 new, 0 already recorded, 0 from the sandbox.')).toBeInTheDocument();
+    expect(source.getByText('Read from Whop').closest('.c-banner')).toHaveClass('c-banner--warning');
+    expect(notCounted(source)).toEqual([
+      ["Payments of another business: check this source's business ID", '3'],
+      ['reason_added_later', '1'],
+    ]);
+    // A code without a sentence yet is shown as it is.
+    expect(source.getByText('reason_added_later')).toHaveClass('u-mono');
   });
 
   it('says when Whop refuses the API key', async () => {
@@ -1149,5 +1257,437 @@ describe('Whop payments (021-A6.2)', () => {
     await user.click(dialog.getByRole('button', { name: 'Replace' }));
     await waitFor(() => expect(server.sent(route)[0]?.body).toEqual({ api_key: key }));
     expect(cached(queryClient)).not.toContain(key);
+  });
+});
+
+describe('Kashier payments (021-A6.3)', () => {
+  const key = 'kashier-synthetic-payment-key-0001';
+  const kashier = {
+    id: 'abbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    provider: 'kashier',
+    region: 'egypt',
+    name: 'Kashier shop',
+    status: 'active',
+    callback_path: `/payments/kashier/callback/ppk_${'K'.repeat(43)}`,
+    live_integration_ids: [],
+    account_ref: 'MID-12345-678',
+    environment: 'live',
+    ...stamp,
+  };
+  const testMode = {
+    ...kashier,
+    id: 'abbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbc',
+    name: 'Kashier tests',
+    environment: 'test',
+    callback_path: `/payments/kashier/callback/ppk_${'T'.repeat(43)}`,
+  };
+  const article = async (name: string) => within((await screen.findByRole('heading', { name, level: 3 })).closest('article') as HTMLElement);
+
+  it('adds a source bound to a declared merchant and mode, keeps no key, and says that no amount counts yet', async () => {
+    const route = `POST ${base}/payment-sources/kashier`;
+    const server = fakeApi(serving({ [route]: json(201, testMode) }));
+    const user = userEvent.setup();
+    const { queryClient } = openApp(page);
+    const kashierCard = await card('Kashier payments');
+    expect(await kashierCard.findByText('No Kashier source yet')).toBeInTheDocument();
+    // The gate (D-136 (4)) is stated on the card itself, before any source exists.
+    expect(kashierCard.getByText('Amounts are not counted yet')).toBeInTheDocument();
+    expect(kashierCard.getByText(/payments received before then may never be counted\./)).toBeInTheDocument();
+    await user.click(kashierCard.getByRole('button', { name: 'Add Kashier source' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add Kashier source' }));
+    expect(dialog.getByRole('radio', { name: /^Test mode/ })).toBeChecked();
+    expect(dialog.getByText(/Kashier's events carry neither, so Connect cannot check them\./)).toBeInTheDocument();
+    expect(dialog.getByText(/It is not the Secret Key\./)).toBeInTheDocument();
+    await enter(user, dialog.getByLabelText('Name'), 'Kashier tests');
+    await enter(user, dialog.getByLabelText('Merchant ID'), 'mid-12345');
+    await enter(user, dialog.getByLabelText('Payment API Key'), 'short');
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    expect(await dialog.findByText('Enter the merchant ID that starts with MID-.')).toBeInTheDocument();
+    expect(dialog.getByText('Paste the Payment API Key: 8 to 256 characters without spaces.')).toBeInTheDocument();
+    expect(server.sent(route)).toHaveLength(0);
+    await user.clear(dialog.getByLabelText('Merchant ID'));
+    await enter(user, dialog.getByLabelText('Merchant ID'), 'MID-12345-678');
+    await user.clear(dialog.getByLabelText('Payment API Key'));
+    await enter(user, dialog.getByLabelText('Payment API Key'), key);
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    await waitFor(() =>
+      expect(server.sent(route)[0]?.body).toEqual({ name: 'Kashier tests', merchant_id: 'MID-12345-678', mode: 'test', payment_api_key: key, confirm_no_overlap: false }),
+    );
+    const setup = within(await screen.findByRole('dialog', { name: 'Set up Kashier tests in Kashier' }));
+    expect(setup.getByRole('textbox', { name: 'Callback address' })).toHaveValue(`http://127.0.0.1:8000${testMode.callback_path}`);
+    expect(setup.getByText(/in test mode, add a webhook with this address for the events/)).toBeInTheDocument();
+    expect(setup.getByText('pay, refund')).toBeInTheDocument();
+    expect(setup.getByText(/counts no amount until the amount unit is confirmed\. A partial refund matches no webhook subscription in Kashier\./)).toBeInTheDocument();
+    expect(cached(queryClient)).not.toContain(key);
+    expect(everythingStored()).not.toContain(key);
+  });
+
+  it('asks to confirm that a store does not record the same payments when the API asks', async () => {
+    let answers = 0;
+    const route = `POST ${base}/payment-sources/kashier`;
+    const server = fakeApi(serving({ [route]: () => (answers++ === 0 ? refused(409, 'overlap_confirmation_required') : json(201, kashier)) }));
+    const user = userEvent.setup();
+    openApp(page);
+    await user.click(await (await card('Kashier payments')).findByRole('button', { name: 'Add Kashier source' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add Kashier source' }));
+    await enter(user, dialog.getByLabelText('Name'), 'Kashier shop');
+    await enter(user, dialog.getByLabelText('Merchant ID'), 'MID-12345-678');
+    await user.click(dialog.getByRole('radio', { name: /^Live/ }));
+    await enter(user, dialog.getByLabelText('Payment API Key'), key);
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    const confirm = await dialog.findByRole('checkbox');
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    expect(server.sent(route)).toHaveLength(1);
+    await user.click(confirm);
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    await waitFor(() => expect(server.sent(route)[1]?.body).toMatchObject({ mode: 'live', confirm_no_overlap: true }));
+  });
+
+  it('lists live and test sources with the merchant as entered, and offers no read-back', async () => {
+    fakeApi(serving({ [`GET ${base}/payment-sources`]: json(200, [paymob, kashier, testMode]) }));
+    const user = userEvent.setup();
+    openApp(page);
+    const live = await article('Kashier shop');
+    expect(live.getByText('MID-12345-678')).toBeInTheDocument();
+    expect(live.getByText(/, as entered/)).toBeInTheDocument();
+    expect(live.getByText('Live')).toBeInTheDocument();
+    expect(live.getByText('Receiving')).toBeInTheDocument();
+    expect(live.getByRole('textbox', { name: 'Callback address' })).toHaveValue(`http://127.0.0.1:8000${kashier.callback_path}`);
+    expect((await article('Kashier tests')).getByText('Test mode: tests only')).toBeInTheDocument();
+    const menu = await menuOf(user, live, 'Kashier shop');
+    // Nothing in this unit reads Kashier (fact sheet section 4).
+    expect(menu.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['How to set up', 'Replace key', 'Rename', 'Turn off']);
+    await user.keyboard('{Escape}');
+    // Each card lists only its own provider's sources.
+    expect((await card('Paymob payments')).queryByText('Kashier shop')).toBeNull();
+    expect((await card('Kashier payments')).queryByText('Online shop')).toBeNull();
+  });
+
+  it('replaces the Payment API Key and keeps none of it', async () => {
+    const route = `PUT ${base}/payment-sources/${kashier.id}/kashier-key`;
+    const server = fakeApi(serving({ [`GET ${base}/payment-sources`]: json(200, [kashier]), [route]: json(200, kashier) }));
+    const user = userEvent.setup();
+    const { queryClient } = openApp(page);
+    const source = await article('Kashier shop');
+    await user.click((await menuOf(user, source, 'Kashier shop')).getByRole('menuitem', { name: 'Replace key' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Replace the Payment API Key of Kashier shop' }));
+    expect(dialog.getByText(/The current key keeps working for 24 hours/)).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Replace key' }));
+    expect(await dialog.findByText('This field is needed.')).toBeInTheDocument();
+    expect(server.sent(route)).toHaveLength(0);
+    await enter(user, dialog.getByLabelText('Payment API Key'), key);
+    await user.click(dialog.getByRole('button', { name: 'Replace key' }));
+    await waitFor(() => expect(server.sent(route)[0]?.body).toEqual({ payment_api_key: key }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Replace the Payment API Key of Kashier shop' })).toBeNull());
+    expect(cached(queryClient)).not.toContain(key);
+    expect(everythingStored()).not.toContain(key);
+  });
+
+  it('asks before turning a source off, and about a store when it turns on again', async () => {
+    let on = true;
+    let answers = 0;
+    const route = `PATCH ${base}/payment-sources/${kashier.id}`;
+    const server = fakeApi(
+      serving({
+        [`GET ${base}/payment-sources`]: () => json(200, [on ? kashier : { ...kashier, status: 'disabled' }]),
+        [route]: (request) => {
+          const body = request.body as { status: string };
+          if (body.status === 'disabled') {
+            on = false;
+            return json(200, { ...kashier, status: 'disabled' });
+          }
+          if (answers++ === 0) return refused(409, 'overlap_confirmation_required');
+          on = true;
+          return json(200, kashier);
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    openApp(page);
+    const source = await article('Kashier shop');
+    await user.click((await menuOf(user, source, 'Kashier shop')).getByRole('menuitem', { name: 'Turn off' }));
+    const off = within(await screen.findByRole('alertdialog', { name: 'Turn Kashier shop off?' }));
+    expect(off.getByText("Kashier's events to this source stop being recorded and are refused.")).toBeInTheDocument();
+    await user.click(off.getByRole('button', { name: 'Turn off' }));
+    await waitFor(() => expect(server.sent(route)[0]?.body).toEqual({ status: 'disabled', confirm_no_overlap: false }));
+    expect(await source.findByText('Off')).toBeInTheDocument();
+    await user.click((await menuOf(user, source, 'Kashier shop')).getByRole('menuitem', { name: 'Turn on' }));
+    const ask = within(await screen.findByRole('alertdialog', { name: 'Turn Kashier shop on?' }));
+    await user.click(ask.getByRole('button', { name: 'Confirm and turn on' }));
+    await waitFor(() => expect(server.sent(route)).toHaveLength(3));
+    expect(server.sent(route).map((request) => request.body)).toEqual([
+      { status: 'disabled', confirm_no_overlap: false },
+      { status: 'active', confirm_no_overlap: false },
+      { status: 'active', confirm_no_overlap: true },
+    ]);
+    expect(await source.findByText('Receiving')).toBeInTheDocument();
+  });
+});
+
+describe('the deliveries of a payment source (W1, D-138 4.3 and 4.4)', () => {
+  const stripe = {
+    id: 'acccccc1-cccc-4ccc-8ccc-cccccccccccc',
+    provider: 'stripe',
+    region: 'global',
+    name: 'Online store',
+    status: 'active',
+    callback_path: `/payments/stripe/callback/ppk_${'S'.repeat(43)}`,
+    live_integration_ids: [],
+    account_ref: null,
+    environment: null,
+    ...stamp,
+  };
+  const kashier = {
+    id: 'acccccc2-cccc-4ccc-8ccc-cccccccccccc',
+    provider: 'kashier',
+    region: 'egypt',
+    name: 'Kashier shop',
+    status: 'active',
+    callback_path: `/payments/kashier/callback/ppk_${'K'.repeat(43)}`,
+    live_integration_ids: [],
+    account_ref: 'MID-12345-678',
+    environment: 'live',
+    ...stamp,
+  };
+  const countsOf = (id: string) => `GET ${base}/payment-sources/${id}/delivery-counts`;
+  const counts = (outcomes: Partial<(typeof noDeliveries)['outcomes']>, reasons: Array<{ outcome: string; reason: string; count: number }> = []) => ({
+    days: 30,
+    outcomes: { ...noDeliveries.outcomes, ...outcomes },
+    reasons,
+  });
+  const sourceOf = async (name: string) => within((await screen.findByRole('heading', { name, level: 3 })).closest('article') as HTMLElement);
+  const lines = (group: HTMLElement) => [...group.querySelectorAll('dt')].map((term) => [term.textContent, term.nextElementSibling?.textContent]);
+
+  it('shows what each source received, why the rest was not counted, and a refund that failed after it was issued', async () => {
+    const server = fakeApi(
+      serving({
+        [`GET ${base}/payment-sources`]: json(200, [paymob, stripe, kashier]),
+        [countsOf(stripe.id)]: json(
+          200,
+          counts({ stored: 2, duplicate: 1, not_posted: 2, unmapped: 1 }, [
+            { outcome: 'not_posted', reason: 'failed', count: 1 },
+            { outcome: 'unmapped', reason: 'unsupported_event', count: 1 },
+          ]),
+        ),
+        [countsOf(kashier.id)]: json(
+          200,
+          counts({ not_posted: 3, unmapped: 1 }, [
+            { outcome: 'not_posted', reason: 'amount_unit_unconfirmed', count: 3 },
+            { outcome: 'unmapped', reason: 'unsigned_field', count: 1 },
+          ]),
+        ),
+      }),
+    );
+    openApp(page);
+
+    const store = await sourceOf('Online store');
+    const deliveries = await store.findByRole('group', { name: 'Deliveries in the last 30 days' });
+    expect(lines(deliveries)).toEqual([
+      ['Counted', '2'],
+      ['Repeats of a delivery already counted', '1'],
+      ['Test mode, never counted', '0'],
+      ['Failed, declined or canceled. A refund that failed after it was issued stays recorded: the merchant must refund the customer another way', '1'],
+      ['Events Connect does not read', '1'],
+      // One not_posted delivery carries no reason, so it shows on a line of its own.
+      ['Not counted, no reason recorded', '1'],
+    ]);
+    expect(within(deliveries).getByText('Not counted, by reason')).toBeInTheDocument();
+    const shop = await sourceOf('Kashier shop');
+    expect(lines(await shop.findByRole('group', { name: 'Deliveries in the last 30 days' })).slice(3)).toEqual([
+      ["Held until a test confirms the unit of Kashier's amounts", '3'],
+      ['A field Connect relies on was not signed', '1'],
+    ]);
+    // A window without deliveries draws nothing.
+    const quiet = await sourceOf('Online shop');
+    await waitFor(() => expect(server.sent(countsOf(paymob.id))).toHaveLength(1));
+    expect(quiet.queryByRole('group', { name: 'Deliveries in the last 30 days' })).toBeNull();
+    expect(quiet.queryByText('The delivery counts could not be loaded.')).toBeNull();
+    for (const source of [paymob, stripe, kashier]) expect(server.sent(countsOf(source.id))).toHaveLength(1);
+  });
+
+  it('says when the counts could not be loaded, instead of drawing an empty window', async () => {
+    fakeApi(
+      serving({
+        [`GET ${base}/payment-sources`]: json(200, [paymob, stripe]),
+        [countsOf(stripe.id)]: refused(503, 'temporarily_unavailable'),
+      }),
+    );
+    openApp(page);
+    const store = await sourceOf('Online store');
+    expect(await store.findByText('The delivery counts could not be loaded.')).toBeInTheDocument();
+    expect(store.queryByRole('group', { name: 'Deliveries in the last 30 days' })).toBeNull();
+    expect(store.getByRole('textbox', { name: 'Callback address' })).toBeInTheDocument();
+  });
+
+  it('names a Paymob integration that the source does not declare live and a card-token callback', async () => {
+    fakeApi(
+      serving({
+        [countsOf(paymob.id)]: json(
+          200,
+          counts({ stored: 1, test_mode: 2, unmapped: 1 }, [
+            { outcome: 'test_mode', reason: 'undeclared_integration', count: 1 },
+            { outcome: 'unmapped', reason: 'card_token', count: 1 },
+          ]),
+        ),
+      }),
+    );
+    openApp(page);
+    const source = await sourceOf('Online shop');
+    const deliveries = await source.findByRole('group', { name: 'Deliveries in the last 30 days' });
+    expect(lines(deliveries)).toEqual([
+      ['Counted', '1'],
+      ['Repeats of a delivery already counted', '0'],
+      ['Test mode, never counted', '2'],
+      ['Integration IDs this source does not declare live', '1'],
+      ['Card-token callbacks, which record no sale', '1'],
+    ]);
+  });
+});
+
+describe('the reasons of a payment read-back (O-4, D-136)', () => {
+  it('have a sentence in English and Arabic for every code the Stripe and Whop mappers give', () => {
+    const found = new Set<string>();
+    for (const name of ['stripe.py', 'whop.py']) {
+      const source = readFileSync(inRepository('backend', 'app', 'payments', name), 'utf8');
+      for (const match of source.matchAll(/Mapped\("(?:not_posted|unmapped)", "([a-z_]+)"/g)) found.add(match[1] ?? '');
+      // The reasons of an amount that cannot be read: Whop's _money and Stripe's _amount_reason.
+      for (const match of source.matchAll(/return None, "([a-z_]+)"/g)) found.add(match[1] ?? '');
+      for (const match of source.matchAll(/return "([a-z_]+)" if _money\(1, code\) is not None else "([a-z_]+)"/g)) {
+        found.add(match[1] ?? '');
+        found.add(match[2] ?? '');
+      }
+    }
+    // Webhooks only: a read-back maps no event.
+    expect(found.delete('unsupported_event')).toBe(true);
+    expect([...found].sort()).toEqual([...readReasons].sort());
+    for (const reason of readReasons) {
+      expect(messages.en[`integrations.read.reason.${reason}`]).toBeTruthy();
+      expect(messages.ar[`integrations.read.reason.${reason}`]).toBeTruthy();
+    }
+  });
+
+  it('have a sentence in English and Arabic for every code a payment delivery can carry (W1, D-138 4.4)', () => {
+    const model = readFileSync(inRepository('backend', 'app', 'models', 'payments.py'), 'utf8');
+    const block = /^REASONS = \(([\s\S]*?)^\)/m.exec(model)?.[1] ?? '';
+    const codes = [...block.matchAll(/^\s+"([a-z_]+)",/gm)].map((match) => match[1]);
+    expect(codes.length).toBeGreaterThanOrEqual(16);
+    expect(codes).toEqual([...paymentReasons]);
+    for (const reason of paymentReasons) {
+      expect(messages.en[`integrations.read.reason.${reason}`], reason).toBeTruthy();
+      expect(messages.ar[`integrations.read.reason.${reason}`], reason).toBeTruthy();
+    }
+  });
+});
+
+describe('the deliveries of a booking and CRM source (W4, D-138 4.9)', () => {
+  const webhook = { ...calcom, id: 'acccccc3-cccc-4ccc-8ccc-cccccccccccc', kind: 'signed_webhook', name: 'Deals feed', callback_path: `/integrations/webhook/isk_${'W'.repeat(43)}` };
+  const calendlyAccount = connection({ id: 'd4444444-4444-4444-8444-444444444444', provider: 'calendly', account: { external_account_id: 'KITUSER0000000001', label: 'Olive calls' }, last_successful_sync_at: null });
+  const highlevelAccount = connection({ id: 'd5555555-5555-4555-8555-555555555555', provider: 'gohighlevel', account: { external_account_id: 'LocAlpha0000000001', label: 'Olive sales' }, last_successful_sync_at: null });
+  const calendly = { ...calcom, id: 'acccccc4-cccc-4ccc-8ccc-cccccccccccc', kind: 'calendly', name: 'Discovery calls', form_id: null, funnel_id: null, connection_id: calendlyAccount.id, callback_path: `/integrations/calendly/isk_${'L'.repeat(43)}` };
+  const highlevel = { ...calcom, id: 'acccccc5-cccc-4ccc-8ccc-cccccccccccc', kind: 'gohighlevel', name: 'Sales pipeline', form_id: null, funnel_id: null, connection_id: highlevelAccount.id, callback_path: '/integrations/gohighlevel/webhook' };
+  const countsOf = (id: string) => `GET ${base}/integration-sources/${id}/delivery-counts`;
+  const counts = (outcomes: Partial<(typeof noIntegrationDeliveries)['outcomes']>, reasons: Array<{ outcome: string; reason: string; count: number }> = []) => ({
+    days: 30,
+    outcomes: { ...noIntegrationDeliveries.outcomes, ...outcomes },
+    reasons,
+  });
+  const all = (more: Routes = {}): Routes =>
+    serving({
+      [`GET ${base}/connections`]: json(200, [dataset, calendlyAccount, highlevelAccount]),
+      [`GET ${base}/integration-sources`]: json(200, [calcom, webhook, calendly, highlevel]),
+      [countsOf(webhook.id)]: json(
+        200,
+        counts({ applied: 3, ignored: 1, invalid: 3 }, [
+          { outcome: 'ignored', reason: 'unsupported_event', count: 1 },
+          { outcome: 'invalid', reason: 'invalid_deal', count: 2 },
+        ]),
+      ),
+      [countsOf(calendly.id)]: json(200, counts({ applied: 2, invalid: 1 }, [{ outcome: 'invalid', reason: 'form_mismatch', count: 1 }])),
+      [countsOf(highlevel.id)]: json(
+        200,
+        counts({ applied: 4, ignored: 2, invalid: 1 }, [
+          { outcome: 'ignored', reason: 'object_missing', count: 1 },
+          { outcome: 'ignored', reason: 'read_failed', count: 1 },
+          { outcome: 'invalid', reason: 'location_mismatch', count: 1 },
+        ]),
+      ),
+      ...more,
+    });
+  const lines = (group: HTMLElement) => [...group.querySelectorAll('dt')].map((term) => [term.textContent, term.nextElementSibling?.textContent]);
+  const deliveriesOf = async (name: string) => (await rowOf(name)).findByRole('group', { name: 'Deliveries in the last 30 days' });
+
+  it('shows on each source what was counted and why the rest was not, and nothing for an empty window', async () => {
+    const server = fakeApi(all());
+    openApp(`${page}?tab=bookings`);
+
+    expect(lines(await deliveriesOf('Deals feed'))).toEqual([
+      ['Counted', '3'],
+      ['Events Connect does not read', '1'],
+      ['Deal changes Connect could not read: check the fields of the contract', '2'],
+      // One invalid delivery carries no reason, so it shows on a line of its own.
+      ['Not counted, no reason recorded', '1'],
+    ]);
+    expect(within(await deliveriesOf('Deals feed')).getByText('Not counted, by reason')).toBeInTheDocument();
+    expect(lines(await deliveriesOf('Discovery calls'))).toEqual([
+      ['Counted', '2'],
+      ["Deliveries of another form, funnel or user than this source's", '1'],
+    ]);
+    expect(lines(await deliveriesOf('Sales pipeline'))).toEqual([
+      ['Counted', '4'],
+      ['Objects that no longer exist at HighLevel', '1'],
+      ['HighLevel did not let Connect read the object: reconnect the account if this repeats', '1'],
+      ["Objects of another location than this source's", '1'],
+    ]);
+    // A window without deliveries draws nothing.
+    const quiet = await rowOf('Bookings');
+    await waitFor(() => expect(server.sent(countsOf(calcom.id))).toHaveLength(1));
+    expect(quiet.queryByRole('group', { name: 'Deliveries in the last 30 days' })).toBeNull();
+    expect(quiet.queryByText('The delivery counts could not be loaded.')).toBeNull();
+    for (const source of [calcom, webhook, calendly, highlevel]) expect(server.sent(countsOf(source.id))).toHaveLength(1);
+    // Only ever counts: no identifier, digest or time of a delivery is shown.
+    expect(screen.queryByText(/isk_/, { selector: 'dd, dt' })).toBeNull();
+  });
+
+  it('says when the counts of a source could not be loaded, instead of drawing an empty window', async () => {
+    fakeApi(all({ [countsOf(webhook.id)]: refused(503, 'temporarily_unavailable') }));
+    openApp(`${page}?tab=bookings`);
+    const row = await rowOf('Deals feed');
+    expect(await row.findByText('The delivery counts could not be loaded.')).toBeInTheDocument();
+    expect(row.queryByRole('group', { name: 'Deliveries in the last 30 days' })).toBeNull();
+    expect(lines(await deliveriesOf('Sales pipeline'))[0]).toEqual(['Counted', '4']);
+  });
+
+  it.each(['analyst', 'client_viewer'] as const)('asks nothing for a %s, who sees the bookings and deals but no source', async (role) => {
+    const server = fakeApi(asRole(role, all()));
+    openApp(`${page}?tab=bookings`);
+    const won = await (await card('CRM stages')).findByText('Won and paid');
+    expect(within(won.closest('div') as HTMLElement).getByText('3')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Deliveries in the last 30 days' })).toBeNull();
+    expect(server.requests.filter((request) => request.path.endsWith('/delivery-counts'))).toHaveLength(0);
+  });
+
+  it('speaks Arabic', async () => {
+    preferences.setLanguage('ar');
+    fakeApi(all());
+    openApp(`${page}?tab=bookings`);
+    const group = await (await rowOf('Deals feed')).findByRole('group', { name: messages.ar['integrations.received.title'] });
+    expect(lines(group).map(([term]) => term)).toEqual([
+      messages.ar['integrations.received.applied'],
+      messages.ar['integrations.received.reason.unsupported_event'],
+      messages.ar['integrations.received.reason.invalid_deal'],
+      messages.ar['integrations.received.unexplained'],
+    ]);
+  });
+
+  it('have a sentence in English and Arabic for every refusal reason of an integration delivery', () => {
+    const model = readFileSync(inRepository('backend', 'app', 'models', 'integrations.py'), 'utf8');
+    const block = /^REFUSAL_REASONS = \(([\s\S]*?)^\)/m.exec(model)?.[1] ?? '';
+    const codes = [...block.matchAll(/^\s+"([a-z_]+)",/gm)].map((match) => match[1]);
+    expect(codes.length).toBeGreaterThanOrEqual(8);
+    expect(codes).toEqual([...refusalReasons]);
+    for (const reason of refusalReasons) {
+      expect(messages.en[`integrations.received.reason.${reason}`], reason).toBeTruthy();
+      expect(messages.ar[`integrations.received.reason.${reason}`], reason).toBeTruthy();
+    }
   });
 });

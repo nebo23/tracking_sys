@@ -105,8 +105,8 @@ PERMISSIONS: Mapping[str, Literal["client:read", "finance:read"]] = {
     "attribution": "client:read",
     "roas": "finance:read",
     "funnel": "client:read",
-    # 021-A7 (D-122 GP-05): JSON and direct CSV only; exports and schedules keep their six
-    # families, which migration 0032 pins.
+    # 021-A7 (D-122 GP-05); kept exports and schedules of the family since W2 (D-138 4.5,
+    # migration 0048).
     "content_funnel": "client:read",
 }
 # Families whose sale values need finance:read on top of client:read (D-089 D9).
@@ -615,11 +615,14 @@ class ReportQuery:
             values.update(group_by=self.group_by, model_version=self.model_version)
         return values
 
-    # The requested period and the previous one; a content cohort and the models view are never
-    # compared (016 D3, D-089 D3), and the models view always shows every active version.
+    # The requested period and the previous one; a content cohort, the models view and the
+    # content funnel are never compared (016 D3, D-089 D3, 021-A7), and the models view always
+    # shows every active version.
     def periods(self) -> tuple[Period, Period | None]:
         period = Period(self.start, self.end)
-        if self.compare and self.view in {"content_cohort", "models"}:
+        if self.compare and (
+            self.view in {"content_cohort", "models"} or self.family == "content_funnel"
+        ):
             raise ReportError("comparison_unsupported", 422)
         if self.view == "models" and self.model_version is not None:
             raise ReportError("model_version_not_applicable", 422)

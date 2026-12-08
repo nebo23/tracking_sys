@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
-import { expect, test, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page, type Route } from '@playwright/test';
 
 import {
   bookingCreated,
@@ -13,6 +14,8 @@ import {
   stripePost,
   whopPayment,
   whopPost,
+  kashierPost,
+  kashierTransaction,
   highLevelOpportunity,
   highLevelPost,
   signedPost,
@@ -38,6 +41,40 @@ import {
 // dataset belongs to the stand-in provider, which contacts nobody.
 
 const rowWith = (page: Page, text: string) => page.getByRole('row').filter({ hasText: text });
+
+/** The digits followed by their Luhn check digit: a number that the card-number rule matches. */
+function withCheckDigit(digits: string): string {
+  let total = 0;
+  [...digits].reverse().forEach((char, index) => {
+    let digit = Number(char);
+    if (index % 2 === 0) {
+      digit *= 2;
+      if (digit > 9) digit -= 9;
+    }
+    total += digit;
+  });
+  return `${digits}${(10 - (total % 10)) % 10}`;
+}
+const rules = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
+
+/** The accessibility findings of the page as it is drawn. */
+async function axe(page: Page, screen: string): Promise<string[]> {
+  const { violations } = await new AxeBuilder({ page: page as unknown as AxePage }).withTags(rules).analyze();
+  return violations.map((violation) => `${screen}: ${violation.impact ?? 'unknown'} ${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(' | ')}`);
+}
+
+/** Answers a cross-origin route of the API in the browser, its preflight included. */
+async function answer(route: Route, status: number, body: unknown): Promise<void> {
+  const headers = {
+    'access-control-allow-origin': stack.webOrigin,
+    'access-control-allow-credentials': 'true',
+    'access-control-allow-headers': 'content-type, x-csrf-token',
+    'access-control-allow-methods': 'POST, OPTIONS',
+  };
+  if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+  return route.fulfill({ status, headers, contentType: 'application/json', body: JSON.stringify(body) });
+}
 const figure = (page: Page, region: string, label: string) =>
   page.getByRole('region', { name: region }).locator('.a-figures__item').filter({ has: page.getByText(label, { exact: true }) }).locator('dd');
 
@@ -133,6 +170,106 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     const content = await page.content();
     expect(content).not.toContain(secret);
     expect(content).not.toContain(key);
+  });
+
+  await test.step('a Kashier source is verified with its key and counts no amount yet (021-A6.3)', async () => {
+    const key = `kashier-synthetic-${randomBytes(12).toString('hex')}`;
+    const merchant = 'MID-19019-019';
+    await page.getByRole('region', { name: 'Kashier payments' }).getByRole('button', { name: 'Add Kashier source' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add Kashier source' });
+    await expect(dialog.getByText('Amounts are not counted yet', { exact: true })).toBeVisible();
+    await dialog.getByLabel('Name').fill('Kashier shop');
+    await dialog.getByLabel('Merchant ID').fill(merchant);
+    await expect(dialog.getByRole('radio', { name: /^Test mode/ })).toBeChecked();
+    await dialog.getByRole('radio', { name: /^Live/ }).check();
+    await dialog.getByLabel('Payment API Key').fill(key);
+    await dialog.getByRole('button', { name: 'Add source' }).click();
+    const setup = page.getByRole('dialog', { name: 'Set up Kashier shop in Kashier' });
+    await expect(setup.getByText('pay, refund', { exact: true })).toBeVisible();
+    const address = await setup.getByRole('textbox', { name: 'Callback address' }).inputValue();
+    expect(address).toMatch(new RegExp(`^${stack.apiOrigin}/payments/kashier/callback/ppk_`));
+    await setup.getByRole('button', { name: 'Done' }).click();
+    const source = page.getByRole('article', { name: 'Kashier shop' });
+    await expect(source.getByText(merchant, { exact: true })).toBeVisible();
+    await expect(source.getByText('Live', { exact: true })).toBeVisible();
+    await expect(source.getByText('Receiving', { exact: true })).toBeVisible();
+    // Kashier asks for an empty 200. The gate holds the sale, and a repeat is answered the same way.
+    const sale = kashierTransaction(1);
+    const received = await kashierPost(address, key, sale);
+    expect(received.status).toBe(200);
+    expect(await received.text()).toBe('');
+    expect((await kashierPost(address, key, sale)).status).toBe(200);
+    expect((await kashierPost(address, `${key}x`, kashierTransaction(2))).status).toBe(401);
+    const content = await page.content();
+    expect(content).not.toContain(key);
+  });
+
+  await test.step('each payment source shows what its deliveries of the last 30 days became (W1, D-138 4.4)', async () => {
+    await page.reload();
+    const received = (name: string) => page.getByRole('article', { name }).getByRole('group', { name: 'Deliveries in the last 30 days' });
+    const line = (name: string, label: string) => received(name).locator('.a-contents').filter({ has: page.getByText(label, { exact: true }) }).locator('dd');
+    // The signed Stripe charge was counted; the forged one was refused before anything was stored.
+    await expect(line('Online store', 'Counted')).toHaveText('1');
+    // Every event of a sandbox Whop source is a test, its retry included.
+    await expect(line('Course sales', 'Test mode, never counted')).toHaveText('2');
+    // Kashier's sale and its repeat are held by the amount gate.
+    await expect(line('Kashier shop', "Held until a test confirms the unit of Kashier's amounts")).toHaveText('2');
+    await expect(line('Kashier shop', 'Counted')).toHaveText('0');
+    // The Paymob source received nothing, so it draws nothing.
+    await expect(page.getByRole('article', { name: 'Online shop' }).getByRole('textbox', { name: 'Callback address' })).toBeVisible();
+    await expect(received('Online shop')).toHaveCount(0);
+  });
+
+  await test.step('a read-back says what it did not count and why, in both themes (O-4, D-136)', async () => {
+    // A live key, so a read maps what it finds. The read is answered in the browser, since it would
+    // call Stripe and nothing in this journey contacts a provider; the answer has the contract's shape.
+    await page.getByRole('region', { name: 'Stripe payments' }).getByRole('button', { name: 'Add Stripe source' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add Stripe source' });
+    await dialog.getByLabel('Name').fill('Live store');
+    await dialog.getByLabel('Endpoint signing secret').fill(`whsec_synthetic-${randomBytes(12).toString('hex')}`);
+    await dialog.getByLabel('Restricted key').fill(`rk_live_${randomBytes(8).toString('hex')}`);
+    await dialog.getByRole('button', { name: 'Add source' }).click();
+    await page.getByRole('dialog', { name: 'Set up Live store in Stripe' }).getByRole('button', { name: 'Done' }).click();
+    await page.route(`${stack.apiOrigin}/agencies/${agencyId}/clients/${clientId}/payment-sources/*/reconcile`, (route) =>
+      answer(route, 200, {
+        charges: 4,
+        refunds: 1,
+        disputes: 1,
+        payments: null,
+        outcomes: { stored: 2, duplicate: 0, not_posted: 2, unmapped: 2, test_mode: 0 },
+        reasons: [
+          { outcome: 'not_posted', reason: 'authorization', count: 1 },
+          { outcome: 'not_posted', reason: 'dispute_held', count: 1 },
+          { outcome: 'unmapped', reason: 'invalid_parent', count: 1 },
+          { outcome: 'unmapped', reason: 'unsupported_currency', count: 1 },
+        ],
+        truncated: false,
+        deferred: false,
+      }),
+    );
+    const found: string[] = [];
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((chosen) => window.localStorage.setItem('connect.theme', chosen), theme);
+      await page.goto(integrations);
+      const source = page.getByRole('article', { name: 'Live store' });
+      await source.getByRole('button', { name: 'Actions for Live store' }).click();
+      await page.getByRole('menuitem', { name: 'Read the last 30 days' }).click();
+      await expect(source.getByText('4 charges, 1 refund and 1 dispute read: 2 new, 0 already recorded, 0 in test mode.')).toBeVisible();
+      // Payments it could not map make the summary a warning.
+      await expect(source.locator('.c-banner--warning')).toContainText('Read from Stripe');
+      await expect(source.getByText('Not counted', { exact: true })).toBeVisible();
+      await expect(source.locator('.c-dl dt')).toHaveText([
+        'Authorized, not captured',
+        'Disputes still open',
+        'Refunds or disputes that name no payment',
+        'Currency not supported',
+      ]);
+      await expect(source.locator('.c-dl dd')).toHaveText(['1', '1', '1', '1']);
+      found.push(...(await axe(page, `owner, English, ${theme}`)));
+    }
+    await page.evaluate(() => window.localStorage.setItem('connect.theme', 'light'));
+    await page.unroute(`${stack.apiOrigin}/agencies/${agencyId}/clients/${clientId}/payment-sources/*/reconcile`);
+    expect(found).toEqual([]);
   });
 
   let secret = '';
@@ -266,7 +403,8 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     await dialog.getByRole('button', { name: 'Add rule' }).click();
     await expect(rowWith(page, 'Closed won').getByText('Won', { exact: true })).toBeVisible();
 
-    expect((await signedPost(callback, secret, dealStage(`deal-${Date.now()}`, 'Sales', 'Closed won'))).status).toBe(200);
+    // A short deal ID; since W4 a long numeric one is kept and counted too (a later step).
+    expect((await signedPost(callback, secret, dealStage(`deal-${Date.now().toString(36)}`, 'Sales', 'Closed won'))).status).toBe(200);
     await page.reload();
     await expect(figure(page, 'CRM stages', 'Won, payment not matched')).toHaveText('1');
     await expect(figure(page, 'CRM stages', 'Won and paid')).toHaveText('0');
@@ -301,6 +439,46 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     expect((await highLevelPost(address, highLevelOpportunity(location, opportunity), true)).status).toBe(401);
     await page.reload();
     await expect(figure(page, 'CRM stages', 'Won, payment not matched')).toHaveText('2');
+  });
+
+  await test.step('a long numeric deal ID is counted, and a deal change Connect cannot read shows under Not counted on its source (W4, D-138 4.9)', async () => {
+    // A Luhn-valid run of 16 digits, which the card-number rule refused before W4: the deal is kept
+    // by a keyed digest of its ID, and it counts in the CRM figures.
+    const longDeal = withCheckDigit(`70${Date.now()}`);
+    expect(longDeal).toMatch(/^\d{16}$/);
+    expect((await signedPost(callback, secret, dealStage(longDeal, 'Sales', 'Closed won'))).status).toBe(200);
+    const unreadable = { ...dealStage('deal-unreadable', 'Sales', 'Closed won'), deal: 'not an object' };
+    expect((await signedPost(callback, secret, unreadable)).status).toBe(200);
+    await page.reload();
+    await expect(figure(page, 'CRM stages', 'Won, payment not matched')).toHaveText('3');
+    // The booking, the first deal and the long one are counted; the unreadable change is not.
+    const deliveries = rowWith(page, 'Booking tool').getByRole('group', { name: 'Deliveries in the last 30 days' });
+    await expect(deliveries.locator('dt')).toHaveText(['Counted', 'Deal changes Connect could not read: check the fields of the contract']);
+    await expect(deliveries.locator('dd')).toHaveText(['3', '1']);
+    expect(await page.content()).not.toContain(longDeal);
+    expect(await axe(page, 'owner, English, the deliveries of a source')).toEqual([]);
+  });
+
+  await test.step('the Connections page lists the form, booking and CRM accounts apart, each with its tab (W3, D-138 4.8)', async () => {
+    await page.goto(`/agencies/${agencyId}/clients/${clientId}/connections`);
+    const accounts = page.getByRole('region', { name: 'Form, booking and CRM accounts' });
+    for (const [label, name, tab] of [
+      ['Olive calls', 'Sample Calendly', 'Bookings and CRM'],
+      ['Olive forms', 'Sample Typeform', 'Forms'],
+      ['Olive sales', 'Sample HighLevel', 'Bookings and CRM'],
+    ] as const) {
+      const row = rowWith(page, label);
+      await expect(row.getByText(name, { exact: true })).toBeVisible();
+      await expect(row.getByRole('link', { name: tab })).toBeVisible();
+      await expect(row.getByRole('button', { name: 'Disconnect' })).toBeVisible();
+      // None of them is a card of the account grid.
+      await expect(page.getByRole('heading', { name, level: 2 })).toHaveCount(0);
+    }
+    await expect(accounts.getByRole('row')).toHaveCount(4);
+    expect(await axe(page, 'owner, Connections, form, booking and CRM accounts')).toEqual([]);
+    await rowWith(page, 'Olive sales').getByRole('link', { name: 'Bookings and CRM' }).click();
+    await expect(page).toHaveURL(/\/integrations\?tab=bookings/);
+    await expect(page.getByRole('region', { name: 'HighLevel CRM' })).toBeVisible();
   });
 
   await test.step('a WhatsApp number waits for the Connect operator', async () => {

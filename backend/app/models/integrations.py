@@ -88,6 +88,21 @@ DELIVERY_REASONS = (
     "read_failed",
     "uninstalled",
 )
+# W4 (D-138 4.9): the reasons the current paths give a delivery recorded as ignored or invalid,
+# which the delivery counts of a source list. The reasons of applied deliveries describe what was
+# stored, not a refusal. This adds no database value.
+COUNTED_OUTCOMES = ("applied", "ignored", "invalid")
+REFUSAL_OUTCOMES = ("ignored", "invalid")
+REFUSAL_REASONS = (
+    "unsupported_event",
+    "invalid_booking",
+    "invalid_deal",
+    "invalid_submission",
+    "form_mismatch",
+    "read_failed",
+    "object_missing",
+    "location_mismatch",
+)
 # "merged" marks a chain whose events moved into an earlier chain; reads never show it.
 BOOKING_STATUSES = ("requested", "scheduled", "cancelled", "rejected", "completed", "merged")
 EVENT_KINDS = ("requested", "created", "rescheduled", "cancelled", "rejected", "completed")

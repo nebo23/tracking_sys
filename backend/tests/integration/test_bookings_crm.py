@@ -12,6 +12,7 @@ from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from crm_support import deal_of
 from integration_senders import (
     CALCOM_SECRET,
     FORBIDDEN,
@@ -366,7 +367,10 @@ def test_stage_changes_never_become_revenue_without_rule_and_evidence(lab):
     report = _deals(lab, amounts=True).json()
     assert report["totals"] == {"open": 0, "won_verified": 1, "won_unverified": 2, "lost": 0}
     verified = [item for item in report["deals"] if item["status"] == "won_verified"]
-    assert verified[0]["deal_ref"] == "D-2" and verified[0]["linked_sale"] == "700000123"
+    # W4: a deal is shown by its Connect ID; the plain deal ID is not stored.
+    expected = deal_of(w.db.migration, lab.config, lab.webhook["id"], "D-2").id
+    assert verified[0]["id"] == str(expected) and verified[0]["linked_sale"] == "700000123"
+    assert all("deal_ref" not in item for item in report["deals"])
     assert verified[0]["amount"] == "1500.00"
     with Session(w.db.migration) as session:
         assert session.scalar(select(func.count()).select_from(RevenueEvidence)) == before + 1
@@ -1006,20 +1010,19 @@ def test_duplicates_and_out_of_order_chains_stay_within_one_source(lab):
 # --- Review finding R007 (D-069, D-070): CRM changes are order-independent partial updates ---
 
 
-def _deal_state(w, deal_ref):
-    with Session(w.db.migration) as session:
-        deal = session.scalars(select(CrmDeal).where(CrmDeal.deal_ref == deal_ref)).one()
-        return (
-            deal.pipeline,
-            deal.stage,
-            deal.previous_stage,
-            deal.stage_at,
-            deal.amount_minor,
-            deal.currency,
-            deal.amount_at,
-            deal.payment_reference,
-            deal.payment_reference_at,
-        )
+def _deal_state(lab, deal_ref):
+    deal = deal_of(lab.w.db.migration, lab.config, lab.webhook["id"], deal_ref)
+    return (
+        deal.pipeline,
+        deal.stage,
+        deal.previous_stage,
+        deal.stage_at,
+        deal.amount_minor,
+        deal.currency,
+        deal.amount_at,
+        deal.payment_reference,
+        deal.payment_reference_at,
+    )
 
 
 def _won_rule(lab):
@@ -1062,7 +1065,7 @@ def test_every_delivery_order_gives_the_same_deal(lab):
         bodies = changes(ref)
         for index in order:
             assert lab.hook(bodies[index]).status_code == 200
-        states.add(_deal_state(w, ref)[1:])
+        states.add(_deal_state(lab, ref)[1:])
     assert len(states) == 1
     (state,) = states
     assert state[:2] == ("won", None)  # the 11:00 change carried no previous stage
@@ -1079,7 +1082,6 @@ def test_every_delivery_order_gives_the_same_deal(lab):
 def test_changes_at_the_same_instant_resolve_the_same_way(lab):
     # R007: two changes with the same occurrence time but different values give the same deal
     # in both orders; the amount and its currency never mix.
-    w = lab.w
     first = deal_event(
         "T-a",
         "won",
@@ -1100,8 +1102,8 @@ def test_changes_at_the_same_instant_resolve_the_same_way(lab):
         for body in order:
             item = dict(body, id=f"{body['id']}-{ref}", deal=dict(body["deal"], id=ref))
             assert lab.hook(item).status_code == 200
-    assert _deal_state(w, "T-a")[1:] == _deal_state(w, "T-b")[1:]
-    _, stage, _, _, minor, code, _, reference, _ = _deal_state(w, "T-a")
+    assert _deal_state(lab, "T-a")[1:] == _deal_state(lab, "T-b")[1:]
+    _, stage, _, _, minor, code, _, reference, _ = _deal_state(lab, "T-a")
     assert (stage, minor, code, reference) == ("won", 2_000, "USD", "REF-B")
     # A later change without optional values keeps them; an older one supplying them loses.
     assert lab.hook(deal_event("T-a", "won", occurred_at="2026-11-10T10:00:00Z")).status_code == 200
@@ -1109,7 +1111,7 @@ def test_changes_at_the_same_instant_resolve_the_same_way(lab):
         "T-a", "won", occurred_at="2026-11-10T08:00:00Z", amount="9.00", currency="EGP"
     )
     assert lab.hook(dict(older, id="evt-older")).status_code == 200
-    assert _deal_state(w, "T-a")[4:6] == (2_000, "USD")
+    assert _deal_state(lab, "T-a")[4:6] == (2_000, "USD")
 
 
 def test_the_latest_payment_reference_decides_verification(lab):
@@ -1126,7 +1128,11 @@ def test_the_latest_payment_reference_decides_verification(lab):
         for body in order:
             item = dict(body, id=f"{body['id']}-{ref}", deal=dict(body["deal"], id=ref))
             assert lab.hook(item).status_code == 200
-    statuses = {row["deal_ref"]: row["status"] for row in _deals(lab).json()["deals"]}
+    ids = {
+        str(deal_of(w.db.migration, lab.config, lab.webhook["id"], ref).id): ref
+        for ref in ("V-1", "V-2")
+    }
+    statuses = {ids[row["id"]]: row["status"] for row in _deals(lab).json()["deals"]}
     assert statuses == {"V-1": "won_unverified", "V-2": "won_unverified"}
 
 

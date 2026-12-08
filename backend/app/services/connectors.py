@@ -100,6 +100,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.advertising import outbox, spend
+from app.commerce import woocommerce_api
 from app.config import Settings
 from app.connectors import manifest
 from app.connectors.contracts import (
@@ -126,7 +127,7 @@ from app.models import (
     ConnectorTokenSecret,
     ConnectorUsageRecord,
 )
-from app.models.connectors import COMMERCE_PROVIDERS
+from app.models.connectors import COMMERCE_PROVIDERS, KEY_DELIVERY_PROVIDERS
 from app.privacy.providers import feature_allowed, rule
 from app.privacy.token_secrets import (
     AAD_VERSION,
@@ -137,6 +138,7 @@ from app.privacy.token_secrets import (
     open_secret,
     seal,
 )
+from app.reporting.catalog import family_of
 from app.security import AuthError, digest, keyed_digest, new_token, now_utc
 from app.services import plans
 from app.services.access import Principal, ScopedAccess
@@ -320,17 +322,22 @@ ACCOUNT_FORMS = {
     "dataset": re.compile(r"[1-9][0-9]{0,19}"),
     # 021-B1.1: a store, by its .myshopify.com name in lower case (fact sheet section 1).
     "shop": re.compile(r"[a-z0-9][a-z0-9-]{0,99}\.myshopify\.com"),
+    # 021-B1.2: a WooCommerce store, by its normalized HTTPS address (fact sheet section 7).
+    "store_url": woocommerce_api.ADDRESS,
 }
 
 
 def valid_account(capability: Capability, account: str | None) -> bool:
+    if capability.named_account == "store_url":
+        return woocommerce_api.valid_address(account)
     form = ACCOUNT_FORMS.get(capability.named_account or "")
     return form is not None and isinstance(account, str) and form.fullmatch(account) is not None
 
 
-# The store name that a store adapter's calls carry (021-B1.1); other adapters receive none.
+# The store name or address that a store adapter's calls carry (021-B1.1, 021-B1.2); other
+# adapters receive none.
 def store_arguments(capability: Capability, account: str | None) -> dict[str, str | None]:
-    return {"account": account} if capability.named_account == "shop" else {}
+    return {"account": account} if capability.named_account in ("shop", "store_url") else {}
 
 
 def require_keys(settings: Settings) -> LocalKeyring:
@@ -410,7 +417,7 @@ def _open(keyring: LocalKeyring, row: ConnectorTokenSecret) -> str:
 def _new_secret(
     keyring: LocalKeyring,
     connection: ConnectorConnection,
-    kind: Literal["access_token", "refresh_token"],
+    kind: Literal["access_token", "refresh_token", "webhook_signing"],
     version: int,
     token: str,
     expires_at: datetime | None,
@@ -569,13 +576,26 @@ def start_disconnect(
     # stopped status is written first, so a reservation that waits for this transaction builds
     # against it and is refused.
     session.flush()
+    revocation = "connection_purged" if reason == "operator_purged" else "disconnection"
     revoke_exports(
         session,
         connection.agency_id,
         connection.client_id,
-        "connection_purged" if reason == "operator_purged" else "disconnection",
+        revocation,
         connection_id=connection.id,
     )
+    # 021-A7 W2 (D-138 4.5): a content-funnel export names the posts and videos of every social
+    # connection of the client without holding a connection ID, so a social connection's stop
+    # revokes those exports too, for the same reason; a build after it no longer reads the
+    # connection.
+    if family_of(connection.provider) is not None:
+        revoke_exports(
+            session,
+            connection.agency_id,
+            connection.client_id,
+            revocation,
+            family="content_funnel",
+        )
 
 
 # Owner/Admin administration: connect, reconnect, disconnect, and sync requests; audited.
@@ -643,6 +663,9 @@ class ConnectorAdmin(TenancyService):
         provider = provider_for(self.registry, provider_name)
         if provider.capability.named_account == "shop" and isinstance(account, str):
             account = account.lower()
+        # 021-B1.2 (WB-2): a store address is normalized before it is checked or compared.
+        if provider.capability.named_account == "store_url" and isinstance(account, str):
+            account = woocommerce_api.normalize_address(account) or account
         required = provider.capability.agent_disclosure
         if required is not None and agent_disclosure != required:
             raise ConnectorError("agent_approval_required", 422)
@@ -783,17 +806,58 @@ class _Authorization:
     agent_approved_at: datetime | None = None
     agent_disclosure: str | None = None
     requested_account: str | None = None
+    # 021-B1.2: the key a key-delivery provider posted for the request, opened once.
+    held_key: str | None = field(default=None, repr=False)
+
+
+# 021-B1.2 (WB-1): the key a WooCommerce store posts for a request is sealed to that request
+# (its agency, client and ID) and held on it until the browser returns.
+HELD = ("held_kek_id", "held_wrap_nonce", "held_wrapped_dek", "held_nonce", "held_ciphertext")
+
+
+def _held_context(item: ConnectorOAuthTransaction) -> SecretContext:
+    return SecretContext(item.agency_id, item.client_id, item.id, item.id, "access_token", 1)
+
+
+def _clear_held(item: ConnectorOAuthTransaction) -> None:
+    for name in HELD:
+        setattr(item, name, None)
+
+
+def _open_held(keyring: LocalKeyring, item: ConnectorOAuthTransaction) -> str | None:
+    if item.held_kek_id is None:
+        return None
+    assert item.held_wrap_nonce and item.held_wrapped_dek and item.held_nonce
+    assert item.held_ciphertext
+    sealed = SealedSecret(
+        item.held_kek_id,
+        item.held_wrap_nonce,
+        item.held_wrapped_dek,
+        item.held_nonce,
+        item.held_ciphertext,
+        ALGORITHM,
+        AAD_VERSION,
+    )
+    return open_secret(keyring, sealed, _held_context(item))
 
 
 # Lock the transaction by state digest, require the matching session-bound binding, no prior
 # use, and no expiry, and consume it. Commits before the provider is contacted.
+# 021-B1.2: the return's shape must match the request's provider both ways (delivery: the
+# browser came back with success and user_id). A key request completes only through a
+# delivery return; any refused return of a key request consumes it and destroys its held
+# key in a committed step before the refusal is raised, and a key-shaped return never
+# consumes a code request.
 def _consume(
     engine: Engine,
     settings: Settings,
     raw_state: str,
     binding: str | None,
     session_token: str | None,
+    *,
+    delivery: bool = False,
 ) -> _Authorization:
+    refused = False
     with Session(engine, expire_on_commit=False) as session, session.begin():
         item = session.scalar(
             select(ConnectorOAuthTransaction)
@@ -801,30 +865,48 @@ def _consume(
             .with_for_update()
             .execution_options(populate_existing=True)
         )
-        if (
-            item is None
-            or item.consumed_at is not None
-            or item.expires_at <= now_utc()
-            or not binding
-            or not session_token
-            or not hmac.compare_digest(
-                item.binding_digest, binding_digest(settings, binding, session_token)
-            )
-        ):
+        if item is None:
             raise ConnectorError("connection_failed", 400)
-        item.consumed_at = now_utc()
-        return _Authorization(
-            item.agency_id,
-            item.client_id,
-            item.connection_id,
-            item.expected_generation,
-            item.initiator_membership_id,
-            item.provider,
-            "connect" if item.purpose == "connect" else "reconnect",
-            item.agent_approved_at,
-            item.agent_disclosure,
-            item.requested_account,
+        keyed = item.provider in KEY_DELIVERY_PROVIDERS
+        if delivery and not keyed:
+            raise ConnectorError("connection_failed", 400)
+        bound = (
+            item.consumed_at is None
+            and item.expires_at > now_utc()
+            and bool(binding)
+            and bool(session_token)
+            and hmac.compare_digest(
+                item.binding_digest,
+                binding_digest(settings, binding or "", session_token or ""),
+            )
         )
+        if keyed and not (bound and delivery):
+            if item.consumed_at is None:
+                item.consumed_at = now_utc()
+            _clear_held(item)
+            refused = True
+        elif not bound:
+            raise ConnectorError("connection_failed", 400)
+        else:
+            item.consumed_at = now_utc()
+            held = _open_held(require_keys(settings), item) if keyed else None
+            _clear_held(item)
+            authorization = _Authorization(
+                item.agency_id,
+                item.client_id,
+                item.connection_id,
+                item.expected_generation,
+                item.initiator_membership_id,
+                item.provider,
+                "connect" if item.purpose == "connect" else "reconnect",
+                item.agent_approved_at,
+                item.agent_disclosure,
+                item.requested_account,
+                held,
+            )
+    if refused:
+        raise ConnectorError("connection_failed", 400)
+    return authorization
 
 
 # Recheck that the authorization may still act: the browser session is current, its user
@@ -1118,6 +1200,8 @@ def _exclusive(
 
 # Complete a provider callback. Raises ConnectorError with a callback code on any refusal.
 # 021-B1.1: query carries the callback's parameters for adapters that verify them.
+# 021-B1.2: success is the key-delivery return (WooCommerce's success=1 or 0 with user_id as
+# the state), None for a code return; the held key takes the place of the code.
 def complete_authorization(
     engine: Engine,
     settings: Settings,
@@ -1127,8 +1211,18 @@ def complete_authorization(
     code: str,
     session_token: str | None,
     query: tuple[tuple[str, str], ...] = (),
+    *,
+    success: bool | None = None,
 ) -> CallbackResult:
-    authorization = _consume(engine, settings, raw_state, binding, session_token)
+    authorization = _consume(
+        engine, settings, raw_state, binding, session_token, delivery=success is not None
+    )
+    if success is not None:
+        if not success:
+            raise ConnectorError("connection_cancelled", 400)
+        if authorization.held_key is None:
+            raise ConnectorError("connection_failed", 400)
+        code = authorization.held_key
     provider = provider_for(registry, authorization.provider)
     keyring = require_keys(settings)
     if provider.capability.callback_signature:
@@ -2736,6 +2830,13 @@ def process_connectors(
     schedule: bool = True,
 ) -> dict[str, dict[str, int]]:
     result = {"teardown": run_teardowns(engine, settings, registry, limit=limit, now=now)}
+    # 021-B1.2 (WB-1): the key a store posted for a request whose browser never returned is
+    # destroyed once the request expires; the step reports only when it destroyed one.
+    from app.services.woocommerce import expire_held_keys
+
+    expired = expire_held_keys(engine, now)
+    if expired:
+        result["held_keys"] = {"expired": expired}
     # 021-B1.1 (SH-7): ledger rebuilds after a store erasure continue here, bounded; the
     # step reports only when a client was behind.
     from app.commerce import erasure

@@ -42,6 +42,7 @@ CUSTOMER_ACCESS_PROVIDERS = (
     "typeform",
     "calendly",
     "gohighlevel",
+    "woocommerce",
 )
 
 
@@ -259,6 +260,12 @@ class Settings(DatabaseSettings):
     connector_gohighlevel_enabled: bool = False
     gohighlevel_client_id: str = ""
     gohighlevel_client_secret: SecretStr = SecretStr("")
+    # WooCommerce stores (specification 021-B1.2, D-127 WB-1): off by default, registered only
+    # while switched on and the woocommerce.rest_api and woocommerce.webhooks rules are current.
+    # Off also closes the key route and the webhook route. A store posts its key to the origin
+    # of TRACKING_CONNECTOR_REDIRECT_URI, which its server must reach over public HTTPS. There
+    # is no app or client credential.
+    connector_woocommerce_enabled: bool = False
     # Paymob payments (specification 015-B, D-067 decision D12). The Paymob source type stays
     # off unless explicitly enabled, and it is usable only while the payments.processor_records
     # and paymob.accept provider rules are current. Merchant HMAC secrets are entered through
@@ -275,6 +282,11 @@ class Settings(DatabaseSettings):
     # webhook secret and Account API key are entered through the API and sealed under the token
     # keyring; none belongs in .env.
     payments_whop_enabled: bool = False
+    # Kashier payments (specification 021-A6.3, D-122 WA-9, D-136): off unless enabled, and
+    # usable only while the payments.processor_records and kashier.payments rules are current.
+    # Each source's Payment API Key is entered through the API and sealed under the token
+    # keyring; none belongs in .env. No Kashier amount posts until its unit is confirmed.
+    payments_kashier_enabled: bool = False
     # Bookings and CRM (specification 015-D, D-068 E2, E5 and E11). The Cal.com source kind
     # stays off unless enabled and usable only while the calcom.webhooks rule is current; the
     # provider-neutral signed webhook kind stays off unless enabled. Signing secrets are

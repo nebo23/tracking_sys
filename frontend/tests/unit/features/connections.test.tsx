@@ -398,6 +398,150 @@ describe('what a person may do with a connection', () => {
   });
 });
 
+describe('form, booking and CRM accounts (W3, D-138 4.8)', () => {
+  const typeform = connection({ id: 'd2222222-2222-4222-8222-222222222222', provider: 'typeform', account: { external_account_id: 'TFACCOUNT1', label: 'Olive forms' } });
+  const calendly = connection({
+    id: 'd3333333-3333-4333-8333-333333333333',
+    provider: 'calendly',
+    account: { external_account_id: 'KITUSER0000000001', label: 'Olive calls' },
+    status: 'reconnect_required',
+    actions: { reconnect: true, disconnect: true },
+  });
+  const highlevel = connection({ id: 'd4444444-4444-4444-8444-444444444444', provider: 'gohighlevel', account: { external_account_id: 'Loc0000000001', label: 'Olive sales' } });
+  const three = [connection(), typeform, calendly, highlevel];
+  const section = async (name = 'Form, booking and CRM accounts') => within(await screen.findByRole('region', { name }));
+  const row = (region: ReturnType<typeof within>, text: string) => within(region.getAllByRole('row').find((item: HTMLElement) => item.textContent?.includes(text)) as HTMLElement);
+
+  it('leave the account grid for a section of their own, with the tab that uses each', async () => {
+    const server = fakeApi(serving(three));
+    openApp(connectionsPath);
+
+    const accounts = await section();
+    expect(accounts.getAllByRole('row')).toHaveLength(4);
+    const forms = row(accounts, 'Olive forms');
+    expect(forms.getByText('Typeform')).toBeInTheDocument();
+    expect(forms.getByText('Connected')).toBeInTheDocument();
+    expect(forms.getByRole('link', { name: 'Forms' })).toHaveAttribute('href', `${connectionsPath.replace('/connections', '/integrations')}?tab=forms`);
+    const calls = row(accounts, 'Olive calls');
+    expect(calls.getByText('Reconnect needed')).toBeInTheDocument();
+    expect(calls.getByRole('link', { name: 'Bookings and CRM' })).toHaveAttribute('href', `${connectionsPath.replace('/connections', '/integrations')}?tab=bookings`);
+    expect(row(accounts, 'Olive sales').getByRole('link', { name: 'Bookings and CRM' })).toBeInTheDocument();
+    // The grid keeps the account whose data Connect reads, and only that one.
+    expect(await card()).toBeTruthy();
+    const grid = screen.getByRole('region', { name: 'Connected accounts' });
+    expect(within(grid).getAllByRole('article')).toHaveLength(1);
+    for (const name of ['Typeform', 'Calendly', 'HighLevel']) expect(screen.queryByRole('heading', { name, level: 2 })).not.toBeInTheDocument();
+    // These accounts have no streams of their own: no coverage is read for them.
+    await waitFor(() => expect(server.sent(`GET ${one}/coverage`).length).toBeGreaterThan(0));
+    for (const item of [typeform, calendly, highlevel]) expect(server.sent(`GET ${base}/${item.id}/coverage`)).toHaveLength(0);
+  });
+
+  it('disconnects one with the existing confirmation', async () => {
+    let listed = three;
+    const server = fakeApi(
+      serving([], {}, {
+        [`GET ${base}`]: () => json(200, listed),
+        [`POST ${base}/${typeform.id}/disconnect`]: () => {
+          listed = [connection(), calendly, highlevel];
+          return json(202, { ...typeform, status: 'disconnecting' });
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+
+    await user.click(row(await section(), 'Olive forms').getByRole('button', { name: 'Disconnect' }));
+    const dialog = within(await screen.findByRole('alertdialog', { name: 'Disconnect Typeform (Olive forms)?' }));
+    await user.click(dialog.getByRole('button', { name: 'Disconnect' }));
+    expect(server.sent(`POST ${base}/${typeform.id}/disconnect`)).toHaveLength(0);
+    await user.click(dialog.getByRole('checkbox', { name: 'I understand that this cannot be undone' }));
+    await user.click(dialog.getByRole('button', { name: 'Disconnect' }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(server.sent(`POST ${base}/${typeform.id}/disconnect`)).toHaveLength(1);
+    await waitFor(() => expect(screen.queryByText('Olive forms')).not.toBeInTheDocument());
+    expect((await section()).getAllByRole('row')).toHaveLength(3);
+  });
+
+  it('reconnects one with one request, and goes where the API says', async () => {
+    const server = fakeApi(serving(three, {}, { [`POST ${base}/${calendly.id}/reconnect`]: json(200, { authorization_url: 'https://auth.calendly.com/oauth/authorize?state=abc' }) }));
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+
+    const calls = row(await section(), 'Olive calls');
+    expect(row(await section(), 'Olive forms').queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument();
+    await user.click(calls.getByRole('button', { name: 'Reconnect' }));
+
+    await waitFor(() => expect(goTo).toHaveBeenCalledWith('https://auth.calendly.com/oauth/authorize?state=abc'));
+    expect(server.sent(`POST ${base}/${calendly.id}/reconnect`)).toHaveLength(1);
+    expect(pendingConnection.get()).toEqual({ agencyId: agency.id, clientId: client.id });
+  });
+
+  it('shows an account that is being removed without actions', async () => {
+    const leaving = { ...typeform, status: 'disconnecting' as const, actions: { reconnect: false, disconnect: false } };
+    fakeApi(serving([connection(), leaving, calendly, highlevel]));
+    openApp(connectionsPath);
+
+    const accounts = await section();
+    const forms = row(accounts, 'Olive forms');
+    expect(forms.getByText('Disconnecting')).toBeInTheDocument();
+    expect(forms.queryByRole('button')).not.toBeInTheDocument();
+    // The others keep what the API allows them.
+    expect(row(accounts, 'Olive calls').getByRole('button', { name: 'Disconnect' })).toBeInTheDocument();
+  });
+
+  it.each(['analyst', 'client_viewer'] as const)('lets a %s see them, change nothing and open only the tabs it may', async (role) => {
+    const readOnly = three.map((item) => ({ ...item, actions: { reconnect: false, disconnect: false } }));
+    fakeApi(asRole(role, serving(readOnly)));
+    openApp(connectionsPath);
+
+    const accounts = await section();
+    expect(accounts.queryByRole('button')).not.toBeInTheDocument();
+    expect(accounts.queryByRole('columnheader', { name: 'Actions' })).not.toBeInTheDocument();
+    // The Forms tab is for owners and admins: its name is shown without a link.
+    const forms = row(accounts, 'Olive forms');
+    expect(forms.getByText('Forms')).toBeInTheDocument();
+    expect(forms.queryByRole('link')).not.toBeInTheDocument();
+    expect(row(accounts, 'Olive calls').getByRole('link', { name: 'Bookings and CRM' })).toBeInTheDocument();
+  });
+
+  it('are not drawn when the client has none, and a disconnected one stays with the past connections', async () => {
+    const gone = connection({
+      ...typeform,
+      status: 'disconnected',
+      actions: { reconnect: false, disconnect: false },
+      disconnect: {
+        requested_at: '2026-11-20T11:00:00Z',
+        completed_at: '2026-11-21T11:00:00Z',
+        revocation: 'done',
+        secret_destruction: 'done',
+        data_purge: 'done',
+        purge_due_at: '2026-11-23T11:00:00Z',
+        deadline_met: true,
+      },
+    });
+    fakeApi(serving([connection(), gone]));
+    openApp(connectionsPath);
+
+    await card();
+    const past = within((await screen.findByRole('heading', { name: 'Past connections' })).closest('section') as HTMLElement);
+    expect(past.getByText('Typeform')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Form, booking and CRM accounts' })).not.toBeInTheDocument();
+  });
+
+  it('speaks Arabic', async () => {
+    preferences.setLanguage('ar');
+    fakeApi(serving(three));
+    openApp(connectionsPath);
+
+    const accounts = await section('حسابات النماذج والحجوزات وإدارة العملاء');
+    expect(accounts.getByRole('columnheader', { name: 'يُستخدم في' })).toBeInTheDocument();
+    expect(row(accounts, 'Olive forms').getByRole('link', { name: 'النماذج' })).toBeInTheDocument();
+    expect(row(accounts, 'Olive calls').getByRole('link', { name: 'الحجوزات وإدارة العملاء' })).toBeInTheDocument();
+    expect(row(accounts, 'Olive calls').getByText('يحتاج إلى إعادة ربط')).toBeInTheDocument();
+  });
+});
+
 describe('connecting an account', () => {
   const connectRoute = `POST ${base}`;
   const openDialog = async (user: UserEvent) => {
@@ -411,7 +555,7 @@ describe('connecting an account', () => {
     const user = userEvent.setup();
     openApp(connectionsPath);
     const dialog = await openDialog(user);
-    expect(dialog.getAllByRole('radio').map((radio) => (radio as HTMLInputElement).value)).toEqual(['instagram', 'youtube', 'meta_ads', 'shopify']);
+    expect(dialog.getAllByRole('radio').map((radio) => (radio as HTMLInputElement).value)).toEqual(['instagram', 'youtube', 'meta_ads', 'shopify', 'woocommerce']);
     expect(dialog.getByRole('radio', { name: /Instagram/ })).toBeChecked();
   });
 
@@ -484,6 +628,7 @@ describe('connecting an account', () => {
           youtube: { availability: 'not_enabled', reason: 'switched_off' },
           meta_ads: { availability: 'not_enabled', reason: 'rules_not_current' },
           shopify: { availability: 'plan_limit_reached' },
+          woocommerce: { availability: 'not_enabled', reason: 'switched_off' },
         }),
       ),
     });
@@ -491,7 +636,7 @@ describe('connecting an account', () => {
     openApp(connectionsPath);
     const dialog = await openDialog(user);
     // The one that can be connected comes first and is chosen; the others say why not.
-    expect(dialog.getAllByRole('radio').map((radio) => (radio as HTMLInputElement).value)).toEqual(['instagram', 'youtube', 'meta_ads', 'shopify']);
+    expect(dialog.getAllByRole('radio').map((radio) => (radio as HTMLInputElement).value)).toEqual(['instagram', 'youtube', 'meta_ads', 'shopify', 'woocommerce']);
     expect(dialog.getByRole('radio', { name: /Instagram/ })).toBeChecked();
     const youtube = dialog.getByRole('radio', { name: /YouTube/ });
     expect(youtube).toBeDisabled();
@@ -499,7 +644,7 @@ describe('connecting an account', () => {
     expect(dialog.getByRole('radio', { name: /Meta ads/ })).toHaveAccessibleDescription('It waits for a review of the provider\'s terms.');
     expect(dialog.getByRole('radio', { name: /Shopify/ })).toHaveAccessibleDescription('The agency\'s plan allows no more connections.');
     expect(dialog.getByText('Plan limit reached')).toBeInTheDocument();
-    expect(dialog.getAllByText('Not available yet')).toHaveLength(2);
+    expect(dialog.getAllByText('Not available yet')).toHaveLength(3);
     await user.click(youtube);
     await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
     await waitFor(() => expect(server.sent(connectRoute)).toHaveLength(1));
@@ -536,7 +681,7 @@ describe('connecting an account', () => {
 
   it('says so when nothing can be connected, and sends nothing (H1)', async () => {
     const off = { availability: 'not_enabled' as const, reason: 'switched_off' as const };
-    const server = fakeApi({ ...answering(), [catalogRoute]: json(200, providerCatalog({ instagram: off, youtube: off, meta_ads: off, shopify: off })) });
+    const server = fakeApi({ ...answering(), [catalogRoute]: json(200, providerCatalog({ instagram: off, youtube: off, meta_ads: off, shopify: off, woocommerce: off })) });
     const user = userEvent.setup();
     openApp(connectionsPath);
     const dialog = await openDialog(user);

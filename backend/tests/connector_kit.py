@@ -108,7 +108,8 @@ class Subject:
             hook()
 
     def store(self) -> dict[str, str | None]:
-        return {"account": self.account} if self.provider.capability.named_account == "shop" else {}
+        named = self.provider.capability.named_account
+        return {"account": self.account} if named in ("shop", "store_url") else {}
 
     def reading(self) -> dict[str, str | None]:
         capability = self.provider.capability
@@ -232,6 +233,16 @@ def grant(subject: Subject) -> TokenGrant:
 
 def check_authorization_url(subject: Subject) -> None:
     query = parse_qs(urlsplit(authorize(subject)).query)
+    if subject.provider.capability.key_delivery:
+        # 021-B1.2: the store posts the key to Connect's key route and returns the browser to
+        # the callback with the state as user_id (WooCommerce's /wc-auth/v1/authorize).
+        origin = "{0.scheme}://{0.netloc}".format(urlsplit(REDIRECT))
+        assert query.get("user_id") == [STATE]
+        assert query.get("return_url") == [REDIRECT]
+        assert query.get("callback_url") == [origin + "/connectors/woocommerce/keys"]
+        assert query.get("scope") == list(subject.provider.capability.scopes)
+        assert "code_challenge" not in query and "state" not in query
+        return
     assert query.get("state") == [STATE]
     assert query.get("redirect_uri") == [REDIRECT]
     if subject.provider.capability.pkce:

@@ -2,21 +2,38 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { FormattedMessage, useIntl, type IntlShape } from 'react-intl';
 
-import { setGatewayAuthority, storeSummaryQuery, type GatewayInput, type StoreAmount, type StoreGateway, type StoreSummary } from '@/api/commerce';
+import {
+  issueStoreWebhookSecret,
+  removeStoreWebhookSecret,
+  setGatewayAuthority,
+  storeSummaryQuery,
+  type GatewayInput,
+  type StoreAmount,
+  type StoreGateway,
+  type StoreSummary,
+  type WebhookSecret,
+} from '@/api/commerce';
 import { connectionsKey, type Connection } from '@/api/connections';
 import { describeError, isApiError, type ErrorMessage } from '@/api/errors';
 import { paymentSourcesQuery, type PaymentSource } from '@/api/integrations';
 import { Badge, type BadgeTone } from '@/components/Badge';
 import { Checkbox, SelectField } from '@/components/Choice';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { FieldError } from '@/components/Field';
 import { FormDialog } from '@/components/FormDialog';
 import type { IconName } from '@/components/Icon';
 import { ErrorNotice, Notice } from '@/components/Notice';
+import { ShownOnceDialog } from '@/components/ShownOnceDialog';
 import { Skeleton } from '@/components/Skeleton';
 import { TableScroll } from '@/components/TableScroll';
 import type { MessageId } from '@/i18n';
 
 import { connectionErrors } from './errors';
+import { isKeyStore } from './providers';
+
+// WooCommerce's cash-on-delivery gateway: counted once the store records the collected amount as
+// paid (D-141 (3)).
+const CASH_ON_DELIVERY = 'cod';
 
 type Authority = StoreGateway['authority'];
 
@@ -269,6 +286,7 @@ interface GatewaysProps {
 
 function Gateways({ summary, sources, choosing, onChoose }: GatewaysProps) {
   const intl = useIntl();
+  const keyStore = isKeyStore(summary.provider);
   return (
     <TableScroll label={intl.formatMessage({ id: 'store.payments.gateways' })}>
       <table className="c-table">
@@ -305,7 +323,11 @@ function Gateways({ summary, sources, choosing, onChoose }: GatewaysProps) {
                   <span className="c-table__primary u-mono u-ltr">{gateway.gateway}</span>
                   {gateway.manual ? (
                     <span className="c-table__sub">
-                      <FormattedMessage id="store.payments.manual" />
+                      <FormattedMessage id={keyStore ? 'store.payments.manualTransfer' : 'store.payments.manual'} />
+                    </span>
+                  ) : keyStore && gateway.gateway === CASH_ON_DELIVERY ? (
+                    <span className="c-table__sub">
+                      <FormattedMessage id="store.payments.cod" />
                     </span>
                   ) : null}
                 </td>
@@ -374,6 +396,121 @@ function Uncounted({ summary }: { summary: StoreSummary }) {
   );
 }
 
+interface StoreWebhookProps {
+  agencyId: string;
+  clientId: string;
+  connection: Connection;
+  /** True while the store's webhook secret is set. */
+  on: boolean;
+  manager: boolean;
+}
+
+/**
+ * The optional order webhook of a WooCommerce store (021-B1.2, WB-1). Connect reads the store's
+ * orders every hour without it; with it, changes arrive within minutes. An owner or admin issues
+ * the secret, which is shown once with the delivery address and the four order topics to enter in
+ * WooCommerce, issues a new one, or turns the webhook off.
+ */
+function StoreWebhook({ agencyId, clientId, connection, on, manager }: StoreWebhookProps) {
+  const queryClient = useQueryClient();
+  const [shown, setShown] = useState<{ answer: WebhookSecret; replaced: boolean } | null>(null);
+  const [turningOff, setTurningOff] = useState(false);
+  const [problem, setProblem] = useState<ErrorMessage | null>(null);
+  const titleId = `store-webhook-${connection.id}`;
+  const changing = manager && connection.status === 'active';
+  const refresh = () => queryClient.invalidateQueries({ queryKey: storeSummaryQuery(agencyId, clientId, connection.id).queryKey });
+
+  const issue = useMutation({
+    mutationFn: () => issueStoreWebhookSecret(agencyId, clientId, connection.id),
+    onSuccess(answer) {
+      setShown({ answer, replaced: on });
+      void refresh();
+    },
+    onError: (failure) => setProblem(describeError(failure, connectionErrors)),
+  });
+
+  return (
+    <section className="l-stack l-stack--tight" aria-labelledby={titleId}>
+      <h4 className="c-field__label" id={titleId}>
+        <FormattedMessage id="store.webhook.title" />
+      </h4>
+      <p className="u-secondary">
+        <FormattedMessage id="store.webhook.lead" />
+      </p>
+      <div className="l-cluster">
+        {on ? (
+          <Badge tone="success" icon="circle-check">
+            <FormattedMessage id="store.webhook.on" />
+          </Badge>
+        ) : (
+          <Badge icon="circle-pause">
+            <FormattedMessage id="store.webhook.off" />
+          </Badge>
+        )}
+        {changing ? (
+          <>
+            <button
+              type="button"
+              className="c-btn c-btn--secondary c-btn--sm"
+              disabled={issue.isPending}
+              onClick={() => {
+                setProblem(null);
+                issue.mutate();
+              }}
+            >
+              <FormattedMessage id={on ? 'store.webhook.replace' : 'store.webhook.issue'} />
+            </button>
+            {on ? (
+              <button type="button" className="c-btn c-btn--ghost c-btn--sm" onClick={() => setTurningOff(true)}>
+                <FormattedMessage id="store.webhook.turnOff" />
+              </button>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+      <ErrorNotice message={problem} />
+      {shown ? (
+        <ShownOnceDialog
+          title={<FormattedMessage id={shown.replaced ? 'store.webhook.replacedTitle' : 'store.webhook.issuedTitle'} />}
+          notice={<FormattedMessage id={shown.replaced ? 'store.webhook.onceReplaced' : 'store.webhook.once'} />}
+          values={[
+            { id: `${titleId}-secret`, label: <FormattedMessage id="store.webhook.secret" />, value: shown.answer.secret },
+            { id: `${titleId}-address`, label: <FormattedMessage id="store.webhook.address" />, value: shown.answer.delivery_url },
+          ]}
+          onClose={() => setShown(null)}
+        >
+          <p>
+            <FormattedMessage id="store.webhook.steps" />
+          </p>
+          <ul className="l-stack l-stack--tight">
+            {shown.answer.topics.map((topic) => (
+              <li key={topic}>
+                <span className="u-mono u-ltr">{topic}</span>
+              </li>
+            ))}
+          </ul>
+        </ShownOnceDialog>
+      ) : null}
+      {turningOff ? (
+        <ConfirmDialog
+          title="store.webhook.turnOffTitle"
+          text="store.webhook.turnOffText"
+          submit="store.webhook.turnOff"
+          keep="store.webhook.keep"
+          danger
+          errors={connectionErrors}
+          onConfirm={async () => {
+            await removeStoreWebhookSecret(agencyId, clientId, connection.id);
+            await refresh();
+            setTurningOff(false);
+          }}
+          onClose={() => setTurningOff(false)}
+        />
+      ) : null}
+    </section>
+  );
+}
+
 interface StorePaymentsProps {
   agencyId: string;
   clientId: string;
@@ -432,6 +569,11 @@ export function StorePayments({ agencyId, clientId, connection, manager }: Store
               <FormattedMessage id={manager ? 'store.payments.held.manager' : 'store.payments.held.member'} />
             </Notice>
           ) : null}
+          {summary.data.deleted_at_source > 0 ? (
+            <Notice tone="info" quiet>
+              <FormattedMessage id="store.payments.deleted" values={{ count: summary.data.deleted_at_source }} />
+            </Notice>
+          ) : null}
           {summary.data.gateways.length === 0 ? (
             <p className="u-secondary">
               <FormattedMessage id="store.payments.none" />
@@ -443,6 +585,9 @@ export function StorePayments({ agencyId, clientId, connection, manager }: Store
               <Uncounted summary={summary.data} />
             </>
           )}
+          {summary.data.webhook ? (
+            <StoreWebhook agencyId={agencyId} clientId={clientId} connection={connection} on={summary.data.webhook.secret_set} manager={manager} />
+          ) : null}
         </>
       ) : null}
       {chosen && summary.isSuccess ? (

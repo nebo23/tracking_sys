@@ -18,7 +18,8 @@ export type ExportInput =
   | components['schemas']['RevenueExportInput']
   | components['schemas']['AttributionExportInput']
   | components['schemas']['RoasExportInput']
-  | components['schemas']['FunnelExportInput'];
+  | components['schemas']['FunnelExportInput']
+  | components['schemas']['ContentFunnelExportInput'];
 
 const where = (agencyId: string, clientId: string) => ({ agency_id: agencyId, client_id: clientId });
 

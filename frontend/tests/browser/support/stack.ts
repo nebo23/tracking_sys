@@ -141,6 +141,7 @@ function newBackendEnvironment(options: StackOptions): BackendEnvironment {
     TRACKING_PAYMENTS_PAYMOB_ENABLED: 'true',
     TRACKING_PAYMENTS_STRIPE_ENABLED: 'true',
     TRACKING_PAYMENTS_WHOP_ENABLED: 'true',
+    TRACKING_PAYMENTS_KASHIER_ENABLED: 'true',
     TRACKING_INTEGRATIONS_CALCOM_ENABLED: 'true',
     TRACKING_INTEGRATIONS_WEBHOOK_ENABLED: 'true',
     TRACKING_INTEGRATIONS_TALLY_ENABLED: 'true',
@@ -381,6 +382,14 @@ elif provider == "synthetic_shopify":
     # The store was made up with its orders before; Shopify signs the whole callback query.
     import json
     print(json.dumps(stand_in.approve(url)))
+elif provider == "synthetic_woocommerce":
+    # The store posts the read key to the API, then sends the browser back (021-B1.2, WB-1).
+    import json, urllib.request
+    granted = stand_in.approve(url)
+    delivery = urllib.request.Request(granted.callback_url, data=granted.body, headers={"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(delivery, timeout=30) as answer:
+        assert json.loads(answer.read()) == {"result": "accepted"}, "The key delivery was not accepted."
+    print(granted.return_url)
 else:
     print(stand_in.approve(url, account, label))
 `;
@@ -393,6 +402,7 @@ export interface StandInAccount {
     | 'synthetic_meta_capi'
     | 'synthetic_meta_ads'
     | 'synthetic_shopify'
+    | 'synthetic_woocommerce'
     | 'synthetic_instagram_public'
     | 'synthetic_typeform'
     | 'synthetic_calendly'
@@ -410,6 +420,8 @@ export interface StandInAccount {
 export function approveAtProvider(python: string, backendEnvironment: BackendEnvironment, authorizationUrl: string, account: StandInAccount): string {
   const options = { cwd: backendRoot, env: { ...neutralEnvironment(), ...backendEnvironment } };
   const code = run(python, ['-c', approval, account.provider, authorizationUrl, account.account, account.label], options, 'The approval').trim();
+  // A WooCommerce store sends the browser to the return address it was given, after the key.
+  if (account.provider === 'synthetic_woocommerce') return code.split(/\r?\n/).at(-1) ?? '';
   const asked = new URL(authorizationUrl).searchParams;
   const back = new URL(asked.get('redirect_uri') ?? '');
   if (account.provider === 'synthetic_shopify') {
@@ -562,6 +574,86 @@ export interface StandInStoreOrder {
 
 export function defineStore(python: string, backendEnvironment: BackendEnvironment, shop: string, label: string, orders: StandInStoreOrder[]): void {
   run(python, ['-c', store, shop, label, JSON.stringify(orders)], { cwd: backendRoot, env: { ...neutralEnvironment(), ...backendEnvironment } }, 'The store');
+}
+
+// Makes up a store at the stand-in WooCommerce (021-B1.2) with its orders, each last changed the
+// given hours ago and, when paid, paid then.
+const wooStore = `
+import json, sys
+from datetime import datetime, timedelta, timezone
+from app.config import Settings
+from app.services.connectors import build_providers
+address, label, orders = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
+stand_in = build_providers(Settings())["synthetic_woocommerce"]
+now = datetime.now(timezone.utc)
+stand_in.define_store(address, name=label)
+for order in orders:
+    at = now - timedelta(hours=order.get("hours", 1))
+    stand_in.add_order(
+        address,
+        order["id"],
+        status=order["status"],
+        total=order["total"],
+        gateway=order["gateway"],
+        modified_at=at,
+        created_at=at,
+        paid_at=at if order.get("paid") else None,
+    )
+print("defined")
+`;
+
+// Changes an order at the stand-in WooCommerce now: its status and, when paid, its payment time.
+const wooOrder = `
+import json, sys
+from datetime import datetime, timezone
+from app.config import Settings
+from app.services.connectors import build_providers
+address, order, changes = sys.argv[1], int(sys.argv[2]), json.loads(sys.argv[3])
+stand_in = build_providers(Settings())["synthetic_woocommerce"]
+now = datetime.now(timezone.utc)
+if changes.pop("paid", False):
+    changes["paid_at"] = now
+stand_in.update_order(address, order, modified_at=now, **changes)
+print("updated")
+`;
+
+// Sends the API one webhook delivery as the store would, signed with the secret in the
+// environment, and prints the status of the answer.
+const wooWebhook = `
+import json, os, sys, urllib.error, urllib.request
+from app.connectors.synthetic_woocommerce import SyntheticWooCommerceProvider
+url, address, topic, order = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
+body = json.dumps({"id": order}).encode()
+headers = SyntheticWooCommerceProvider.webhook_headers(topic, body, os.environ["CONNECT_E2E_WEBHOOK_SECRET"], address)
+delivery = urllib.request.Request(url, data=body, headers={**headers, "Content-Type": "application/json"}, method="POST")
+try:
+    with urllib.request.urlopen(delivery, timeout=30) as answer:
+        print(answer.status)
+except urllib.error.HTTPError as refused:
+    print(refused.code)
+`;
+
+export interface StandInWooOrder {
+  id: number;
+  status: string;
+  total: string;
+  gateway: string;
+  paid?: boolean;
+  hours?: number;
+}
+
+export function defineWooStore(python: string, backendEnvironment: BackendEnvironment, address: string, label: string, orders: StandInWooOrder[]): void {
+  run(python, ['-c', wooStore, address, label, JSON.stringify(orders)], { cwd: backendRoot, env: { ...neutralEnvironment(), ...backendEnvironment } }, 'The WooCommerce store');
+}
+
+export function changeWooOrder(python: string, backendEnvironment: BackendEnvironment, address: string, order: number, changes: { status?: string; paid?: boolean }): void {
+  run(python, ['-c', wooOrder, address, String(order), JSON.stringify(changes)], { cwd: backendRoot, env: { ...neutralEnvironment(), ...backendEnvironment } }, 'The WooCommerce order');
+}
+
+/** Returns the status with which the API answered the delivery. */
+export function sendWooWebhook(python: string, backendEnvironment: BackendEnvironment, url: string, address: string, topic: string, order: number, secret: string): number {
+  const env = { ...neutralEnvironment(), ...backendEnvironment, CONNECT_E2E_WEBHOOK_SECRET: secret };
+  return Number(run(python, ['-c', wooWebhook, url, address, topic, String(order)], { cwd: backendRoot, env }, 'The WooCommerce webhook').trim().split(/\r?\n/).at(-1));
 }
 
 // Makes up an ad account at the stand-in Meta ads provider, in Cairo time and Egyptian pounds,

@@ -41,3 +41,19 @@ export function setGatewayAuthority(agencyId: string, clientId: string, connecti
     }),
   );
 }
+
+export type WebhookSecret = components['schemas']['WebhookSecretResponse'];
+
+/**
+ * Issues a WooCommerce store's webhook secret (021-B1.2, WB-1), replacing the previous one at
+ * once. The answer holds the secret, shown only now, with the delivery address and the order
+ * topics to enter in WooCommerce. Owners and admins only.
+ */
+export function issueStoreWebhookSecret(agencyId: string, clientId: string, connectionId: string) {
+  return call(api.PUT('/agencies/{agency_id}/clients/{client_id}/connections/{connection_id}/woocommerce/webhook-secret', one(agencyId, clientId, connectionId)));
+}
+
+/** Turns a WooCommerce store's webhook off: its secret is destroyed and the hourly reads continue. */
+export function removeStoreWebhookSecret(agencyId: string, clientId: string, connectionId: string) {
+  return call(api.DELETE('/agencies/{agency_id}/clients/{client_id}/connections/{connection_id}/woocommerce/webhook-secret', one(agencyId, clientId, connectionId)));
+}

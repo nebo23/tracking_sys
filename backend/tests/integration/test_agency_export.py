@@ -234,6 +234,7 @@ def _excluded_values(db, agency) -> set[str]:
         "SELECT content_digest FROM revenue_evidence WHERE agency_id = :a",
         "SELECT encode(receipt_digest, 'hex') FROM ledger_receipts WHERE agency_id = :a",
         "SELECT slot_key FROM attribution_conversions WHERE agency_id = :a",
+        "SELECT deal_key FROM crm_deals WHERE agency_id = :a AND deal_key IS NOT NULL",
         "SELECT message_digest FROM whatsapp_messages WHERE agency_id = :a",
         "SELECT token_digest FROM service_credentials WHERE agency_id = :a",
         "SELECT token_digest FROM agency_invitations WHERE agency_id = :a",
@@ -263,7 +264,7 @@ def test_ov02_export_contents_match_the_catalog_and_manifest(authenticated_world
     manifest = json.loads(manifest_bytes)
     assert hashlib.sha256(manifest_bytes).hexdigest() == item.manifest_sha256
     assert (manifest["format"], manifest["format_version"]) == ("tracking-agency-export", 1)
-    assert manifest["schema_version"] == "0045_whop_payments"
+    assert manifest["schema_version"] == "0049_woocommerce_commerce"
     assert (manifest["agency_id"], manifest["export_id"]) == (str(w.a), str(export_id))
     expected = {f"clients/{c}/{table}.jsonl" for c in (w.a1, w.a2) for table, _ in CATALOG}
     assert set(archive.namelist()) == expected | {"manifest.json"}
@@ -319,6 +320,20 @@ def test_ov02_export_contents_match_the_catalog_and_manifest(authenticated_world
     with Session(w.db.migration) as session:
         subject = session.scalars(select(CollectionSubject.token_digest).limit(1)).first()
     assert subject is not None and subject not in everything
+    # W4 (D-138 4.9): a keyed deal is exported with an empty deal_ref and without its key; a deal
+    # stored before 0047 keeps its plain ID.
+    deals = [
+        json.loads(line)
+        for name in archive.namelist()
+        if name.endswith("/crm_deals.jsonl")
+        for line in archive.read(name).decode().splitlines()
+    ]
+    assert sorted((item["deal_ref"] is None, item["stage"]) for item in deals) == [
+        (False, "won"),
+        (True, "open"),
+    ]
+    assert all("deal_key" not in item for item in deals)
+    assert "d" * 64 not in everything
 
 
 def test_ov03_export_beyond_the_bound_fails_without_storing(authenticated_world, api, monkeypatch):

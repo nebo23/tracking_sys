@@ -50,13 +50,16 @@ from app.models import (
     IntegrationSource,
 )
 from app.models.connectors import CRM_PROVIDERS
-from app.services.collection import lock_client
+from app.privacy.token_secrets import LocalKeyring
+from app.services.collection import lock_client, require_token_keys
 from app.services.integrations import (
     IntegrationError,
     Unverifiable,
     _apply_booking,
     _record,
+    deal_key,
     gohighlevel_live,
+    locked_deal,
     parse_object,
     tally_canonical,
 )
@@ -220,26 +223,25 @@ def _read(
 
 
 # Record the read opportunity as the source's deal: the state of a later read is never replaced
-# by the state of an earlier one (stage_at is the moment the read started).
+# by the state of an earlier one (stage_at is the moment the read started). The deal is kept by the
+# keyed digest of the opportunity ID (W4, D-138 4.9), as the signed webhook keeps its deals.
 def _apply_deal(
     session: Session,
+    keyring: LocalKeyring,
     source: IntegrationSource,
     found: gohighlevel.Opportunity,
     ticket: datetime,
     received: datetime,
 ) -> None:
     stage = found.status if found.status in TERMINAL else found.stage_id
-    deal = session.scalar(
-        select(CrmDeal)
-        .where(CrmDeal.source_id == source.id, CrmDeal.deal_ref == found.opportunity_id)
-        .with_for_update()
-    )
+    key = deal_key(session, keyring, source, found.opportunity_id)
+    deal = locked_deal(session, source, key, found.opportunity_id)
     if deal is None:
         deal = CrmDeal(
             agency_id=source.agency_id,
             client_id=source.client_id,
             source_id=source.id,
-            deal_ref=found.opportunity_id,
+            deal_key=key,
             first_received_at=received,
         )
         session.add(deal)
@@ -321,8 +323,9 @@ def receive_gohighlevel(
             return record("invalid", "location_mismatch")
         if opportunity.status not in gohighlevel.OPPORTUNITY_STATUSES:
             return record("invalid", unreadable)
+        keyring = require_token_keys(settings)
         received = lock_client(session, source.client_id)
-        _apply_deal(session, source, opportunity, ticket, received)
+        _apply_deal(session, keyring, source, opportunity, ticket, received)
         _record(session, source, digest, received, "applied", None, basis)
         return "applied"
     appointment = cast(gohighlevel.Appointment | None, found)

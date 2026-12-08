@@ -1,8 +1,10 @@
-# Stores and commerce payments (specification 021-B1.1)
+# Stores and commerce payments (specifications 021-B1.1 and 021-B1.2)
 
 Shopify is the first store connection of the growth program (D-117, D-118). A store connects through the [connector runtime](connectors.md) of specification 009 and posts the payments of its orders into the [revenue evidence store and ledger](payments.md) of specification 015, without a parallel ledger, tracker or runtime. The decisions and their reasons are in the [B1.1 entry review](../../specs/021-growth-backlog/entry-review-021-b1-1-shopify.md); the provider facts and their access dates are in the [fact sheet](../../specs/021-growth-backlog/fact-sheet-021-b1-1-shopify.md); the checks are in the [evidence](../../specs/021-growth-backlog/evidence-021-b1-1-shopify.md).
 
-Everything in this guide runs against the synthetic store (`synthetic_shopify`) and fixtures. The live adapter (`shopify`) is off by default; a Shopify app, a live call, the owner smoke check, real store data, the native `tracking_sys` migration and deployment remain separate owner decisions.
+WooCommerce is the second store (021-B1.2); [WooCommerce stores](#woocommerce-stores-021-b12) names what differs, and everything else applies to both stores unless it names Shopify.
+
+Everything in this guide runs against the synthetic stores (`synthetic_shopify`, `synthetic_woocommerce`) and fixtures. The live adapters (`shopify`, `woocommerce`) are off by default; a Shopify app, a live call, the owner smoke check, real store data, the native `tracking_sys` migration and deployment remain separate owner decisions.
 
 ## Providers
 
@@ -63,7 +65,7 @@ Each gateway name that a store's transactions carry gets one row in `commerce_ga
 
 **Overlap (D-118 A1).** No store payment is matched to a Paymob callback by amount, time or order number. Instead, giving a gateway store authority while the client has an active payment source answers `409 overlap_confirmation_required` until the request carries `confirm_no_overlap: true` (audited `commerce_gateway.no_overlap`); and creating or turning on a payment source while a store of the client has gateways with store authority does the same (audited `payment_source.overlap_confirmed`, see [payments](payments.md#paymob-sources-015-b)).
 
-**Cash on delivery (Q-015).** Manual gateways post declared revenue, outside verified totals, attribution credit, ROAS and conversion delivery. How cash on delivery becomes verified for Egyptian stores is the open decision Q-015, settled before any real store connects.
+**Cash on delivery (Q-015).** Manual gateways post declared revenue, outside verified totals, attribution credit, ROAS and conversion delivery. D-127 (WB-9) settled Q-015 and D-141 (3) amended it: a cash-on-delivery order posts nothing until the store records the collected amount as paid, then posts once as verified. WooCommerce applies it ([WooCommerce payments](#woocommerce-payments)); Shopify keeps SH-5 until B1.F applies it.
 
 ### The store summary
 
@@ -117,7 +119,7 @@ Two limits follow, both outside this unit's scope and recorded as follow-ups: a 
 |---|---|
 | `commerce_transactions` | While the store is connected, at most 395 days after the last read (`TRACKING_COMMERCE_FACT_RETENTION_DAYS`, development value, Q-012) |
 | `commerce_gateways` | While the store is connected |
-| `revenue_evidence` with intake `shopify` | While the store is connected |
+| `revenue_evidence` with intake `shopify` or `woocommerce` | While the store is connected |
 | `commerce_privacy_requests` | 395 days after receipt (`TRACKING_COMMERCE_REQUEST_RETENTION_DAYS`); a data request's order list only until completed |
 
 ## Settings
@@ -127,6 +129,7 @@ Two limits follow, both outside this unit's scope and recorded as follow-ups: a 
 | `TRACKING_CONNECTOR_SHOPIFY_ENABLED` | `false` | Registers the live adapter; needs the client ID and secret |
 | `TRACKING_SHOPIFY_CLIENT_ID`, `TRACKING_SHOPIFY_CLIENT_SECRET` | blank | The Shopify app's credentials, from the Dev Dashboard; the secret also verifies callbacks and webhooks |
 | `TRACKING_SHOPIFY_ALL_ORDERS_APPROVED` | `false` | The operator's statement that Shopify approved `read_all_orders` for the app (A2) |
+| `TRACKING_CONNECTOR_WOOCOMMERCE_ENABLED` | `false` | Registers the live WooCommerce adapter and opens its key and webhook routes; no credential is configured |
 | `TRACKING_CONNECTOR_SYNTHETIC_STATE` | blank | Registers the synthetic store with the other stand-ins |
 | `TRACKING_COMMERCE_FACT_RETENTION_DAYS`, `TRACKING_COMMERCE_REQUEST_RETENTION_DAYS` (lifecycle runner) | 395 | A deployment may shorten them, not extend them |
 
@@ -134,10 +137,73 @@ Two limits follow, both outside this unit's scope and recorded as follow-ups: a 
 
 The connect dialog offers Shopify, and its stand-in in development builds, with a "Store address" field. A store's card shows a plain tag icon until Shopify's brand rules for its mark are reviewed, says when its history is limited, and holds a Payments panel for readers with financial access: the held payments as an exception, the counted, declared and held amounts per currency, each payment method with who records it, and what was kept without counting and why. Owners and Admins choose who records a method from the panel, with the overlap confirmation when it applies; the Paymob source asks the same question when it is added or turned on. The revenue page names the limited stores.
 
+## WooCommerce stores (021-B1.2)
+
+WooCommerce is the second store connection (D-127 WB-1, WB-2 and WB-10; D-141 (3)). It reuses everything above: the commerce facts, GP-04's authority with the overlap confirmation in both orders, the store summary, the ledger projection and the disconnect erasure. This section names only what differs. The provider facts and their access dates are in the [fact sheet](../../specs/021-growth-backlog/fact-sheet-021-b1-2-woocommerce.md); the checks are in the [evidence](../../specs/021-growth-backlog/evidence-021-b1-2-woocommerce.md); the owner's steps are in the [live-check guide](live-checks/woocommerce.md).
+
+| Provider | Module | Purpose |
+|---|---|---|
+| `synthetic_woocommerce` | `app.connectors.synthetic_woocommerce` | The development stand-in. It keeps made-up stores, keys, orders and refunds in the synthetic state file with the suffix `-woocommerce`, answers in the `wc/v3` shapes (with fields Connect never keeps), and contacts nobody. Its approval page lives under `https://synthetic-woocommerce.invalid/<host/path>/wc-auth/v1/authorize`; it creates a read key and returns the body that the store posts to Connect's key route. |
+| `woocommerce` | `app.connectors.woocommerce` | The live adapter: REST API `wc/v3` with HTTP Basic over HTTPS, registered only while `TRACKING_CONNECTOR_WOOCOMMERCE_ENABLED` is true and the provider rules `woocommerce.rest_api` and `woocommerce.webhooks` are current (read 2026-12-06 and 2026-12-08, reviewed by 2027-06-06). It has no app and no client credential. |
+
+Both read through `app.commerce.woocommerce_api.read_page`, which also holds the address rules, the mapping of an order's state, the webhook signature and the mapping of the store's errors to the runtime's error kinds.
+
+### Connecting a store
+
+An Owner or Admin connects a store by its address: `POST /agencies/{a}/clients/{c}/connections` with `{"provider": "woocommerce", "account": "https://shop.example/store"}`. The address is normalized to `https://host[/path]` with a lower-case host, at most 128 characters, and refused with `422 invalid_account` when it uses `http`, a port other than 443, user information, a query, a fragment, percent-encoding, dot segments or an address literal. The connect dialog applies the same rules from the shared vectors `contracts/woocommerce-store-addresses.json`.
+
+The browser goes to the store's `/wc-auth/v1/authorize`, where the store's administrator approves a key with the `read` scope. The store posts that key to `POST /connectors/woocommerce/keys`, where Connect holds it sealed until the browser returns with `success` and `user_id`; the connection then starts with the key as its credential, and its first read confirms the store. The [connector guide](connectors.md#woocommerce-stores-021-b12) describes the held key, its refusals and its expiry. The key does not expire and Connect cannot delete it; a 401 or 403 from the store makes the connection `reconnect_required`, with the 021-A1 recovery guidance.
+
+Every request to a store follows WB-2: HTTPS on port 443, every resolved address public, the connection made to the checked address with the store's name for TLS, no redirect, at most 4 MiB per answer and 30 seconds per request.
+
+### Reading orders
+
+A run reads the window the runtime gives it (the last 60 days when it gives no start; a backfill reaches at most 395 days back) in pages of up to 100 orders modified in that window, in modified then ID order (`orderby=modified`, `modified_after`, `modified_before`, `dates_are_gmt=true`). WooCommerce pages by number, which would skip an order modified between two pages, so each request is anchored on the last modified second read and skips by count the orders already read at that second. Each page is checked: an order outside the window or out of order ends the read with `unsupported_store` (a store that ignores the date filters), and nothing from that page is stored.
+
+The refunds of an order are read (`orders/<id>/refunds`) only when the order lists any, at most 20 refund reads and 90 seconds per page; the page ends at the last order whose refunds were all read. After 10 order pages the run ends at the last fully read order, and its trash is read over the same window (`status=trash`), at most 10 pages. The read position is opaque to the runtime: `w1|<since>|<until>|<anchor>|<skip>|<pages>|<phase>`. The `woocommerce_rest` bucket allows each connection 2,000 pages per UTC day (development values, Q-004).
+
+Each order gives one fact of kind `sale` (`woocommerce:order:<id>`), and each refund one fact of kind `refund` (`woocommerce:refund:<id>`) whose parent is the order's sale. A fact keeps the order's status, currency, total, payment, creation and modified times, its gateway key (`payment_method`) and the IDs of its refunds; never the customer, addresses, line items, `payment_method_title`, `transaction_id`, a refund's reason or metadata. The evidence's `source_account_id` is `woocommerce:<host[/path]>`, and its intake is `woocommerce`.
+
+### WooCommerce payments
+
+The state of an order is mapped where it is read, and `app.commerce.mapping.decide` then decides it as for Shopify:
+
+| Order | Fact status | Under store authority |
+|---|---|---|
+| `processing` or `completed` with `date_paid_gmt`, online gateway | `success` | Posts once as a confirmed capture (verified) |
+| The same with `bacs` or `cheque` | `success`, manual | Posts as a manual declaration (declared, SH-5) |
+| `cod`, `completed` with `date_paid_gmt` | `success` | Posts once as a confirmed capture (verified, D-141 (3)) |
+| `cod` in `pending`, `on-hold` or `processing`, or `completed` without `date_paid_gmt` | `pending` | Nothing posts; read again |
+| Another gateway in `pending` or `on-hold`, or in `processing` without `date_paid_gmt` | `pending` | Nothing posts; read again |
+| `failed`, or `cancelled` without `date_paid_gmt` | `failure` | Nothing posts |
+| Another gateway `completed` without `date_paid_gmt`, `refunded`, a custom status, or no valid gateway key | `other` | `unsupported`, counted under Not counted |
+| A refund of a posted or declared sale | `success` | Adjusts that sale (confirmed or declared) |
+
+**Cash on delivery (D-141 (3), amending WB-9).** A cash-on-delivery order posts nothing until the store records the collected amount as paid, which WooCommerce does by completing it with a payment time; it then posts once as verified. An order cancelled or refused at the door posts nothing, and no declared amount is ever replaced. Bank transfers and cheques stay declared. WooCommerce has no test flag, so every paid order of a connected store counts.
+
+A posted sale is never posted again: a later status (`cancelled`, `refunded`) changes nothing by itself, and only refunds adjust it.
+
+### Deleted at the source
+
+A store may delete a refund or send an order to the trash after Connect read it. A trashed order found by the trash read marks every fact of its order `source_deleted_at`; a stored refund that its order no longer lists is marked the same way when the order is read again. The ledger is not changed (D-138 4.3): posted evidence stays, a marked fact that had not posted never posts, and a restored order is unmarked when it is read again. The store summary counts these facts in `deleted_at_source`, without amounts or identifiers.
+
+### The optional webhook
+
+Hourly reads are the baseline, and a store works without a webhook (WB-1 as amended). For faster updates, an Owner or Admin issues the connection's webhook secret from the store card and creates a webhook in WooCommerce (Settings, Advanced, Webhooks) for each order topic (`order.created`, `order.updated`, `order.deleted`, `order.restored`) with that secret and the delivery address `/connectors/webhooks/woocommerce/<connection ID>`. A verified delivery only brings the next read forward; its body is never read or stored. The summary's `webhook` field states whether a secret is set.
+
+### Retention and settings
+
+Facts and evidence follow the retention above (WB-10: at most 395 days after the last read, while the store is connected). `TRACKING_CONNECTOR_WOOCOMMERCE_ENABLED` (default `false`) registers the live adapter; while it is off, the connect flow, the key route and the webhook route are closed. The key route is built on the origin of `TRACKING_CONNECTOR_REDIRECT_URI`, which a live store's server must reach over public HTTPS.
+
+### Interface
+
+The connect dialog offers WooCommerce, and its stand-in in development builds, with a "Store address" field and its hint. The store card reuses the Shopify card and adds the webhook steps (Set up the webhook, Issue a new secret, Turn off the webhook) that show the secret once with the delivery address and the four topics, a line under cash on delivery that says when it counts, bank transfers and cheques named as declared, the count of facts deleted in the store, and a disconnect confirmation that also asks the person to revoke the key in WooCommerce.
+
 ## Before any live use
 
 - The owner's Shopify app in the Dev Dashboard, with the redirect URL and the webhook subscriptions of the fact sheet on an HTTPS origin (020), and Shopify's review of the protected customer data request (Level 1) and, for older history, of `read_all_orders`.
 - The owner smoke check on a development store: the `gift_card` gateway value, whether a refund names the capture or the authorization as its parent, presentment and shop currencies, a partial capture and cash on delivery.
 - Q-015 for cash on delivery, and Q-012 for the retention periods.
 - The two scale follow-ups of [Scale](#scale): a per-run turn in the connector runtime and a bulk path for the ledger projection.
-- The native `tracking_sys` migration of `0035_shopify_commerce` and deployment, which remain separate owner decisions.
+- For WooCommerce: a WordPress site with WooCommerce at a public HTTPS address and Connect's key and webhook routes reachable from it (a public tunnel and a relay follow-up, or 020), with synthetic orders only; the owner check confirms cash on delivery's payment time, the trash read and the date filters under High-Performance Order Storage ([live-check guide](live-checks/woocommerce.md)).
+- The native `tracking_sys` migrations of `0035_shopify_commerce` and `0049_woocommerce_commerce` and deployment, which remain separate owner decisions.

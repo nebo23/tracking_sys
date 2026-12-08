@@ -2,13 +2,26 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
 import { newPerson, registered, signedIn, signedInBrowser, withAgency } from './support/people.ts';
-import { answerAtProvider, defineStandInStore, standInStore, withClient, withPaymobSource, workerPass } from './support/tenants.ts';
+import {
+  answerAtProvider,
+  changeStandInWooOrder,
+  defineStandInStore,
+  defineStandInWooStore,
+  standInStore,
+  standInWooStore,
+  standInWooWebhook,
+  withClient,
+  withPaymobSource,
+  workerPass,
+} from './support/tenants.ts';
 
 // A store (specification 021-B1.1, D-118) on the real API of the disposable stack: an owner
 // connects a stand-in Shopify store by its address, chooses who records each payment method
 // (with the overlap question of A1 in both orders), reads the counted, declared and held
 // amounts, sees that the store's history is limited (A2), and disconnects it with the erasure
-// wording of A4. The stand-in store contacts nobody, and every value is synthetic.
+// wording of A4. A second journey connects a stand-in WooCommerce store by its HTTPS address
+// (021-B1.2, D-127 WB-1 and WB-2), counts cash on delivery once paid (D-141 (3)) and uses the
+// optional order webhook. The stand-in stores contact nobody, and every value is synthetic.
 
 const rules = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
@@ -188,5 +201,124 @@ test('an owner connects a store, chooses who records its payments, and disconnec
     await expect(verified).toBeVisible({ timeout: 20_000 });
     await expect(verified).not.toContainText('1,800.00');
     await expect(page.getByText("A store's history is limited")).toHaveCount(0);
+  });
+});
+
+test('an owner connects a WooCommerce store by its address, uses its order webhook, and disconnects it', async ({ page }, testInfo) => {
+  test.setTimeout(240_000);
+  const owner = await registered(newPerson(testInfo));
+  const agencyId = await withAgency(owner, 'Lumen Studio');
+  const session = await signedIn(owner);
+  const clientId = await withClient(session, agencyId, 'Olive & Thyme');
+  const store = standInWooStore('Olive & Thyme Shop');
+  defineStandInWooStore(store, [
+    { id: 101, status: 'completed', total: '1000.00', gateway: 'stripe', paid: true, hours: 30 },
+    { id: 102, status: 'completed', total: '300.00', gateway: 'cod', paid: true, hours: 28 },
+    // Cash on delivery not collected yet: nothing counts until the store records it as paid.
+    { id: 103, status: 'processing', total: '250.00', gateway: 'cod', hours: 26 },
+    { id: 104, status: 'processing', total: '150.00', gateway: 'bacs', paid: true, hours: 24 },
+  ]);
+  await signedInBrowser(page.context(), owner);
+  const client = `/agencies/${agencyId}/clients/${clientId}`;
+  const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Sample WooCommerce store' }) });
+  const payments = card.getByRole('region', { name: 'Payments' });
+  const webhook = payments.getByRole('region', { name: 'Order webhook (optional)' });
+  const row = (method: string) => payments.getByRole('row').filter({ has: page.getByText(method, { exact: true }) });
+  let delivery = '';
+  let secret = '';
+
+  await test.step('the store is named by its HTTPS address, and the browser comes back connected', async () => {
+    await page.goto(`${client}/connections`);
+    await answerAtProvider(page, store);
+    await page.getByRole('button', { name: 'Connect account' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Connect an account' });
+    await dialog.getByRole('radio', { name: /^Sample WooCommerce store/ }).check();
+    const address = dialog.getByRole('textbox', { name: 'Store address' });
+    await address.fill(store.account.replace('https://', 'http://'));
+    await dialog.getByRole('button', { name: 'Continue to the provider' }).click();
+    await expect(dialog.getByText(/Enter the store's address starting with https:/)).toBeVisible();
+    // The address as a person may paste it: the scheme and host in capitals, the default port and a final slash.
+    const { host, pathname } = new URL(store.account);
+    await address.fill(`HTTPS://${host.toUpperCase()}:443${pathname}/`);
+    await dialog.getByRole('button', { name: 'Continue to the provider' }).click();
+    await expect(page.getByText('The account is connected.')).toBeVisible({ timeout: 30_000 });
+    await expect(card.getByText('Olive & Thyme Shop')).toBeVisible();
+  });
+
+  await test.step('cash on delivery counts once paid, and a bank transfer is declared', async () => {
+    drainWorker();
+    await page.reload();
+    await expect(payments.getByText(/wait for a choice/)).toBeVisible({ timeout: 20_000 });
+    for (const method of ['stripe', 'cod', 'bacs']) {
+      await row(method).getByRole('button', { name: `Choose who records ${method}` }).click();
+      const dialog = page.getByRole('dialog', { name: `Who records ${method}?` });
+      await dialog.getByRole('button', { name: 'Save choice' }).click();
+      await expect(dialog).toBeHidden();
+    }
+    drainWorker();
+    await page.reload();
+    await expect(payments.getByText('Counted sales').locator('xpath=following-sibling::dd[1]')).toContainText('1,300.00', { timeout: 20_000 });
+    await expect(payments.getByText('Declared sales').locator('xpath=following-sibling::dd[1]')).toContainText('150.00');
+    await expect(row('cod')).toContainText('Cash on delivery: counted once the order is completed and the store records it as paid');
+    await expect(row('bacs')).toContainText('Manual method, such as a bank transfer or a cheque: declared, not verified');
+    await expect(webhook.getByText('Off', { exact: true })).toBeVisible();
+  });
+
+  await test.step('the webhook secret is shown once, with the delivery URL and the four topics', async () => {
+    await webhook.getByRole('button', { name: 'Set up the webhook' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Set up the order webhook in WooCommerce' });
+    secret = await dialog.getByRole('textbox', { name: 'Secret' }).inputValue();
+    delivery = await dialog.getByRole('textbox', { name: 'Delivery URL' }).inputValue();
+    expect(secret.length).toBeGreaterThanOrEqual(32);
+    expect(delivery).toMatch(/\/connectors\/webhooks\/woocommerce\/[0-9a-f-]{36}$/);
+    for (const topic of ['order.created', 'order.deleted', 'order.restored', 'order.updated']) await expect(dialog.getByText(topic, { exact: true })).toBeVisible();
+    expect(await axe(page)).toEqual([]);
+    await dialog.getByRole('button', { name: 'I have copied it' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(webhook.getByText('On', { exact: true })).toBeVisible();
+  });
+
+  await test.step('a signed delivery brings the collected cash-on-delivery order in without waiting for the hourly read', async () => {
+    changeStandInWooOrder(store, 103, { status: 'completed', paid: true });
+    expect(standInWooWebhook(store, delivery, 'order.updated', 103, secret)).toBe(200);
+    drainWorker();
+    await page.reload();
+    await expect(payments.getByText('Counted sales').locator('xpath=following-sibling::dd[1]')).toContainText('1,550.00', { timeout: 20_000 });
+  });
+
+  await test.step('the store card has no accessibility finding, in light and in Arabic dark', async () => {
+    const found: string[] = [...(await axe(page))];
+    await page.evaluate(() => {
+      window.localStorage.setItem('connect.language', 'ar');
+      window.localStorage.setItem('connect.theme', 'dark');
+    });
+    await page.reload();
+    await expect(page.locator('main table').first()).toBeVisible({ timeout: 20_000 });
+    found.push(...(await axe(page)));
+    await page.evaluate(() => {
+      window.localStorage.setItem('connect.language', 'en');
+      window.localStorage.setItem('connect.theme', 'light');
+    });
+    await page.reload();
+    expect(found).toEqual([]);
+  });
+
+  await test.step('turning the webhook off refuses the old secret, and the hourly reads continue', async () => {
+    await webhook.getByRole('button', { name: 'Turn off the webhook' }).click();
+    const dialog = page.getByRole('alertdialog', { name: 'Turn off the order webhook?' });
+    await dialog.getByRole('button', { name: 'Turn off the webhook' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(webhook.getByText('Off', { exact: true })).toBeVisible();
+    expect(standInWooWebhook(store, delivery, 'order.updated', 103, secret)).toBe(401);
+  });
+
+  await test.step('disconnecting says where to revoke the read key, and erases the store', async () => {
+    await card.getByRole('button', { name: 'Disconnect' }).click();
+    const dialog = page.getByRole('alertdialog', { name: 'Disconnect Sample WooCommerce store (Olive & Thyme Shop)?' });
+    await expect(dialog.getByText(/Revoke it in WordPress under WooCommerce, Settings, Advanced, REST API/)).toBeVisible();
+    await dialog.getByRole('checkbox', { name: 'I understand that this cannot be undone' }).check();
+    await dialog.getByRole('button', { name: 'Disconnect' }).click();
+    await expect(card.getByText('Disconnecting', { exact: true })).toBeVisible();
+    expect(workerPass().teardown).toMatchObject({ disconnected: 1 });
   });
 });

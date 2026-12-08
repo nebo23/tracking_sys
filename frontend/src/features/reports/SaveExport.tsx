@@ -20,10 +20,13 @@ export interface ReportChoice {
   parameters: Record<string, string>;
 }
 
-/** Whether the report is compared: never a content cohort or the models side by side (016-A, 016-B). */
+/**
+ * Whether the report is compared: never a content cohort, the models side by side or Content to
+ * sale (016-A, 016-B, 021-A7), even when the address still asks for a comparison.
+ */
 export function comparesWith(choice: ReportChoice): boolean {
   const { family, parameters, scope } = choice;
-  return scope.compare && !(family === 'social' && parameters.view !== 'daily') && parameters.view !== 'models';
+  return scope.compare && !(family === 'social' && parameters.view !== 'daily') && parameters.view !== 'models' && family !== 'content_funnel';
 }
 
 /** The body of the export: the family, the page's choices and its days (D2). */

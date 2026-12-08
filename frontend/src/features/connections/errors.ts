@@ -11,6 +11,8 @@ export const connectionErrors: Partial<Record<string, MessageId>> = {
   account_mismatch: 'connections.error.account_mismatch',
   account_already_connected: 'connections.error.account_already_connected',
   connection_failed: 'connections.error.connection_failed',
+  // 021-B1.2: the store's owner declined the read key in WordPress.
+  connection_cancelled: 'connections.error.connection_cancelled',
   connection_denied: 'connections.error.connection_denied',
   connection_changed: 'connections.error.connection_changed',
   connection_not_active: 'connections.error.connection_not_active',

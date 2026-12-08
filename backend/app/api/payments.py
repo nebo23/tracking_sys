@@ -18,24 +18,35 @@ with the restricted key; Stripe's signed events arrive on their own callback rou
 environment, with the webhook's ws_ secret and an Account API key, replace either, and read back
 the payments of the last 30 days with the key; Whop's Standard Webhooks events arrive on their
 own callback route, and every event of a sandbox source posts nothing.
+
+021-A6.3 (D-122 GP-04, WA-9, D-136): Owners and Admins add Kashier sources bound to a declared
+merchant ID and mode, with the mode's Payment API Key, and replace that key. Kashier's signed
+events arrive on their own callback route and are answered 200 without a body; no Kashier
+amount posts until the owner confirms its unit, and the read-back refuses a Kashier source.
+
+W1 of the Wave A completion (D-138 4.3, 4.4): Owners and Admins read the counts of any payment
+source's verified deliveries over the last 30 days, by outcome and closed reason, without an
+amount, an identifier or a single delivery.
 """
 
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Request
+from fastapi import APIRouter, BackgroundTasks, Request, Response
 from pydantic import Field
 
 from app.api.dependencies import BrowserDep, RawBody, SessionDep
 from app.api.schemas import ErrorResponse, Input, Output
-from app.payments import stripe, whop
+from app.models.payments import REASONS
+from app.payments import kashier, stripe, whop
 from app.payments.paymob import Unverifiable, verify
 from app.security import now_utc
 from app.services.auth import enforce_rate_limit
 from app.services.collection import require_token_keys
 from app.services.ledger_store import is_behind, run_catch_up
 from app.services.payments import (
+    DIAGNOSTIC_DAYS,
     PaymentError,
     PaymentReconciler,
     PaymentSourceAdmin,
@@ -43,8 +54,10 @@ from app.services.payments import (
     live_secrets,
     live_source,
     receive_callback,
+    receive_kashier,
     receive_stripe,
     receive_whop,
+    require_kashier,
     require_paymob,
     require_stripe,
     require_whop,
@@ -124,6 +137,28 @@ class WhopKeysInput(Input):
     api_key: WhopKey | None = None
 
 
+# 021-A6.3: the mode's Payment API Key as Kashier shows it, and the merchant ID in the shape of
+# Kashier's documented example (MID-XXXXX-XXX).
+KashierKey = Annotated[str, Field(min_length=8, max_length=256, pattern=r"^[!-~]+$")]
+MerchantId = Annotated[
+    str,
+    Field(min_length=5, max_length=64, pattern=r"^MID-[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"),
+]
+
+
+class KashierSourceInput(Input):
+    name: Annotated[str, Field(min_length=1, max_length=200)]
+    # Declared, not verified: Kashier's events carry no merchant ID and no mode.
+    merchant_id: MerchantId
+    mode: Literal["live", "test"]
+    payment_api_key: KashierKey
+    confirm_no_overlap: bool = False
+
+
+class KashierKeyInput(Input):
+    payment_api_key: KashierKey
+
+
 class ReconcileInput(Input):
     days: Annotated[int, Field(ge=1, le=30, strict=True)] = 30
 
@@ -136,12 +171,40 @@ class ReconcileCounts(Output):
     test_mode: int
 
 
+# O-4 of the A6.2 review (D-136): why objects were not counted. The closed code of the mapper
+# and how many objects gave it; never an ID, an amount or a business.
+class ReconcileReason(Output):
+    outcome: Literal["not_posted", "unmapped", "test_mode"]
+    reason: str
+    count: int
+
+
+# W1 of the Wave A completion (D-138 4.4): one closed code of the diagnostics and how many of a
+# source's verified deliveries gave it in the window; never an ID, an amount or a delivery.
+class PaymentDeliveryReason(Output):
+    outcome: Literal["not_posted", "unmapped", "test_mode"]
+    reason: Literal[REASONS]  # type: ignore[valid-type]
+    count: int
+
+
+class PaymentDeliveryCounts(Output):
+    # The diagnostics' retention: always 30.
+    days: int
+    # Every outcome of the window's verified deliveries, 0 included.
+    outcomes: ReconcileCounts
+    # One entry per outcome and reason, sorted; stored and duplicate carry none.
+    reasons: list[PaymentDeliveryReason]
+
+
 class ReconcileResult(Output):
     # Stripe sources: the charges, refunds and disputes read (0 for a Whop source).
     charges: int
     refunds: int
     disputes: int
     outcomes: ReconcileCounts
+    # One entry per outcome and reason, sorted; the entries of not_posted and unmapped add
+    # up to their counts.
+    reasons: list[ReconcileReason]
     # More objects than ten pages of each list were created in the window.
     truncated: bool
     # The ledger projection catches up after this answer.
@@ -158,9 +221,10 @@ class PaymentSourceResponse(Output):
     status: str
     callback_path: str
     live_integration_ids: list[int]
-    # 021-A6.2: a Whop source's business (biz_) and environment; null for other sources.
+    # 021-A6.2: a Whop source's business (biz_) and environment; 021-A6.3: a Kashier source's
+    # declared merchant ID and mode (test or live); null for other sources.
     account_ref: str | None
-    environment: Literal["live", "sandbox"] | None
+    environment: Literal["live", "sandbox", "test"] | None
     created_at: datetime
     updated_at: datetime
 
@@ -221,6 +285,29 @@ def list_payment_sources(
     agency_id: UUID, client_id: UUID, request: Request, session: SessionDep, browser: BrowserDep
 ) -> list[PaymentSourceResponse]:
     return [_view(item) for item in _admin(request, session, browser).list(agency_id, client_id)]
+
+
+# W1 of the Wave A completion (D-138 4.3, 4.4): the last 30 days' verified deliveries of one
+# source by outcome and reason, for Owners and Admins; a refund that failed after it succeeded
+# shows as not_posted/failed while the refund stays posted.
+@router.get(SOURCES + "/{source_id}/delivery-counts", response_model=PaymentDeliveryCounts)
+def payment_delivery_counts(
+    agency_id: UUID,
+    client_id: UUID,
+    source_id: UUID,
+    request: Request,
+    session: SessionDep,
+    browser: BrowserDep,
+) -> PaymentDeliveryCounts:
+    result = _admin(request, session, browser).delivery_counts(agency_id, client_id, source_id)
+    return PaymentDeliveryCounts(
+        days=DIAGNOSTIC_DAYS,
+        outcomes=ReconcileCounts(**result.counts),
+        reasons=[
+            PaymentDeliveryReason(outcome=outcome, reason=reason, count=count)  # type: ignore[arg-type]
+            for outcome, reason, count in result.reasons
+        ],
+    )
 
 
 # Replace the merchant HMAC secret; the previous one stays accepted for 24 hours.
@@ -436,6 +523,47 @@ def replace_whop_keys(
     return _view(source)
 
 
+# 021-A6.3 (WA-9): create a Kashier source bound to its declared merchant ID and mode; the
+# Payment API Key is sealed at once and never returned.
+@router.post(SOURCES + "/kashier", status_code=201, response_model=PaymentSourceResponse)
+def create_kashier_source(
+    agency_id: UUID,
+    client_id: UUID,
+    data: KashierSourceInput,
+    request: Request,
+    session: SessionDep,
+    browser: BrowserDep,
+) -> PaymentSourceResponse:
+    source = _admin(request, session, browser).create_kashier(
+        agency_id,
+        client_id,
+        name=data.name,
+        merchant_id=data.merchant_id,
+        mode=data.mode,
+        payment_api_key=data.payment_api_key,
+        confirm_no_overlap=data.confirm_no_overlap,
+    )
+    session.refresh(source)
+    return _view(source)
+
+
+# 021-A6.3: replace a Kashier source's Payment API Key; the previous one stays valid 24 hours.
+@router.put(SOURCES + "/{source_id}/kashier-key", response_model=PaymentSourceResponse)
+def replace_kashier_key(
+    agency_id: UUID,
+    client_id: UUID,
+    source_id: UUID,
+    data: KashierKeyInput,
+    request: Request,
+    session: SessionDep,
+    browser: BrowserDep,
+) -> PaymentSourceResponse:
+    source = _admin(request, session, browser).replace_kashier_key(
+        agency_id, client_id, source_id, data.payment_api_key
+    )
+    return _view(source)
+
+
 # 021-A6.1 (WA-7): read back the charges, refunds and disputes of the last `days` days with a
 # Stripe source's restricted key; 021-A6.2 (WA-8): read back a Whop source's payments with its
 # API key. At most once per source every 10 minutes.
@@ -477,6 +605,10 @@ def reconcile_stripe_source(
         refunds=result.refunds,
         disputes=result.disputes,
         outcomes=ReconcileCounts(**result.counts),
+        reasons=[
+            ReconcileReason(outcome=outcome, reason=reason, count=count)  # type: ignore[arg-type]
+            for outcome, reason, count in result.reasons
+        ],
         truncated=result.truncated,
         deferred=result.deferred,
         payments=result.payments,
@@ -625,3 +757,62 @@ def whop_callback(
             run_catch_up, request.app.state.engine, source.agency_id, source.client_id
         )
     return CallbackReceived(status="received")
+
+
+# Kashier events (021-A6.3, WA-9, D-136): x-kashier-signature is the hex HMAC-SHA256, under one of
+# the source's Payment API Keys, of the sorted signatureKeys fields of data as key=value pairs with
+# RFC 3986 encoded values, joined by &. Every verified event is recorded and answered 200 without a
+# body, as Kashier asks; an invalid signature or an unknown, disabled or malformed key gets the same
+# 401 and stores nothing. No Kashier amount posts until the owner confirms its unit.
+@callback_router.post(
+    "/kashier/callback/{public_key}",
+    status_code=200,
+    response_class=Response,
+    responses={
+        200: {"description": "Received; no body, as Kashier asks."},
+        401: {"model": ErrorResponse, "description": "Invalid signature or unknown source."},
+        503: {"model": ErrorResponse, "description": "Kashier sources are not enabled."},
+    },
+    openapi_extra={
+        "parameters": [
+            {
+                "name": "x-kashier-signature",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string"},
+                "description": "Hex HMAC-SHA256 of the sorted signatureKeys fields of data as "
+                "key=value pairs with RFC 3986 encoded values, joined by &.",
+            }
+        ],
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": {"type": "object"}}},
+        },
+    },
+)
+def kashier_callback(
+    public_key: str,
+    request: Request,
+    session: SessionDep,
+    body: RawBody,
+) -> Response:
+    settings = request.app.state.settings
+    now = now_utc()
+    require_kashier(settings, now.date())
+    peer = request.client.host if request.client else "unknown"
+    _limit(request, "kashier-peer", peer)
+    _limit(request, "kashier-key", public_key[:100])
+    require_token_keys(settings)
+    source = live_source(session, public_key, "kashier")
+    if source is None:
+        raise PaymentError("invalid_signature", 401)
+    try:
+        event = kashier.verify(
+            body,
+            request.headers.get(kashier.HEADER),
+            live_secrets(session, settings, source, now),
+        )
+    except kashier.Unverifiable as error:
+        raise PaymentError("invalid_signature", 401) from error
+    receive_kashier(session, source, event)
+    return Response(status_code=200)

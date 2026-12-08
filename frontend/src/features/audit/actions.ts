@@ -30,6 +30,9 @@ const actions: Record<string, AuditAction> = {
   'connector.connected': action('audit.action.connector.connected'),
   'connector.reconnected': action('audit.action.connector.reconnected'),
   'connector.disconnect_requested': action('audit.action.connector.disconnect_requested'),
+  // 021-B1.2: a WooCommerce store's optional order webhook.
+  'connector.webhook_secret_issued': action('audit.action.connector.webhook_secret_issued'),
+  'connector.webhook_secret_removed': action('audit.action.connector.webhook_secret_removed'),
   'source.created': action('audit.action.source.created'),
   'source.updated': action('audit.action.source.updated'),
   'source.secret_rotated': action('audit.action.source.secret_rotated'),

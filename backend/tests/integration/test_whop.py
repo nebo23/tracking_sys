@@ -9,8 +9,9 @@ revenue evidence:
 - every event of a sandbox source posts nothing;
 - an event or payment of another business posts nothing.
 The key reads back a bounded window of payments, mapped exactly as payment.succeeded, so nothing
-posts twice. Every case asserts stored rows, and the money cases also the revenue reads. Synthetic
-values only; nothing calls Whop.
+posts twice, and its answer names why each payment that was not counted was left out (O-4). Every
+case asserts stored rows, and the money cases also the revenue reads. Synthetic values only;
+nothing calls Whop.
 """
 # ruff: noqa: F811
 
@@ -395,7 +396,7 @@ def test_a62_05_a_sandbox_source_and_another_business_post_nothing(pay):
     fake.payments = [payment(5)]
     read = pay.reconcile(sandbox, fake)
     assert read.status_code == 200, read.text
-    assert read.json()["outcomes"]["test_mode"] == 1
+    assert read.json()["outcomes"]["test_mode"] == 1 and read.json()["reasons"] == []
     assert fake.calls[0][1].startswith("https://sandbox-api.whop.com/api/v1/payments?")
     live = _source(pay)
     for body in (
@@ -528,6 +529,11 @@ def test_a62_09_a_bounded_read_back_maps_payments_as_succeeded(pay):
         "unmapped": 1,
         "test_mode": 0,
     }
+    # O-4 (D-136): the pending payment and the payment of another business say why.
+    assert result["reasons"] == [
+        {"outcome": "not_posted", "reason": "pending", "count": 1},
+        {"outcome": "unmapped", "reason": "account_mismatch", "count": 1},
+    ]
     assert result["truncated"] is False
     assert sorted(row.operation_id for row in pay.evidence()) == [
         "pay_0000000000000011",
@@ -632,7 +638,7 @@ def test_a62_12_the_downgrade_refuses_stored_whop_state(pay):
     with pay.w.db.migration.connect() as db:
         assert db.execute(text("SELECT count(*) FROM payment_sources")).scalar_one() == 1
         assert db.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == (
-            "0045_whop_payments"
+            "0049_woocommerce_commerce"
         )
 
 
@@ -745,3 +751,81 @@ def test_a62_19_an_event_of_another_api_version_posts_nothing(pay):
         assert pay.deliver(source, body).status_code == 200
     assert pay.diagnostics() == [("unmapped", "unsupported_event")] * 2
     assert pay.evidence() == [] and len(pay.live_reader.calls) == calls
+
+
+def test_a62_21_a_refund_that_fails_after_it_succeeded_stays_posted(pay):
+    # O-3 of the A6.2 merge review joins the owner's open decision on O-2 of the A6.1 review
+    # (D-134, D-136 (4), D-137). A Whop refund can be failed or canceled after it succeeded.
+    # Until the owner decides, the refund posted when it succeeded stays and each later state
+    # posts nothing. This pins the current behavior, so that the decision changes it explicitly.
+    source = _source(pay)
+    assert pay.deliver(source, event("payment.succeeded", payment(9), number=40)).status_code == 200
+    succeeded = event("refund.created", refund(5, 9, amount="25.00"), number=41)
+    assert pay.deliver(source, succeeded).status_code == 200
+    for number, status in ((42, "failed"), (43, "canceled")):
+        later = event("refund.updated", refund(5, 9, amount="25.00", status=status), number=number)
+        assert pay.deliver(source, later).status_code == 200
+    rows = pay.evidence()
+    assert [(row.kind, row.operation_id, row.parent_operation_id) for row in rows] == [
+        ("sale", payment(9)["id"], None),
+        ("refund", refund(5, 9)["id"], payment(9)["id"]),
+    ]
+    assert pay.diagnostics() == [
+        ("stored", None),
+        ("stored", None),
+        ("not_posted", "failed"),
+        ("not_posted", "failed"),
+    ]
+    ledger = pay.ledger()["USD"]
+    assert (ledger["captured"], ledger["net"]) == ("125.00", "100.00")
+    assert pay.report()["USD"]["net"] == {"minor": 10000, "decimal": "100.00"}
+
+
+def test_a62_20_the_read_back_says_why_each_payment_was_not_counted(pay):
+    # O-4 of the A6.2 review (D-136): with a mistyped business ID, every payment the key reads
+    # belongs to another business, and the answer says so instead of showing no new payment.
+    mistyped = _source(pay)
+    fake = FakeWhop()
+    fake.payments = [payment(number, account_id=OTHER_BUSINESS) for number in (31, 32, 33)]
+    answer = pay.reconcile(mistyped, fake)
+    assert answer.status_code == 200, answer.text
+    result = answer.json()
+    assert result["payments"] == 3
+    assert result["outcomes"] == {
+        "stored": 0,
+        "duplicate": 0,
+        "not_posted": 0,
+        "unmapped": 3,
+        "test_mode": 0,
+    }
+    assert result["reasons"] == [{"outcome": "unmapped", "reason": "account_mismatch", "count": 3}]
+    assert BUSINESS not in answer.text and OTHER_BUSINESS not in answer.text
+    # Every other code a Whop read-back can give, on a second source of the same business.
+    source = _source(pay)
+    fake = FakeWhop()
+    fake.payments = [
+        payment(41, status="authorized"),
+        payment(42, status="void"),
+        payment(43, status="open"),
+        payment(44, total="12.345"),
+        payment(45, currency="kwd"),
+        payment(46, paid_at="soon"),
+        payment(47, id=None),
+    ]
+    answer = pay.reconcile(source, fake)
+    assert answer.status_code == 200, answer.text
+    result = answer.json()
+    assert result["reasons"] == [
+        {"outcome": "not_posted", "reason": "authorization", "count": 1},
+        {"outcome": "not_posted", "reason": "failed", "count": 1},
+        {"outcome": "not_posted", "reason": "pending", "count": 1},
+        {"outcome": "unmapped", "reason": "invalid_amount", "count": 1},
+        {"outcome": "unmapped", "reason": "invalid_time", "count": 1},
+        {"outcome": "unmapped", "reason": "unsupported_currency", "count": 1},
+        {"outcome": "unmapped", "reason": "unsupported_state", "count": 1},
+    ]
+    for outcome in ("not_posted", "unmapped"):
+        named = sum(row["count"] for row in result["reasons"] if row["outcome"] == outcome)
+        assert named == result["outcomes"][outcome]
+    assert result["outcomes"]["stored"] == 0 and pay.evidence() == []
+    assert "pay_" not in json.dumps(result["reasons"])

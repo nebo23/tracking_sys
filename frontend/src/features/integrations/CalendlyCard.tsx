@@ -20,7 +20,7 @@ import { isBookings } from '@/features/connections/providers';
 import type { MessageId } from '@/i18n';
 import { focusFirstInvalid } from '@/lib/focusFirstInvalid';
 
-import { IntegrationCard, NAME_MAX, NameDialog, nameError, OnOff } from './shared';
+import { IntegrationCard, IntegrationDeliveryCounts, NAME_MAX, NameDialog, nameError, OnOff } from './shared';
 
 const calendlyErrors = {
   validation_failed: 'integrations.sources.error.refused',
@@ -240,6 +240,7 @@ export function CalendlyCard() {
                     <span className="c-table__sub">
                       <FormattedMessage id="integrations.kind.calendly" />
                     </span>
+                    <IntegrationDeliveryCounts sourceId={source.id} />
                   </td>
                   <td>
                     <OnOff on={source.status === 'active'} onWord="integrations.state.receiving" />

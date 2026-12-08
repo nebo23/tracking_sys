@@ -74,11 +74,14 @@ from app.models import (
     IntegrationSourceSecret,
     StoredConsentRecord,
 )
+from app.models.integrations import COUNTED_OUTCOMES, REFUSAL_OUTCOMES, REFUSAL_REASONS
 from app.privacy.consent import ConsentState, Purpose
+from app.privacy.deletion import keyed_identifier
 from app.privacy.providers import feature_allowed, rule
 from app.privacy.token_secrets import LocalKeyring, SealedSecret, SecretContext, open_secret, seal
 from app.security import new_token
 from app.services.collection import consent_view, find_subject, lock_client, require_token_keys
+from app.services.identity import matching_key
 from app.services.revenue import client_ledger
 from app.services.tenancy import AccessDenied, TenancyService
 
@@ -213,6 +216,19 @@ def _client_secret(kind: str, value: str | None) -> str | None:
 
 
 # Owner/Admin administration of integration sources (E10); audited in the caller's transaction.
+# W4 (D-138 4.9): the deliveries of one source in the last DELIVERY_DAYS, the retention of
+# integration_deliveries. Only verified deliveries leave a row, and a repeat leaves none.
+DELIVERY_DAYS = 30
+
+
+@dataclass(frozen=True)
+class SourceDeliveryCounts:
+    # Every outcome of COUNTED_OUTCOMES with its count, 0 included.
+    counts: dict[str, int]
+    # (outcome, reason, count) for every refusal with a reason of REFUSAL_REASONS, sorted.
+    reasons: tuple[tuple[str, str, int], ...]
+
+
 class IntegrationAdmin(TenancyService):
     def __init__(self, session: Session, actor_user_id: UUID, settings: Settings) -> None:
         super().__init__(session, actor_user_id)
@@ -357,6 +373,43 @@ class IntegrationAdmin(TenancyService):
         )
         if taken is not None:
             raise IntegrationError("source_exists", 409)
+
+    # The counts of one source's verified deliveries of the last DELIVERY_DAYS, by outcome and
+    # refusal reason, for its agency's Owners and Admins: no identifier, digest, time or payload.
+    # A plain read: no lock, no audit, no provider call.
+    def delivery_counts(
+        self, agency_id: UUID, client_id: UUID, source_id: UUID
+    ) -> SourceDeliveryCounts:
+        self._manager(agency_id)
+        self.get_client(agency_id, client_id)
+        source = self.session.scalar(
+            select(IntegrationSource.id).where(
+                IntegrationSource.agency_id == agency_id,
+                IntegrationSource.client_id == client_id,
+                IntegrationSource.id == source_id,
+            )
+        )
+        if source is None:
+            raise AccessDenied()
+        cutoff = self._now() - timedelta(days=DELIVERY_DAYS)
+        rows = self.session.execute(
+            select(IntegrationDelivery.outcome, IntegrationDelivery.reason, func.count())
+            .where(
+                IntegrationDelivery.agency_id == agency_id,
+                IntegrationDelivery.client_id == client_id,
+                IntegrationDelivery.source_id == source_id,
+                IntegrationDelivery.received_at >= cutoff,
+                IntegrationDelivery.outcome.in_(COUNTED_OUTCOMES),
+            )
+            .group_by(IntegrationDelivery.outcome, IntegrationDelivery.reason)
+        ).all()
+        counts = dict.fromkeys(COUNTED_OUTCOMES, 0)
+        reasons: list[tuple[str, str, int]] = []
+        for outcome, reason, count in rows:
+            counts[outcome] += count
+            if outcome in REFUSAL_OUTCOMES and reason in REFUSAL_REASONS:
+                reasons.append((outcome, reason, count))
+        return SourceDeliveryCounts(counts, tuple(sorted(reasons)))
 
     def list(self, agency_id: UUID, client_id: UUID) -> list[IntegrationSource]:
         self._manager(agency_id)
@@ -843,6 +896,46 @@ def _stage_key(occurred_at: datetime, stage: str, pipeline: str, previous: str |
     return (occurred_at, stage, pipeline, previous or "")
 
 
+# W4 (D-138 4.9): a deal is kept by a keyed digest of its ID under the client's matching key, in
+# its own domain, so the plain ID is never stored and the card-number rule does not apply to it.
+# The key depends only on the matching key, the client and the ID: a rewrap of the keyring keeps
+# the matching key's bytes, so one deal keeps one key for its whole retention. The caller holds the
+# client's privacy lock, under which matching_key creates the key on first use.
+DEAL_DOMAIN = "crm_deal:v1"
+
+
+def deal_key(
+    session: Session, keyring: LocalKeyring, source: IntegrationSource, deal_id: str
+) -> str:
+    secret = matching_key(session, keyring, source.agency_id, source.client_id, create=True)
+    assert secret is not None
+    return keyed_identifier(secret, DEAL_DOMAIN, source.client_id, "deal", deal_id).hex()
+
+
+# The deal of a source by its key, locked. A row stored before 0047 holds the plain ID instead: it
+# takes the key here, under the client lock and its row lock, so the deal stays one deal. A row
+# that receives nothing more keeps its plain ID until tracking_lifecycle deletes it (E9).
+def locked_deal(
+    session: Session, source: IntegrationSource, key: str, deal_id: str
+) -> CrmDeal | None:
+    deal = session.scalar(
+        select(CrmDeal)
+        .where(CrmDeal.source_id == source.id, CrmDeal.deal_key == key)
+        .with_for_update()
+    )
+    if deal is not None:
+        return deal
+    deal = session.scalar(
+        select(CrmDeal)
+        .where(CrmDeal.source_id == source.id, CrmDeal.deal_ref == deal_id)
+        .with_for_update()
+    )
+    if deal is not None:
+        deal.deal_key, deal.deal_ref = key, None
+        session.flush()
+    return deal
+
+
 # Record one verified deal stage change: a repeated delivery is a no-op. A change is a partial
 # update (review finding R007): it always carries the stage, and optionally the amount with its
 # currency and a payment reference. Each part keeps the value of the change with the latest
@@ -851,7 +944,11 @@ def _stage_key(occurred_at: datetime, stage: str, pipeline: str, previous: str |
 # (T-58). The amount and its currency always move together. A stage change never writes revenue
 # evidence (E6).
 def receive_deal(
-    session: Session, source: IntegrationSource, payload: Mapping[str, Any], digest: str
+    session: Session,
+    source: IntegrationSource,
+    payload: Mapping[str, Any],
+    digest: str,
+    keyring: LocalKeyring,
 ) -> str:
     received = lock_client(session, source.client_id)
     if _delivered(session, source, digest):
@@ -862,11 +959,8 @@ def receive_deal(
         return _record(session, source, digest, received, "ignored", "unsupported_event")
     except Invalid:
         return _record(session, source, digest, received, "invalid", "invalid_deal")
-    deal = session.scalar(
-        select(CrmDeal)
-        .where(CrmDeal.source_id == source.id, CrmDeal.deal_ref == change.deal_ref)
-        .with_for_update()
-    )
+    key = deal_key(session, keyring, source, change.deal_ref)
+    deal = locked_deal(session, source, key, change.deal_ref)
     incoming = _stage_key(change.occurred_at, change.stage, change.pipeline, change.previous_stage)
     changed = False
     if deal is None:
@@ -875,7 +969,7 @@ def receive_deal(
             agency_id=source.agency_id,
             client_id=source.client_id,
             source_id=source.id,
-            deal_ref=change.deal_ref,
+            deal_key=key,
             first_received_at=received,
         )
         session.add(deal)
@@ -1085,7 +1179,6 @@ def deals_view(
         status = _deal_status(rules.get((row.pipeline, row.stage)), row.payment_reference in known)
         item: dict[str, Any] = {
             "id": row.id,
-            "deal_ref": row.deal_ref,
             "pipeline": row.pipeline,
             "stage": row.stage,
             "previous_stage": row.previous_stage,

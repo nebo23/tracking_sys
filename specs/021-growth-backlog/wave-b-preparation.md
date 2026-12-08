@@ -116,3 +116,17 @@ Asked separately, not in this request (D-120 (3)): any paid account (a Salla or 
 - **WB-8:** the owner provides the TikTok Organic API pages from a real browser (Claude in Chrome or a saved copy). Nothing is built on TikTok until then.
 - **WB-9** settles Q-015 for every store provider: cash on delivery stays declared until the store records a successful capture of the collected amount, then it posts as verified once.
 - Still asked separately: paid accounts, Google brand verification (Basic access), Meta Advanced Access and Business Verification for customer agencies.
+
+## 13. The owner's later answers (D-141, 2026-12-08)
+
+The B1.2 WooCommerce fact sheet (`8c20683`, WC-1) and the B2.1 Salla fact sheet (`8cc9dfd`, SA-1 and SA-2) put three facts to the owner that changed approved choices. D-141 answers them and starts Wave B:
+- **Order.** B1.2, B2.1, B2.2, B2.3, B3.1, B3.2, B4.1, B5 and B1.F, then B4.2. Wave C follows Wave B (D-130).
+- **WB-9 amended (cash on delivery).** No store posts a declared cash-on-delivery sale that a later capture would have to replace, because the 007 ledger cannot replace one posted sale by another.
+  - A cash-on-delivery order posts nothing until the store records the collected amount as paid. It then posts once as verified revenue, a confirmed capture. For WooCommerce, that is `completed` with `date_paid_gmt`.
+  - An order cancelled or refused before that posts nothing.
+  - Salla and Zid apply the same rule once their fact sheets establish the store's paid signal, and B1.F applies it to Shopify.
+  - If a store cannot tell cash on delivery apart from other manual methods, that fact goes back to the owner. Meanwhile Shopify keeps SH-5, and a new store holds those orders as pending.
+  - Bank transfers and other manual methods stay declared (SH-5, GP-04).
+- **WB-3 for now (Salla binding).** Custom Mode, for the owner's demo store only, bound to the client by Connect's one-time state: WB-3's alternative. Easy Mode, which customer stores need, is decided with Spec 020 together with its binding.
+- **Salla money.** B2.1 is built with posting gated, as Kashier was: every live Salla order is recorded as unconfirmed and posts nothing. The owner's demo-store experiment settles the amount unit, the paid signal, the refund's key, amount and date, and the cash-on-delivery capture. The owner approves the mapping from that evidence, and the gate opens only through one reviewed pull request, never through a setting.
+- **WB-8 (TikTok).** B4.2 comes last. If the Organic API pages have not arrived when the other Wave B units are merged, B4.2 is deferred by the owner beyond Wave B, and Wave B closes without it.

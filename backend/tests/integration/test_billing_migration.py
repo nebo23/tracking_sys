@@ -21,7 +21,7 @@ from app.config import BACKEND_ROOT
 
 pytestmark = pytest.mark.integration
 CONFIG = Config(str(BACKEND_ROOT / "alembic.ini"))
-HEAD = "0045_whop_payments"
+HEAD = "0049_woocommerce_commerce"
 PREVIOUS = "0033_agency_offboarding"
 NEW_TABLES = (
     "billing_prices",

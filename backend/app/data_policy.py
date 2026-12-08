@@ -1803,6 +1803,15 @@ TABLES: dict[str, TablePolicy] = {
                 "agent_disclosure",
             ),
             "requested_account": "connector.account_reference",
+            # 021-B1.2 (WB-1): the WooCommerce key held until the browser returns.
+            **_same(
+                "connector.sealed_token",
+                "held_kek_id",
+                "held_wrap_nonce",
+                "held_wrapped_dek",
+                "held_nonce",
+                "held_ciphertext",
+            ),
         },
         (_row(APPROVED, "D-048", "Deleted 1 day after consumption or expiry."),),
     ),
@@ -2422,6 +2431,7 @@ TABLES: dict[str, TablePolicy] = {
             **_same(
                 "crm.deal",
                 "deal_ref",
+                "deal_key",
                 "pipeline",
                 "stage",
                 "previous_stage",
@@ -3603,6 +3613,7 @@ TABLES: dict[str, TablePolicy] = {
                 "evidence_id",
                 "first_seen_at",
                 "last_read_at",
+                "source_deleted_at",
             ),
         },
         (

@@ -122,9 +122,11 @@ def test_no_binary_digest_key_or_token_column_is_exported():
             column = TABLES[table].columns[name]
             assert not isinstance(column.type, LargeBinary), (table, name)
             assert not DIGEST.search(name), (table, name)
-    # Every excluded column is a digest, a keyed digest or a routing key.
+    # Every excluded column is a digest, a keyed digest or a routing key. W4 (D-138 4.9): deal_key
+    # is the keyed digest of a CRM deal's ID.
     excluded = {name for names in agency_exports.EXCLUDED_COLUMNS.values() for name in names}
-    assert all(DIGEST.search(name) or name in {"slot_key", "conversion_key"} for name in excluded)
+    keyed = {"slot_key", "conversion_key", "deal_key"}
+    assert all(DIGEST.search(name) or name in keyed for name in excluded)
 
 
 def test_a_part_is_bound_to_its_agency_export_and_number():

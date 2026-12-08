@@ -56,6 +56,11 @@ class StoreGateway(Output):
     outcomes: dict[str, int]
 
 
+# 021-B1.2: the optional order webhook of a WooCommerce store.
+class StoreWebhook(Output):
+    secret_set: bool
+
+
 class StoreSummary(Output):
     connection_id: UUID
     provider: str
@@ -66,6 +71,10 @@ class StoreSummary(Output):
     amounts: list[StoreAmount]
     gateways: list[StoreGateway]
     active_payment_sources: int
+    # 021-B1.2: facts the store deleted after Connect read them; the ledger is unchanged.
+    deleted_at_source: int
+    # 021-B1.2: null for a store without an optional webhook (Shopify).
+    webhook: StoreWebhook | None
 
 
 class GatewayInput(Input):

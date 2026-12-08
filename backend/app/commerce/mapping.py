@@ -29,7 +29,8 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from app.advertising.currencies import UNSUPPORTED, parse_spend
-from app.commerce.shopify_api import GID, instant
+from app.commerce.profiles import SHOPIFY, Profile
+from app.commerce.shopify_api import instant
 from app.ledger import EvidenceClass, Money, OperationKind
 
 SALE_KINDS = frozenset({"sale", "capture"})
@@ -99,17 +100,25 @@ def _text(attributes: Mapping[str, object], name: str, *, optional: bool = False
     return value
 
 
-# The fact a commerce record carries (app.commerce.shopify_api.record), checked again.
-def fact_of(object_id: str, observed_at: datetime, attributes: Mapping[str, object]) -> Fact:
+# The fact a commerce record carries (app.commerce.shopify_api.record or
+# app.commerce.woocommerce_api.records), checked again against its provider's profile: every
+# reference in the profile's family and the store key in its form (shop_id is that key).
+def fact_of(
+    object_id: str,
+    observed_at: datetime,
+    attributes: Mapping[str, object],
+    profile: Profile = SHOPIFY,
+) -> Fact:
     order = _text(attributes, "order")
     parent = _text(attributes, "parent", optional=True)
-    shop_id = _text(attributes, "shop_id")
+    shop_id = attributes.get(profile.account_attribute)
     processed = instant(attributes.get("processed_at"))
     for reference in (object_id, order, parent):
-        if reference is not None and GID.fullmatch(reference) is None:
+        if reference is not None and profile.reference.fullmatch(reference) is None:
             raise InvalidFact("reference")
-    if processed is None or shop_id is None or not shop_id.isdigit() or order is None:
+    if processed is None or not profile.valid_key(shop_id) or order is None:
         raise InvalidFact("fact")
+    assert isinstance(shop_id, str)
     amount = attributes.get("amount")
     currency = attributes.get("currency")
     return Fact(

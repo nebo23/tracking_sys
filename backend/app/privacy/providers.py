@@ -99,6 +99,12 @@ REVIEW_021A61 = date(2027, 12, 1)
 # 021-A6.2 (D-122 WA-8): Whop, read on 2026-12-01 and again on 2026-12-04.
 VERIFIED_021A62 = date(2026, 12, 4)
 REVIEW_021A62 = date(2027, 12, 4)
+# 021-A6.3 (D-122 WA-9, D-136): Kashier, read on 2026-12-05.
+VERIFIED_021A63 = date(2026, 12, 5)
+REVIEW_021A63 = date(2027, 12, 5)
+# 021-B1.2 (D-127 WB-1, WB-2; D-141): WooCommerce, read on 2026-12-06 and again on 2026-12-08.
+VERIFIED_021B12 = date(2026, 12, 8)
+REVIEW_021B12 = date(2027, 6, 6)
 
 RULES: tuple[ProviderRule, ...] = (
     ProviderRule(
@@ -536,6 +542,26 @@ RULES: tuple[ProviderRule, ...] = (
         REVIEW_021A62,
     ),
     ProviderRule(
+        "kashier",
+        "kashier.payments",
+        "commerce.transaction_fact",
+        "Nothing posts until the owner confirms the unit of the webhook amount (D-136 (4)); "
+        "diagnostic rows 30 days; the sealed Payment API Key while the source exists; no raw "
+        "body, card, customer, merchant detail or metadata (021-A6.3)",
+        "Workspace deletion (017); the source is disabled to stop intake; replaced keys retire",
+        "x-kashier-signature: the hex HMAC-SHA256, under the mode's Payment API Key, of the "
+        "sorted signatureKeys fields of data as key=value pairs with RFC 3986 encoded values, "
+        "joined by &, over HTTPS (020); no read of Kashier",
+        "The client's own Kashier merchant and mode, both declared because the events carry "
+        "neither; every event of a test-mode source posts nothing; the unsigned event field is "
+        "never read; only the owner's test mode is used for live checks",
+        ("fact-sheet-021-a6-3-kashier sections 1 and 4",),
+        "021-A6.3, 020",
+        VERIFIED_021A63,
+        RuleStatus.CURRENT,
+        REVIEW_021A63,
+    ),
+    ProviderRule(
         "whatsapp",
         "whatsapp.cloud_api",
         "whatsapp.referral",
@@ -636,6 +662,46 @@ RULES: tuple[ProviderRule, ...] = (
         VERIFIED_021B,
         RuleStatus.CURRENT,
         REVIEW_021B,
+    ),
+    ProviderRule(
+        "woocommerce",
+        "woocommerce.rest_api",
+        "commerce.transaction_fact",
+        "Order and refund facts (IDs, status, gateway key, amount and currency, payment, "
+        "creation and modification times, parent) while the store is connected, at most 395 "
+        "days after the last read (WB-10, provisional, Q-012); posted revenue evidence while "
+        "the store is connected; no customer, address, email, phone, line item, transaction "
+        "ID or metadata",
+        "Disconnect or agency closure erase the store's facts and evidence and rebuild the "
+        "client's ledger; a fact the store deletes after Connect read it is marked, and its "
+        "evidence stays",
+        "A read key the store posts to Connect (/wc-auth/v1/authorize, scope read), sealed "
+        "and used as HTTP Basic credentials over HTTPS; no refresh; Connect cannot delete it, "
+        "so the store's owner revokes it in WooCommerce",
+        "HTTPS on port 443 to public addresses only, no redirects, 30-second and 4 MiB bounds "
+        "per request (WB-2); hourly reads; cash on delivery posts only once completed with "
+        "a payment time (D-141 (3)); no live call in B1.2",
+        ("fact-sheet-021-b1-2-woocommerce sections 1-2, 4-7",),
+        "021-B1.2, 020",
+        VERIFIED_021B12,
+        RuleStatus.CURRENT,
+        REVIEW_021B12,
+    ),
+    ProviderRule(
+        "woocommerce",
+        "woocommerce.webhooks",
+        "connector.sealed_token",
+        "The connection's webhook secret while the webhook is on; no delivery payload is kept",
+        "Turning the webhook off, a reconnect or a disconnect destroys the secret",
+        "Base64 HMAC-SHA256 of the raw body under the connection's own secret "
+        "(X-WC-Webhook-Signature); a verified order topic only brings the next read forward",
+        "Optional: the hourly reads are the baseline and the connect completes without it "
+        "(D-127 WB-1); invalid signatures answer 401",
+        ("fact-sheet-021-b1-2-woocommerce sections 3-4, 7",),
+        "021-B1.2, 020",
+        VERIFIED_021B12,
+        RuleStatus.CURRENT,
+        REVIEW_021B12,
     ),
     ProviderRule(
         "google",
