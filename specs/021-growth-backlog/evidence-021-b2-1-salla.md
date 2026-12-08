@@ -1,6 +1,6 @@
 # 021-B2.1 Salla: execution evidence
 
-Date: 2026-12-08, Africa/Cairo.
+Dates: 2026-12-08 and 2026-12-09, Africa/Cairo. The second Firefox run of journey 10, the affected journeys and the tracker's browser journeys ran after midnight, at the same head.
 
 **Authority:**
 - D-127: GP-04, WB-3, WB-9 and WB-10 for Salla ([Wave B preparation](wave-b-preparation.md), section 2).
@@ -47,7 +47,7 @@ Every run used the synthetic Salla store, synthetic transports, loopback TLS ser
 
 ## 3. Backend checks
 
-Every check in this table ran at the final code head `d374c07`. The commits after it change only this file, the tracker and the README.
+Every check in this table ran at the final code head `d374c07`. The commits after it change only documentation: this file, the tracker, the README, the commerce guide and the fact sheet's wording.
 
 | Check | Result |
 |---|---|
@@ -81,7 +81,7 @@ Every check in this table ran at the final code head `d374c07`. The frontend has
 | Journeys 13, 14, 19, 22, 29, 30 and 31, Firefox | 10 of 10 |
 | The tracker's three browser journeys (`test_tracker_journey.py`, with the browser flag, on disposable PostgreSQL) | 3 passed |
 
-**The WooCommerce case in Firefox (journey 28, first run).** Its accessibility step found one serious colour-contrast result, on `.c-card__footer > .c-btn--secondary.c-btn--sm.c-btn`: foreground `#465256` on `#172022`, a ratio of 2.05. These are the dark theme's disabled text and disabled surface, so the finding came from the Arabic dark pass. The store card's Sync button is disabled until the store's coverage has loaded (`ConnectionCard.tsx`), and buttons animate their colours. The step runs axe as soon as the first table is visible, without waiting for the coverage, so axe measured the button at the start of its change from disabled to enabled. The case is B1.2's (merged in PR 53), and neither it nor the frontend changed in this unit. The Salla case's step already waits for the coverage's **Fresh**. The second run passed, and nothing was retried inside a run. Follow-up for the review: the WooCommerce step should also wait for the coverage before axe.
+**The WooCommerce case in Firefox (journey 28, first run).** Its accessibility step found one serious colour-contrast result, on `.c-card__footer > .c-btn--secondary.c-btn--sm.c-btn`: foreground `#465256` on `#172022`, a ratio of 2.05. These are the dark theme's disabled text and disabled surface, so the finding came from the Arabic dark pass. The store card's Sync button is disabled until the store's coverage has loaded (`ConnectionCard.tsx`), and `.c-btn` animates its background, border and text colours (`connect-ui.css`). The step runs axe as soon as the first table is visible, without waiting for the coverage, so axe measured the button at the start of its change from disabled to enabled. The case is B1.2's (merged in PR 53), and neither it nor the frontend changed in this unit. The Salla case's step already waits for the coverage's **Fresh**. The second run passed, and nothing was retried inside a run. Follow-up for the review: the WooCommerce step should also wait for the coverage before axe.
 
 The runs at `c19d2b2`, before the deadline correction and D-142, gave the same results: journey 28 3 of 3 in both browsers, after the Salla case's first Firefox failure below; journey 10 22 of 22 in both; the affected journeys 10 of 10 in both; Vitest 45 files and 952 tests.
 
@@ -145,6 +145,8 @@ The runs at `c19d2b2`, before the deadline correction and D-142, gave the same r
 | N14 | A time that the zone skips names its fold-1 reading | Caught |
 | N15 | An hourly fact keeps the probe's latest instant | Caught |
 | N16 | An order's creation fact keeps its latest instant | Caught |
+
+The D-142 cases and mutations exercise the reader (`read_page`). Neither the 009 runtime nor the commerce store compares a record's time with the run's window or coverage: they store it, and the deletion marking compares it only with the bounds of a span, which a page with a bound in a repeated hour no longer carries. `test_commerce_salla.py` has no repeated-hour case.
 
 N08, N10 and N11 survived the first run: no case had a window ending inside the repeated hour, and every page with a bound in the hour had both bounds there. Two cases were added before `d374c07` was committed, one window ending at 21:30 UTC and one page whose oldest order alone lies in the hour, and the second run caught all sixteen.
 

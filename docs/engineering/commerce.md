@@ -228,9 +228,11 @@ Salla's list of orders carries no update time and must be read page by page in s
 The reader's bounds and failures:
 - A pass reads at most 50 pages. A connection's first pass ends complete at its bound and covers the orders updated since its deepest probe; a backfill reaches further. A later pass that cannot reach its floor within its bound fails with `backlog_too_large` and moves nothing; disconnecting and connecting the store again starts a new first pass.
 - A probe newer than the pass's start (the list may be Salla's cached copy) restarts the pass at page 1, and so do a run resumed more than 14 minutes after its pass started and a page that answers empty or with another page number before the list's end. A pass restarts at most twice; a third time fails the run with `pagination_expired`, and the next scheduled run starts afresh.
-- A probe newer than the previous page's probe fails the run with `unsupported_order`.
+- A probe whose earliest instant is later than the previous page's probe's latest instant fails the run with `unsupported_order` (see the repeated local hours below).
 
-A backfill reads a creation-date window: `from_date` and `to_date` one day wider on each side (their time zone is not stated), sorted by `created_at-desc`, keeping the orders created inside the window, each with its creation time as its update time. It has the same page bound and restarts, ends where it stopped when it reaches its bound, and fails with `backlog_too_large` when its bound is reached before any order of the window.
+A backfill reads a creation-date window: `from_date` and `to_date` one day wider on each side (their time zone is not stated), sorted by `created_at-desc`, keeping the orders that either instant of their creation time puts inside the window, each with its creation time as its update time. It has the same page bound and restarts, ends where it stopped when it reaches its bound, and fails with `backlog_too_large` when its bound is reached before any order of the window.
+
+**Repeated local hours (D-142).** Salla's dates are local times with a named zone. In a zone whose clocks go back, an hour of local times happens twice (in `Africa/Cairo`, 23:00 to 24:00 on 2026-10-29), so such a time names two instants. The reader reads both: the order check refuses an order only when its earliest instant is later than the previous one's latest; the floor, the coverage and the read position use the latest instant, and the restart rule the earliest; a fact keeps the earliest. A pass therefore reads more and claims less around that hour, whether Salla sorts its list by local time or by the true instant. Any other time names one instant, and a time that the zone skips when its clocks go forward is read as before.
 
 Each order gives one fact of kind `sale` (`salla:order:<id>`) with its status slug (`source_status`; a status outside the twelve documented slugs is stored as null), its payment method, its currency and its creation time. No amount is kept while the gate holds, because the unit of Salla's amounts is not documented. A fact never keeps the customer, addresses, items, notes, a transaction reference or the store owner's contact details. The `salla_admin` bucket allows each connection 10,000 requests per UTC day (development values, Q-004); a page costs at most three (the list, the probe and, on a pass's first page, the store's information).
 
@@ -249,7 +251,7 @@ No revenue evidence is written. The store summary says `gated: true`, names the 
 
 ### Deleted at the source
 
-Salla's list omits a deleted order, and `order.deleted` carries no payload. A backfill page lists every order created between its own newest and oldest orders, so a stored sale created strictly between those two that the page does not list is marked `source_deleted_at`; an order the page lists is never marked, and an order read again is unmarked. The hourly pass does not detect deletions. The ledger is not changed (D-138 4.3).
+Salla's list omits a deleted order, and `order.deleted` carries no payload. A backfill page lists every order created between its own newest and oldest orders, so a stored sale created strictly between those two that the page does not list is marked `source_deleted_at`; an order the page lists is never marked, and an order read again is unmarked. A page whose first or last kept order has a time in a repeated local hour marks nothing (D-142). The hourly pass does not detect deletions. The ledger is not changed (D-138 4.3).
 
 ### Webhooks
 
