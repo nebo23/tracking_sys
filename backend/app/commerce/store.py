@@ -9,14 +9,15 @@ order, after the runtime's agency, client and connection locks.
 For each transaction, in processed order, the fact is stored (allow-listed fields only, SH-4),
 its gateway gets an authority row the first time it is seen (unassigned), and
 app.commerce.mapping decides its outcome. A posting decision appends one 007-A evidence record:
-the transaction ID is both delivery and operation ID under the source account
-shopify:<shop ID>, so a re-read is an exact redelivery and is stored once; the first posting of
-a gateway locks its authority (GP-04). Before the page itself, facts that a later choice can
-change are decided again, oldest first, at most HELD_BATCH per page: those held by a gateway
-that has since been decided, those another source covered for a gateway the store now records,
-and refunds that wait for a parent that can still change. A refund whose parent can never post
-(an authorization, a failed or unsupported transaction) is not selected again, so it cannot
-crowd the batch (merge review R021B11-01 and R021B11-02).
+the transaction ID is both delivery and operation ID under the source account of the
+connection's store profile (app.commerce.profiles: shopify:<shop ID>, or woocommerce:<address>
+since 021-B1.2) and with its intake, so a re-read is an exact redelivery and is stored once; the
+first posting of a gateway locks its authority (GP-04). Before the page itself, facts that a
+later choice can change are decided again, oldest first, at most HELD_BATCH per page: those held
+by a gateway that has since been decided, those another source covered for a gateway the store
+now records, and refunds that wait for a parent that can still change. A refund whose parent can
+never post (an authorization, a failed or unsupported transaction) is not selected again, so it
+cannot crowd the batch (merge review R021B11-01 and R021B11-02).
 
 Receipts are applied inline while the work stays small, as for a CSV commit; otherwise the
 projection catches up after the page (after_page) and ledger reads fail closed meanwhile.
@@ -44,6 +45,7 @@ from app.commerce.mapping import (
     fact_of,
     money_of,
 )
+from app.commerce.profiles import SHOPIFY, Profile, profile_of
 from app.connectors.contracts import ProviderPage
 from app.ledger import Evidence
 from app.models import CommerceGateway, CommerceTransaction, ConnectorConnection, RevenueEvidence
@@ -56,8 +58,8 @@ RESOLVING = POSTED | FOLLOWED | {"pending"}
 logger = logging.getLogger("tracking")
 
 
-def source_account(shop_id: str) -> str:
-    return f"shopify:{shop_id}"
+def source_account(shop_id: str, profile: Profile = SHOPIFY) -> str:
+    return profile.source_account(shop_id)
 
 
 def _parent(row: CommerceTransaction | None) -> Parent | None:
@@ -97,6 +99,7 @@ class _Page:
         self, session: Session, connection: ConnectorConnection, received: datetime, size: int
     ) -> None:
         self.session, self.connection, self.received = session, connection, received
+        self.profile = profile_of(connection.provider)
         history = session.scalar(
             select(func.count())
             .select_from(RevenueEvidence)
@@ -118,7 +121,7 @@ class _Page:
             delivery_id=fact.ref,
             agency_id=self.connection.agency_id,
             client_id=self.connection.client_id,
-            source_account_id=source_account(fact.shop_id),
+            source_account_id=self.profile.source_account(fact.shop_id),
             operation_id=fact.ref,
             kind=decision.operation,
             classification=decision.classification,
@@ -132,7 +135,9 @@ class _Page:
 
     def _append(self, fact: Fact, decision: Decision) -> UUID:
         item = self._evidence(fact, decision)
-        append_evidence(self.session, item, "shopify", self.connection.id, project=self._project())
+        append_evidence(
+            self.session, item, self.profile.intake, self.connection.id, project=self._project()
+        )
         self.appended += 1
         found = self.session.scalar(
             select(RevenueEvidence.id).where(
@@ -333,10 +338,13 @@ def store_page(
     page: ProviderPage,
     now: datetime,
 ) -> None:
+    profile = profile_of(connection.provider)
     facts = []
     for record in page.records:
         try:
-            facts.append(fact_of(record.provider_object_id, record.observed_at, record.attributes))
+            facts.append(
+                fact_of(record.provider_object_id, record.observed_at, record.attributes, profile)
+            )
         except InvalidFact:
             logger.warning("commerce_fact_invalid")
     facts.sort(key=lambda item: (item.processed_at, item.ref))
@@ -359,8 +367,8 @@ def store_page(
         if refs
         else {}
     )
-    known = page.account_attributes.get("shop_id")
-    shop_id = known if isinstance(known, str) and known.isdigit() else None
+    known = page.account_attributes.get(profile.account_attribute)
+    shop_id = known if profile.valid_key(known) else None
     if shops and shops != {shop_id}:
         raise ValueError("A store page carries its own store.")
     # The page appends its own facts and the held facts it releases: both count toward the
