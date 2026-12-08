@@ -15,6 +15,8 @@ Every run used the synthetic Salla store, synthetic transports, loopback TLS ser
 
 ## 1. Base and commits
 
+**Pull request:** [PR 54](https://github.com/nebo23/tracking_sys/pull/54) against `main`, opened at `bab2096` for Claude's review under D-131 and not merged by the implementing model.
+
 **Branch:** `codex/spec-021b21-salla`. It started from `main` at `4b898e4` and was stacked on B1.2 (merged in `444a2dc` at B1.2's head `5d1ea2e`), whose provider-neutral commerce profiles it extends. PR 53 merged at `323a904` under D-131 with the corrections R053-01 and R053-02, and the branch took `main` at that merge in `b88902e`, so it is no longer stacked. Migration `0050_salla_commerce`, after `0049_woocommerce_commerce`.
 
 | Commit | Content |
@@ -35,7 +37,9 @@ Every run used the synthetic Salla store, synthetic transports, loopback TLS ser
 | `ffd75b5` | Four cases that pinned the reader's behavior across a repeated local hour (section 8), for the owner's answer |
 | `bd5d670` | D-142 recorded in the decision register, AGENTS.md, the fact sheet (sections 4, 5, 8 and 9) and the live-check guide |
 | `d374c07` | The reader reads both instants of a repeated local hour (D-142); the four pinning cases become regressions, with backfill cases added (sections 5 and 6) |
-| The commit that adds this file | This evidence, the tracker row and the README line |
+| `680af1f` | This evidence, the tracker row and the README line |
+| `bab2096` | D-142 in the commerce guide, the span wording aligned, and the evidence's dates and reader-level note |
+| The commit that names PR 54 | The pull request's number in this file, the tracker and the README |
 
 ## 2. Environment
 
