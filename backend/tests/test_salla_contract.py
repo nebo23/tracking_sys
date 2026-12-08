@@ -367,6 +367,11 @@ def test_a_reserialized_or_otherwise_changed_body_is_refused():
 def test_the_token_strategy_and_unsigned_deliveries_are_refused():
     for headers in (
         {"X-Salla-Security-Strategy": "Token", "Authorization": f"Bearer {WEBHOOK_SECRET}"},
+        # A delivery of the Token strategy is refused even with a valid signature.
+        {
+            "X-Salla-Security-Strategy": "Token",
+            "X-Salla-Signature": api.signature(BODY, WEBHOOK_SECRET),
+        },
         {"X-Salla-Signature": api.signature(BODY, WEBHOOK_SECRET)},
         {"X-Salla-Security-Strategy": "Signature"},
         {**signed(), "X-Salla-Signature": "z" * 64},

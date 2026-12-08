@@ -308,6 +308,12 @@ def test_b21_03_a_connect_needs_both_scopes_and_one_live_connection_per_store(la
     assert lab.callback("owner_a", lab.store.approve(url, store=STORE)) == {
         "error": "scopes_missing"
     }
+    # The read-only scope is required: an app set up to write orders is refused (section 7).
+    lab.store.set_behavior("app_scopes", "orders.read_write")
+    url = lab.start("owner_a", w.a, w.a1)
+    assert lab.callback("owner_a", lab.store.approve(url, store=STORE)) == {
+        "error": "scopes_missing"
+    }
     lab.store.set_behavior("app_scopes", "orders.read")
     refused = lab.start("owner_a", w.a, w.a1)
     assert lab.callback("owner_a", lab.store.approve(refused, store=STORE, approved=False)) == {
@@ -431,11 +437,17 @@ def test_b21_07_webhooks_route_by_store_and_a_replay_is_a_duplicate(lab):
 def test_b21_08_a_backfill_marks_an_order_deleted_inside_its_span(lab):
     w = lab.w
     now = now_utc()
-    for number, days in ((41, 80), (42, 75), (43, 70)):
+    # Order 44 stays listed inside the span of the backfill page, so it is never marked.
+    for number, days in ((41, 80), (42, 75), (44, 72), (43, 70)):
         lab.store.add_order(STORE, number, created_at=now - timedelta(days=days))
     connection = lab.connect("owner_a", w.a, w.a1)
     lab.drain()
-    assert lab.facts(connection) == {"41": "unconfirmed", "42": "unconfirmed", "43": "unconfirmed"}
+    assert lab.facts(connection) == {
+        "41": "unconfirmed",
+        "42": "unconfirmed",
+        "43": "unconfirmed",
+        "44": "unconfirmed",
+    }
     lab.store.delete_order(STORE, 42)
     # An hourly pass cannot tell a deletion: the order is simply not listed.
     lab.sync(connection)
