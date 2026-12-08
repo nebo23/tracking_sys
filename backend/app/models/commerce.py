@@ -45,7 +45,8 @@ CONNECTION_FK = (
         "connector_connections.id",
     ],
 )
-COMMERCE_PROVIDERS = ("synthetic_shopify", "shopify")
+# Compliance requests are Shopify's (021-B1.1); other store providers send none.
+PRIVACY_PROVIDERS = ("synthetic_shopify", "shopify")
 KINDS = (
     "authorization",
     "capture",
@@ -78,6 +79,9 @@ AUTHORITIES = ("unassigned", "store", "other_source")
 TOPICS = ("customers_data_request", "customers_redact", "shop_redact")
 REQUEST_OUTCOMES = ("pending", "completed", "applied", "no_data")
 REFERENCE = "^gid://shopify/[A-Za-z]+/[1-9][0-9]{0,19}$"
+# 021-B1.2: a WooCommerce order (sale) and refund (fact sheet section 5).
+WOO_ORDER = "^woocommerce:order:[1-9][0-9]{0,19}$"
+WOO_FACT = "^woocommerce:(order|refund):[1-9][0-9]{0,19}$"
 
 
 def _values(items: tuple[str, ...]) -> str:
@@ -107,8 +111,10 @@ class CommerceTransaction(Base):
         CheckConstraint(f"status IN ({_values(STATUSES)})", name="valid_status"),
         CheckConstraint(f"outcome IN ({_values(OUTCOMES)})", name="valid_outcome"),
         CheckConstraint(
-            f"order_ref ~ '{REFERENCE}' AND transaction_ref ~ '{REFERENCE}' "
-            f"AND (parent_ref IS NULL OR parent_ref ~ '{REFERENCE}')",
+            f"(order_ref ~ '{REFERENCE}' AND transaction_ref ~ '{REFERENCE}' "
+            f"AND (parent_ref IS NULL OR parent_ref ~ '{REFERENCE}')) "
+            f"OR (order_ref ~ '{WOO_ORDER}' AND transaction_ref ~ '{WOO_FACT}' "
+            f"AND (parent_ref IS NULL OR parent_ref ~ '{WOO_ORDER}'))",
             name="valid_references",
         ),
         CheckConstraint("length(gateway) BETWEEN 1 AND 64", name="valid_gateway"),
@@ -148,6 +154,9 @@ class CommerceTransaction(Base):
     last_read_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    # 021-B1.2: when the store deleted the fact (a deleted refund, a trashed order) after
+    # Connect read it. Its evidence, if any, stays (D-138 4.3); it never posts afterwards.
+    source_deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 # One payment gateway of one store connection and its financial authority (GP-04, D-118 A1).
@@ -223,7 +232,7 @@ class CommercePrivacyRequest(Base):
         ),
         UniqueConstraint("provider", "reference_digest", name="uq_commerce_privacy_requests_ref"),
         Index("ix_commerce_privacy_requests_received", "received_at"),
-        CheckConstraint(f"provider IN ({_values(COMMERCE_PROVIDERS)})", name="valid_provider"),
+        CheckConstraint(f"provider IN ({_values(PRIVACY_PROVIDERS)})", name="valid_provider"),
         CheckConstraint(f"topic IN ({_values(TOPICS)})", name="valid_topic"),
         CheckConstraint(f"outcome IN ({_values(REQUEST_OUTCOMES)})", name="valid_outcome"),
         CheckConstraint("reference_digest ~ '^[0-9a-f]{64}$'", name="valid_digest"),

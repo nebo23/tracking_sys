@@ -21,6 +21,12 @@ cannot crowd the batch (merge review R021B11-01 and R021B11-02).
 
 Receipts are applied inline while the work stays small, as for a CSV commit; otherwise the
 projection catches up after the page (after_page) and ledger reads fail closed meanwhile.
+
+021-B1.2 (fact sheet section 4): a store may delete what Connect already read. A deletion
+record (a trashed WooCommerce order) marks every fact of its order source_deleted_at, and a
+sale that names its order's current refunds marks a stored refund of that order that is no
+longer named. The ledger is unchanged; a marked fact is no longer selected for release, and a
+fact read again (a restored order) is unmarked.
 """
 
 import logging
@@ -28,7 +34,7 @@ from collections.abc import Iterable
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import Engine, and_, exists, false, func, or_, select
+from sqlalchemy import Engine, and_, exists, false, func, or_, select, update
 from sqlalchemy.orm import Session, aliased
 
 from app.advertising.currencies import currency as allowed_currency
@@ -207,6 +213,8 @@ def _upsert(
         "processed_at": fact.processed_at,
         "order_updated_at": fact.order_updated_at,
         "last_read_at": now,
+        # 021-B1.2: a fact read again is no longer deleted at the source (a restored order).
+        "source_deleted_at": None,
     }
     if row is None:
         row = CommerceTransaction(
@@ -298,6 +306,7 @@ def _held(
             .where(
                 fact.connection_id == connection.id,
                 fact.gateway.in_(decided),
+                fact.source_deleted_at.is_(None),
                 or_(fact.outcome == "held_authority", waiting, covered),
             )
             .order_by(fact.processed_at, fact.transaction_ref)
@@ -331,6 +340,59 @@ def _release_held(
         page.apply(row, fact, decision, gateways[row.gateway], now)
 
 
+# 021-B1.2: mark the facts the store deleted after Connect read them: every fact of a deleted
+# order, and each stored refund of an order whose sale no longer names it.
+def _mark_deleted(
+    session: Session,
+    connection: ConnectorConnection,
+    orders: set[str],
+    refunds: dict[str, set[str]],
+    now: datetime,
+) -> None:
+    fact = CommerceTransaction
+    live = and_(fact.connection_id == connection.id, fact.source_deleted_at.is_(None))
+    if orders:
+        session.execute(
+            update(fact)
+            .where(live, fact.order_ref.in_(sorted(orders)))
+            .values(source_deleted_at=now)
+            .execution_options(synchronize_session=False)
+        )
+    for order, named in sorted(refunds.items()):
+        query = update(fact).where(live, fact.kind == "refund", fact.order_ref == order)
+        if named:
+            query = query.where(fact.transaction_ref.not_in(sorted(named)))
+        session.execute(
+            query.values(source_deleted_at=now).execution_options(synchronize_session=False)
+        )
+
+
+def _deletions(
+    records: Iterable[object], profile: Profile
+) -> tuple[set[str], dict[str, set[str]], set[str]]:
+    orders: set[str] = set()
+    refunds: dict[str, set[str]] = {}
+    stores: set[str] = set()
+    for record in records:
+        attributes = getattr(record, "attributes", {})
+        named = attributes.get("refunds")
+        if attributes.get("deleted") is True:
+            ref = attributes.get("order")
+            if isinstance(ref, str) and profile.reference.fullmatch(ref):
+                orders.add(ref)
+                stores.add(attributes.get("store"))
+        elif attributes.get("kind") == "sale" and isinstance(named, str):
+            ref = attributes.get("order")
+            parts = {part for part in named.split(",") if part}
+            if (
+                isinstance(ref, str)
+                and profile.reference.fullmatch(ref)
+                and all(profile.reference.fullmatch(part) for part in parts)
+            ):
+                refunds[ref] = parts
+    return orders, refunds, stores
+
+
 def store_page(
     session: Session,
     connection: ConnectorConnection,
@@ -339,8 +401,11 @@ def store_page(
     now: datetime,
 ) -> None:
     profile = profile_of(connection.provider)
+    deleted, named_refunds, deleting = _deletions(page.records, profile)
     facts = []
     for record in page.records:
+        if record.attributes.get("deleted") is True:
+            continue
         try:
             facts.append(
                 fact_of(record.provider_object_id, record.observed_at, record.attributes, profile)
@@ -369,7 +434,7 @@ def store_page(
     )
     known = page.account_attributes.get(profile.account_attribute)
     shop_id = known if profile.valid_key(known) else None
-    if shops and shops != {shop_id}:
+    if (shops or deleting) and (shops | deleting) != {shop_id}:
         raise ValueError("A store page carries its own store.")
     # The page appends its own facts and the held facts it releases: both count toward the
     # inline projection bound, so a large release is projected after the page, outside the
@@ -386,6 +451,9 @@ def store_page(
         decision = decide(fact, gateways[fact.gateway].authority, parent)
         writer.apply(row, fact, decision, gateways[fact.gateway], now)
     session.flush()
+    if shop_id is not None and (deleted or named_refunds):
+        _mark_deleted(session, connection, deleted, named_refunds, now)
+        session.flush()
 
 
 # After a stored page, outside the page transaction: apply deferred receipts for a short

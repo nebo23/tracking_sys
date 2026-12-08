@@ -42,6 +42,7 @@ CUSTOMER_ACCESS_PROVIDERS = (
     "typeform",
     "calendly",
     "gohighlevel",
+    "woocommerce",
 )
 
 
@@ -259,6 +260,12 @@ class Settings(DatabaseSettings):
     connector_gohighlevel_enabled: bool = False
     gohighlevel_client_id: str = ""
     gohighlevel_client_secret: SecretStr = SecretStr("")
+    # WooCommerce stores (specification 021-B1.2, D-127 WB-1): off by default, registered only
+    # while switched on and the woocommerce.rest_api and woocommerce.webhooks rules are current.
+    # Off also closes the key route and the webhook route. A store posts its key to the origin
+    # of TRACKING_CONNECTOR_REDIRECT_URI, which its server must reach over public HTTPS. There
+    # is no app or client credential.
+    connector_woocommerce_enabled: bool = False
     # Paymob payments (specification 015-B, D-067 decision D12). The Paymob source type stays
     # off unless explicitly enabled, and it is usable only while the payments.processor_records
     # and paymob.accept provider rules are current. Merchant HMAC secrets are entered through

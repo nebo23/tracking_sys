@@ -156,6 +156,9 @@ class QuotaBucket:
 # callback query before the exchange; exclusive_account keeps an account live in one
 # connection of the whole platform, checked before the exchange; limited_history (scope,
 # days) limits a stream's history to that many days for a grant without the scope (A2).
+# 021-B1.2 (D-127 WB-1): named_account "store_url" names a store by its HTTPS address, and
+# key_delivery means the provider posts the key to Connect (WooCommerce): the browser returns
+# with success and user_id instead of a code, and exchange receives the held key as its code.
 @dataclass(frozen=True)
 class Capability:
     provider: str
@@ -189,12 +192,13 @@ class Capability:
     day_zone: str | None = None
     agent_disclosure: str | None = None
     label_refresh_days: int | None = None
-    named_account: Literal["ad_account", "dataset", "shop"] | None = None
+    named_account: Literal["ad_account", "dataset", "shop", "store_url"] | None = None
     connection_day_zone: bool = False
     delivery: bool = False
     callback_signature: bool = False
     exclusive_account: bool = False
     limited_history: tuple[str, int] | None = None
+    key_delivery: bool = False
     # 021-IG-P (D-122): a reader connection holds a token for another lane (Instagram public
     # profiles) and reads no stream of its own, so the runtime schedules no synchronization.
     reader: bool = False

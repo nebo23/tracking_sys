@@ -24,7 +24,7 @@ from app.models import AttributionModelVersion, AuditEvent, RevenueEvidence
 
 pytestmark = pytest.mark.integration
 CONFIG = Config(str(BACKEND_ROOT / "alembic.ini"))
-HEAD = "0048_kept_funnel_reports"
+HEAD = "0049_woocommerce_commerce"
 TABLES = (
     "attribution_model_versions",
     "attribution_conversions",
