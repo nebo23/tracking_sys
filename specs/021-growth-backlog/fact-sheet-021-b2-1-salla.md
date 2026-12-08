@@ -10,7 +10,7 @@ Cash on delivery follows D-141 (3), the answer to WooCommerce's WC-1: an order p
 
 **Base.** The branch is stacked on B1.2 ([PR 53](https://github.com/nebo23/tracking_sys/pull/53), head `5d1ea2e`, migration `0049_woocommerce_commerce`), whose provider-neutral commerce profiles it extends. Its migration is `0050_salla_commerce`.
 
-**Corrections of 2026-12-08** (section 9 lists them): the list of orders carries no update time; the status's `customized` object is not a flag; the app's scopes are set in the Partners portal; and the reader, the backfill and the deletion rule follow from those facts.
+**Corrections of 2026-12-08** (section 9 lists them): the list of orders carries no update time; the status's `customized` object is not a flag; the app's scopes are set in the Partners portal; and the reader, the backfill and the deletion rule follow from those facts. Writing the reader then showed that a pass cut short could never catch up, and the reader's bounds and failures were corrected before any code (section 9, second table).
 
 **Method:**
 - Every fact comes from Salla's developer documentation at docs.salla.dev, read on 2026-12-06.
@@ -76,7 +76,8 @@ Cash on delivery follows D-141 (3), the answer to WooCommerce's WC-1: an order p
   - **No update time in the list.** A listed order carries `id`, `reference_id`, `total`, `date`, `status`, `payment_method`, `payment_methods`, `is_pending_payment`, `payment_actions`, `items` and `customer`, among others. The `updated_at` of the example belongs to its customer. Only the order's details give the order's own `updated_at`.
   - "Retrieve pages sequentially" and "Do not skip pages. Requesting a page out of sequence (for example, jumping directly to `page=10`) will return an empty response."
   - `per_page` is not among the listed parameters, but the guidelines say "Use the maximum page size by setting `per_page=30`". This replaces the 60 of the Wave B preparation.
-  - Pages are read in order, and "Complete pagination within 15 minutes." The page also describes a 15-minute cache of answers (summary).
+  - Pages are read in order, and "Complete pagination within 15 minutes. Sequential page requests are cached for a **15-minute** window."
+  - Every answer carries `pagination`: `count`, `total`, `perPage`, `currentPage`, `totalPages` and `links.next`. Its example's `next` link carries `per_page`, so the parameter is accepted.
 - **Order details** [order]:
   - `GET /orders/{order_id}` with `format=light`, which the page marks required.
   - "Starting 1st of September, 2026 the legacy expanded response will no longer be supported".
@@ -132,14 +133,17 @@ Cash on delivery follows D-141 (3), the answer to WooCommerce's WC-1: an order p
   - The order events include `order.created`, `order.updated`, `order.status.updated`, `order.cancelled`, `order.refunded`, `order.deleted`, `order.payment.updated` and `order.total.price.updated` [order-events].
   - The payloads of `order.refunded` ("Triggered when an order is refunded") and `order.payment.updated` ("Triggered when order payment details are updated") are not shown [order-fn].
 - **Reconciliation.** The hourly read is the baseline, because webhooks reach only a public HTTPS address and Connect has none before Spec 020 (as WB-1 made it for WooCommerce).
-  - A pass lists the orders by `updated_at-desc` in pages of 30, in sequence. Because the list carries no update time, it reads the details of each page's last order (`format=light`) to find where the page ends.
-  - It stops after the first page whose last order was updated before the floor: the stream's watermark minus 30 minutes, which covers the 15-minute cache. The runtime's own overlap is zero days for this stream, so the 30 minutes are the only overlap.
+  - A pass lists the orders by `updated_at-desc` in pages of 30, in sequence. Because the list carries no update time, it reads the details of each page's last order (`format=light`), the page's probe, to find where the page ends. Every order of a page was updated no earlier than its probe, so the probe's time is the order update time Connect records for each of them.
+  - It stops after the first page whose probe was updated before the floor: the stream's watermark minus 30 minutes, which covers the 15-minute cache. The runtime's own overlap is zero days for this stream, so the 30 minutes are the only overlap. It also stops at the list's last page (`currentPage` reaches `totalPages`).
   - A complete pass makes its start time the new watermark. An order updated during the pass either was on a page already read or is newer than the pass's start, so the next pass reads it; one read twice is absorbed by the stable key.
-  - A pass that reaches its page limit before the floor is cut short. It keeps what it read, but the watermark does not move, because orders older than its last page are not read. A store that changes more than 300 orders between two passes is therefore read only at its newest 300, until a backfill by creation date covers the rest (section 6).
-- **Backfill.** A1's backfill gives a window by creation time. Connect lists it with `from_date` and `to_date` one day wider on each side, since their time zone is not stated, sorted by `created_at-asc`, and keeps the orders created inside the window.
+  - The sort is checked: each probe must not be newer than the previous page's. A probe that is newer, or that cannot be read, fails the pass (`unsupported_order`) and never counts as below the floor.
+  - A pass reads at most 50 pages (1,500 orders). The first pass of a connection has no watermark, so it ends complete at its bound: it covers the orders updated since its deepest probe (`covered_from`), and a backfill reaches further. A later pass that cannot reach its floor within its bound fails (`backlog_too_large`) and moves nothing, because the orders between the floor and its deepest probe are unread and no later pass can reach them without skipping pages. The store card then shows the failed read, and disconnecting and connecting the store again starts a new first pass. While posting is gated nothing has posted, so that loses no evidence; the recovery is reviewed again before the gate opens.
+  - **Sequence and the 15-minute window.** The cursor carries the pass's start and its page. A run resumed more than 14 minutes after its pass started (after a `Retry-After` or a budget deferral) starts the pass again at page 1. A page that answers empty, or with a `currentPage` other than the one asked for, before the list's last page restarts the pass the same way. A pass restarts at most twice; a third time fails it as retryable.
+- **Backfill.** A1's backfill gives a window by creation time. Connect lists it with `from_date` and `to_date` one day wider on each side, since their time zone is not stated, sorted by `created_at-asc`, and keeps the orders created inside the window. The list gives no update time, so each kept order records its creation time as its update time, a lower bound. Its bounds are those of the hourly pass: 50 pages, the same restarts, and a creation time older than the previous order's fails the read (`unsupported_order`). A backfill that does not reach the window's end within its bound ends where it stopped: it covers only the orders created up to its last order, and another backfill continues from there.
 - **Deletion.**
   - `order.deleted` is listed without a payload, and a deleted order is not in the list.
-  - A backfill page lists, without gaps, every order created between its first and last orders, and the cursor carries the creation time of the previous page's last order. A stored order created strictly between two listed orders of the same pass that the list does not return was therefore deleted at the source. It is marked `source_deleted_at`, as for WooCommerce, and the ledger is not changed (D-138 4.3). An order read again is unmarked.
+  - A backfill page lists, without gaps, every order created between its own first and last orders. A stored order created strictly between those two that the page does not list was therefore deleted at the source. It is marked `source_deleted_at`, as for WooCommerce, and the ledger is not changed (D-138 4.3). An order read again is unmarked.
+  - Only orders inside one page are judged. A deletion during the pass shifts the following pages by one order, so an order between two pages may simply have moved to the page already read; it is never marked on that ground. An order deleted at a page boundary is found by a later backfill whose pages fall differently.
   - The hourly pass does not detect deletions. A deletion is found by a backfill over the order's creation time.
 - **Revoked access.**
   - Uninstall events reach only the public address. Connect therefore learns of an uninstall from the next read's 401, which requires reconnection (`credential_expired`), as the 009 runtime already does.
@@ -154,7 +158,7 @@ Cash on delivery follows D-141 (3), the answer to WooCommerce's WC-1: an order p
 - its total and currency. While posting is gated, only the currency is stored: the unit of the amount is not confirmed (SA-2), so no amount is kept;
 - its creation time, in UTC, and the time Connect last read it.
 
-**Kept, per store:** its ID, name, domain and type.
+**Kept, per store:** its ID, name and type. The type is read again at each pass. The domain is not kept: the ID identifies the store, and no column holds a domain without a schema change.
 
 **Never kept:**
 - customer names, emails, phones and addresses;
@@ -183,8 +187,9 @@ The approved mapping then replaces the second row, decided by `app.commerce.mapp
 **Explicit unsupported cases (reported, never guessed):**
 - a status slug outside the twelve documented ones, such as a merchant's custom status;
 - installment methods (`tamara_installment`, `tabby_installment`) until their settlement is documented;
-- a date without a named zone;
 - a currency outside the allowlist.
+
+A date without a named zone gives the order no place in time, so the page that carries it is refused (`invalid_answer`) rather than recorded with a guessed time.
 
 ## 6. Quota, cost and fairness
 
@@ -194,16 +199,16 @@ The approved mapping then replaces the second row, decided by `app.commerce.mapp
 - the headers `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `Retry-After` and `X-RateLimit-Reset` (UTC epoch seconds).
 
 Connect's bounds per run:
-- 30 orders per page, at most 10 list pages, each with one details read of its last order, at least one second apart;
+- 30 orders per page, at most 50 list pages, each with one details read of its last order (hourly passes only), at least one second apart;
 - `Retry-After` honoured, and the run deferred when `X-RateLimit-Remaining` reaches zero;
 - a 30-second timeout and a 4 MiB answer limit per request;
 - redirects refused;
 - the 009 runtime's turn and per-connection daily allocation.
 
 **Synthetic estimate (measured in the fixture load test):**
-- A run reads at most 300 orders in 20 requests (10 list pages and 10 details reads), plus one read of the store's information, in at least 20 seconds.
-- An hourly run therefore covers up to 7,200 changed orders a day per store.
-- A larger backlog cuts the pass short (section 4). A backfill by creation date reads the older orders.
+- An hourly run reads at most 1,500 orders in 100 requests (50 list pages and 50 details reads), plus one read of the store's information, in at least 100 seconds, under each plan's per-minute limit.
+- An hourly run therefore covers up to 36,000 changed orders a day per store.
+- A larger backlog between two passes fails the pass (section 4).
 
 ## 7. Contract proposed for implementation
 
@@ -211,8 +216,9 @@ For SA-1's and SA-2's recommendations. The alternatives change only the parts na
 
 **API (all additive):**
 - **Connect.** Provider `salla` in the store connect dialog. Custom Mode runs through the existing start route and `GET /connectors/oauth/callback`, with a one-time `state` bound to the client and the browser.
-  - The request asks for `offline_access`; the app's scopes come from the Partners portal. The granted scopes must hold `orders.read` (or `orders.read_write`) and `offline_access`. `transactions.read` is not used while posting is gated.
-  - After the code exchange, `GET /store/info` fixes the store's ID on the connection. One store binds to at most one active connection, by the live-store index. The store's type is read again at each pass.
+  - The request asks for `offline_access`; the app's scopes come from the Partners portal. The granted scopes must hold `orders.read` and `offline_access`, or the connect answers `scopes_missing`. The read-only scope is required: an app set up with `orders.read_write` is refused, so the live-check guide asks for read only. `transactions.read` is not used while posting is gated.
+  - After the code exchange, `GET /store/info` fixes the store's ID, name and type on the connection. One store binds to at most one active connection, by the live-store index. A reconnect that returns another store answers `account_mismatch`. The store's type is read again at each pass.
+  - While posting is gated, a Salla store gets no payment gateway rows, so no authority is asked for when nothing can post (GP-04 applies once the gate opens).
 - **Webhooks.** `POST /connectors/webhooks/salla`, the existing provider route, one address for the app, with a 512 KiB body limit.
   - A delivery is routed by `merchant` to the connection bound to that store, as HighLevel routes by `locationId` (D-133). Its identity is the digest of the raw body, so a retried or replayed body is a duplicate.
   - It is verified over the raw bytes under the app's webhook secret, and it is only a hint (section 3): it brings the orders stream's incremental run forward.
@@ -231,7 +237,7 @@ For SA-1's and SA-2's recommendations. The alternatives change only the parts na
 
 **Settings:** `TRACKING_CONNECTOR_SALLA_ENABLED` (off by default), `TRACKING_SALLA_CLIENT_ID`, `TRACKING_SALLA_CLIENT_SECRET` and `TRACKING_SALLA_WEBHOOK_SECRET`. The provider rules are `salla.merchant_api` and `salla.webhooks`, with a review date of 2027-06-06.
 
-**Interface (English and Arabic).** The store card states the store's type, that a demo store posts nothing, and the gate notice of SA-2.
+**Interface (English and Arabic).** The store card states the store's type, that a demo store posts nothing, and the gate notice of SA-2. The store summary adds the store's kind and a `gated` flag (additive response fields).
 
 **Tests (fixtures and disposable PostgreSQL only):**
 - the signature over the raw bytes, a re-serialized body refused, the token strategy refused, and an unknown merchant;
@@ -291,9 +297,21 @@ Every page was read again word for word on 2026-12-08. These facts changed the c
 | Fact | Before | Now |
 |---|---|---|
 | A listed order has no `updated_at` of its own; the example's belongs to the customer [orders]. The details give it [order]. | The pass stopped at the first order updated before the floor. | The pass reads the details of each page's last order to find where the page ends (section 4). |
-| Pages must be read in sequence; a skipped page answers empty [orders]. | A larger backlog continued in the next run from the watermark. | A pass that reaches its page limit is cut short and keeps the watermark; a backfill reads the rest. |
+| Pages must be read in sequence; a skipped page answers empty [orders]. | A larger backlog continued in the next run from the watermark. | Pages are read in sequence; how a pass ends, restarts or fails is in the second table below. |
 | `status.customized` is an object on every order; custom statuses have `type: custom` [statuses]. | Customized statuses were unsupported, read as a flag. | An order whose slug is outside the twelve documented slugs is unsupported. |
 | The app's scopes are set in the Partners portal; the request's `scope` asks for `offline_access` [auth]. | The request asked for `orders.read`, `transactions.read` and `offline_access`. | The request asks for `offline_access`; Connect checks `orders.read` (or `orders.read_write`) and `offline_access` among the granted scopes. |
 | `paid_amount` and `refund_amount` appear under `payment_actions`, undefined [orders]. | The order had no payment status. | Still no documented payment status; these fields join SA-2's experiment. |
 | `type` is in the store schema but not in its example [store]. | The store's type was always known. | A store with no stated type keeps its orders unconfirmed and shows the type as not stated. |
-| A deleted order is not in the list, and `order.deleted` has no payload. | A sale the API no longer returns was marked. | A backfill marks a stored order missing between two listed orders of the same pass; the hourly pass does not detect deletions. |
+| A deleted order is not in the list, and `order.deleted` has no payload. | A sale the API no longer returns was marked. | A backfill marks a stored order missing between two listed orders of the same page; the hourly pass does not detect deletions. |
+
+Writing the reader against these facts, before any code, corrected its bounds and failures. No approved decision changes:
+
+| Finding | Before | Now |
+|---|---|---|
+| A pass cut short left the watermark, so the next pass had the same floor and at least as many orders above it: once cut short, every later pass was too, and a creation-date backfill cannot read an old order updated in the gap. | 10 pages; a pass cut short kept the watermark and succeeded. | 50 pages; the first pass ends complete at its bound and covers from its deepest probe; a later pass that cannot reach its floor fails (`backlog_too_large`), and reconnecting the store starts a new first pass (section 4). |
+| An out-of-sequence page answers empty, and a deferred run can resume after the 15-minute window. | An empty page ended the list. | The answer's `pagination` tells the list's end; the cursor carries the pass's start, and a resume after 14 minutes or an empty page before the end restarts the pass, at most twice (section 4). |
+| Nothing states that the list's `updated_at` sort matches the details' `updated_at`. | The stop rule trusted it. | Each probe must not be newer than the previous one, or the pass fails (`unsupported_order`); the live-check guide verifies the sort. |
+| Deletions shift later pages during a pass. | Orders between two pages were judged. | Only orders inside one page are judged. |
+| A list item has no update time, and the order update time is required. | Not stated. | The page's probe (hourly) or the order's creation time (backfill), each a lower bound. |
+| A date without a named zone has no place in time. | Recorded as unsupported. | The page is refused (`invalid_answer`); nothing is recorded with a guessed time. |
+| The store's domain has no column. | Kept. | Not kept; the ID, name and type are. |
