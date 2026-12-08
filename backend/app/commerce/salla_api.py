@@ -209,10 +209,19 @@ def parse_store(body: object) -> StoreInfo:
     )
 
 
+# The instants that one Salla date names (D-142). A local time inside an hour that its zone
+# repeats when the clocks go back names two, fold 0 (the earlier) and fold 1 (the later); any
+# other time names one, and both fields hold it.
+@dataclass(frozen=True)
+class When:
+    earliest: datetime
+    latest: datetime
+
+
 # A Salla date ({date, timezone_type, timezone}) in UTC. A named zone (type 3) or an exact UTC
 # offset (type 1) is used; anything else gives the date no place in time, so the answer is
 # refused rather than read with a guessed zone (section 5).
-def parse_time(value: object) -> datetime:
+def parse_when(value: object) -> When:
     if not isinstance(value, dict):
         raise ProviderError(ErrorKind.PERMANENT, "invalid_answer")
     text, kind, zone = value.get("date"), value.get("timezone_type"), value.get("timezone")
@@ -231,13 +240,26 @@ def parse_time(value: object) -> datetime:
     if kind == 1 and offset is not None:
         sign = 1 if offset.group(1) == "+" else -1
         delta = timedelta(hours=int(offset.group(2)), minutes=int(offset.group(3)))
-        return wall.replace(tzinfo=timezone(sign * delta)).astimezone(UTC)
+        moment = wall.replace(tzinfo=timezone(sign * delta)).astimezone(UTC)
+        return When(moment, moment)
     if kind == 3 and ZONE.fullmatch(zone) is not None:
         try:
-            return wall.replace(tzinfo=ZoneInfo(zone)).astimezone(UTC)
+            place = ZoneInfo(zone)
+            first = wall.replace(tzinfo=place, fold=0).astimezone(UTC)
+            second = wall.replace(tzinfo=place, fold=1).astimezone(UTC)
         except (ZoneInfoNotFoundError, ValueError, OSError):
             pass
+        else:
+            # Inside a repeated hour fold 1 is the later instant. Inside an hour that the zone
+            # skips when its clocks go forward it would be an earlier one, but no real instant
+            # is written as such a time, so fold 0 alone is kept, as before.
+            return When(first, second if second > first else first)
     raise ProviderError(ErrorKind.PERMANENT, "invalid_answer")
+
+
+# The earliest instant of a Salla date: the one a fact keeps.
+def parse_time(value: object) -> datetime:
+    return parse_when(value).earliest
 
 
 def _identifier(value: object) -> int | None:
@@ -252,6 +274,8 @@ def order_ref(order_id: int) -> str:
 
 # One listed order, with only the allow-listed fields. slug is one of the twelve documented
 # status slugs, or None for any other (a merchant's custom status), whose text is never kept.
+# created_at is the earliest instant of its creation time; created_later is the later instant
+# when that local time lies in a repeated hour (D-142), and None otherwise.
 @dataclass(frozen=True)
 class OrderRead:
     id: int
@@ -259,10 +283,15 @@ class OrderRead:
     method: str
     currency: str | None
     created_at: datetime
+    created_later: datetime | None = None
 
     @property
     def ref(self) -> str:
         return order_ref(self.id)
+
+    @property
+    def created_latest(self) -> datetime:
+        return self.created_later if self.created_later is not None else self.created_at
 
 
 def _currency(value: object) -> str | None:
@@ -282,12 +311,14 @@ def parse_order(item: object) -> OrderRead:
     method = item.get("payment_method")
     total = item.get("total")
     currency = _currency(total.get("currency")) if isinstance(total, dict) else None
+    created = parse_when(item.get("date"))
     return OrderRead(
         id=order_id,
         slug=slug if slug in STATUSES else None,
         method=method if isinstance(method, str) and GATEWAY.fullmatch(method) else NO_GATEWAY,
         currency=currency if currency is not None else _currency(item.get("currency")),
-        created_at=parse_time(item.get("date")),
+        created_at=created.earliest,
+        created_later=created.latest if created.latest != created.earliest else None,
     )
 
 
@@ -326,12 +357,13 @@ def parse_listing(body: object) -> Listing:
     return Listing(tuple(parse_order(item) for item in data), current, pages)
 
 
-# The update time of one order from its details (GET /orders/{id}?format=light).
-def parse_updated(body: object, order_id: int) -> datetime:
+# The update time of one order from its details (GET /orders/{id}?format=light), with both
+# instants when it lies in a repeated hour (D-142).
+def parse_updated(body: object, order_id: int) -> When:
     data = body.get("data") if isinstance(body, dict) else None
     if not isinstance(data, dict) or _identifier(data.get("id")) != order_id:
         raise ProviderError(ErrorKind.PERMANENT, "invalid_answer")
-    return parse_time(data.get("updated_at"))
+    return parse_when(data.get("updated_at"))
 
 
 def iso(value: datetime) -> str:
@@ -398,8 +430,8 @@ def span_record(newest: OrderRead, oldest: OrderRead, key: str) -> ProviderRecor
 # Where a pass stands: its mode ("updates" for an hourly pass, "created" for a backfill), its
 # window (since and until; an hourly pass has no until and, on its first run, no since), its
 # start, the next page, how often it restarted, the store it reads (ID and type, read once per
-# pass), and the previous page's last time (the probe of an hourly pass, the oldest creation of
-# a backfill), against which the next page's order is checked.
+# pass), and the latest instant of the previous page's last time (the probe of an hourly pass,
+# the oldest creation of a backfill), against which the next page's order is checked (D-142).
 @dataclass(frozen=True)
 class Position:
     mode: str
@@ -541,7 +573,7 @@ def floor_of(position: Position) -> datetime:
 
 def _updates(get: Get, position: Position, listing: Listing, now: datetime) -> ProviderPage:
     floor = floor_of(position)
-    probe: datetime | None = None
+    probe: When | None = None
     records: list[ProviderRecord] = []
     if listing.orders:
         last = listing.orders[-1]
@@ -554,39 +586,51 @@ def _updates(get: Get, position: Position, listing: Listing, now: datetime) -> P
             raise
         # The probed order was updated after the pass started (the list may be Salla's
         # 15-minute copy): its time says nothing about the page, so the pass starts again.
-        if probe > position.started:
+        # D-142: the restart rule uses the earliest instant, the order check refuses only a
+        # probe whose earliest instant is later than the previous probe's latest, and the
+        # facts keep the earliest; the floor, the coverage and the cursor use the latest.
+        if probe.earliest > position.started:
             return _restart(position, now)
-        if position.last is not None and probe > position.last:
+        if position.last is not None and probe.earliest > position.last:
             raise ProviderError(ErrorKind.PERMANENT, "unsupported_order")
         records = [
-            record(order, position.store_id, position.kind, probe) for order in listing.orders
+            record(order, position.store_id, position.kind, probe.earliest)
+            for order in listing.orders
         ]
-    if _ended(listing) or (probe is not None and probe < floor):
+    if _ended(listing) or (probe is not None and probe.latest < floor):
         return _page(position, records, None, floor, position.started)
     assert probe is not None
     if position.page >= RUN_PAGES and position.since is None:
         # A first pass has no watermark, so it ends complete at its bound and covers the orders
         # updated after its deepest probe (orders updated at that second may follow).
-        return _page(position, records, None, probe + timedelta(seconds=1), position.started)
+        covered = probe.latest + timedelta(seconds=1)
+        return _page(position, records, None, covered, position.started)
     # A later pass beyond its bound fails at the next call (backlog_too_large).
-    following = replace(position, page=position.page + 1, last=probe)
+    following = replace(position, page=position.page + 1, last=probe.latest)
     return _page(position, records, following, None, None)
 
 
 def _created(position: Position, listing: Listing) -> ProviderPage:
     assert position.since is not None and position.until is not None
+    # D-142: an order is refused only when its earliest instant is later than the previous
+    # order's latest; an order that either instant puts inside the window is kept, and its fact
+    # keeps the earliest; the window's end and the cursor use the latest instant.
     previous = position.last
     for order in listing.orders:
         if previous is not None and order.created_at > previous:
             raise ProviderError(ErrorKind.PERMANENT, "unsupported_order")
-        previous = order.created_at
+        previous = order.created_latest
     kept = [
-        order for order in listing.orders if position.since <= order.created_at < position.until
+        order
+        for order in listing.orders
+        if order.created_latest >= position.since and order.created_at < position.until
     ]
     records = [record(order, position.store_id, position.kind, order.created_at) for order in kept]
-    if len(kept) >= 2:
+    # A stored order keeps its earliest instant, so next to a bound in a repeated hour it could
+    # lie on either side of it: such a page claims no span (D-142).
+    if len(kept) >= 2 and kept[0].created_later is None and kept[-1].created_later is None:
         records.append(span_record(kept[0], kept[-1], position.store_id))
-    oldest = listing.orders[-1].created_at if listing.orders else None
+    oldest = listing.orders[-1].created_latest if listing.orders else None
     if _ended(listing) or (oldest is not None and oldest < position.since):
         return _page(position, records, None, position.since, None)
     assert oldest is not None
@@ -672,6 +716,7 @@ __all__ = [
     "Reply",
     "StoreInfo",
     "TokenAnswer",
+    "When",
     "authorize_url",
     "decode_position",
     "encode_position",
@@ -683,6 +728,7 @@ __all__ = [
     "parse_time",
     "parse_token",
     "parse_updated",
+    "parse_when",
     "read_page",
     "record",
     "span_record",

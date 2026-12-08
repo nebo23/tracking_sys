@@ -667,23 +667,57 @@ def test_a_backfill_ends_where_its_bound_stops_it_or_fails_without_progress():
     assert code(refused.value) == (ErrorKind.PERMANENT, "backlog_too_large")
 
 
-# A zone whose clocks go back (evidence section 8) ----------------------------------------------
+# A zone whose clocks go back (D-142) --------------------------------------------------------
 #
-# Salla's dates are wall times with a named zone, and the pages show only Asia/Riyadh, which
-# keeps one offset all year. Cairo's clocks went back at 2026-10-30 00:00 local (21:00 UTC), so
-# 23:00 to 24:00 local on 2026-10-29 happened twice. A wall time of that hour does not say which
-# time it was, and the reader reads it as the first (fold 0). These cases pin the current
-# behavior, which is a finding for the owner, not the intended end state:
-# - a list sorted by local time stays in order, and an order of the second pass is an hour early;
-# - a list sorted by the true instant looks out of order, and the read fails (unsupported_order).
+# Salla's dates are wall times with a named zone. Cairo's clocks went back at 2026-10-30 00:00
+# local (21:00 UTC), so 23:00 to 24:00 local on 2026-10-29 happened twice: at 20:00 to 21:00 UTC
+# and again at 21:00 to 22:00 UTC. A wall time of that hour names both instants. The order check
+# refuses an order only when its earliest instant is later than the previous one's latest; the
+# floor, the coverage and the cursor use the latest instant and the restart rule the earliest;
+# a fact keeps the earliest, and a backfill keeps an order that either instant puts in its
+# window. Every case below fails at ffd75b5, where only the first instant was read, except three
+# that state rules which did not change: the restart rule, the refusal of an order certainly
+# newer than the previous one, and the span of a page whose bounds name one instant.
 
 CAIRO = "Africa/Cairo"
 SECOND_PASS = datetime(2026, 10, 29, 21, 50, tzinfo=UTC)  # 23:50 local, after the change
 FIRST_PASS = datetime(2026, 10, 29, 20, 55, tzinfo=UTC)  # 23:55 local, before it
+HOUR = timedelta(hours=1)
+# The two instants that each wall time of the hour names: (earliest, latest).
+READINGS = {
+    SECOND_PASS: (SECOND_PASS - HOUR, SECOND_PASS),
+    FIRST_PASS: (FIRST_PASS, FIRST_PASS + HOUR),
+}
+
+
+def test_a_time_inside_a_repeated_hour_names_both_instants():
+    repeated = api.parse_when(salla_date(SECOND_PASS, CAIRO))
+    assert (repeated.earliest, repeated.latest) == (SECOND_PASS - HOUR, SECOND_PASS)
+    assert api.parse_time(salla_date(SECOND_PASS, CAIRO)) == SECOND_PASS - HOUR
+    # Any other time names one instant: Riyadh, Cairo outside the hour, an exact offset, and a
+    # time that Cairo skips when its clocks go forward (2026-04-24 00:30 local), read as fold 0.
+    for value, moment in (
+        (salla_date(SECOND_PASS), SECOND_PASS),
+        (salla_date(SECOND_PASS + 2 * HOUR, CAIRO), SECOND_PASS + 2 * HOUR),
+        ({"date": "2026-10-29 23:50:00", "timezone_type": 1, "timezone": "+02:00"}, SECOND_PASS),
+        (
+            {"date": "2026-04-24 00:30:00.000000", "timezone_type": 3, "timezone": CAIRO},
+            datetime(2026, 4, 23, 22, 30, tzinfo=UTC),
+        ),
+    ):
+        when = api.parse_when(value)
+        assert (when.earliest, when.latest) == (moment, moment), value
+    # The two readings of Cairo's hour fall on the same local and UTC day.
+    assert repeated.earliest.date() == repeated.latest.date() == SECOND_PASS.date()
+
+
+def cairo_order(order_id: int, created: datetime) -> dict[str, object]:
+    return salla_order(order_id, created, zone=CAIRO)
 
 
 @pytest.mark.parametrize("by_instant", [True, False])
 def test_an_hourly_pass_across_a_repeated_hour(by_instant):
+    # Probes on the two passes of the hour, listed by the true instant or by local time.
     upper, lower = (SECOND_PASS, FIRST_PASS) if by_instant else (FIRST_PASS, SECOND_PASS)
     script = Script(
         {
@@ -694,36 +728,168 @@ def test_an_hourly_pass_across_a_repeated_hour(by_instant):
         CAIRO,
     )
     first = api.read_page(script, api.first_position(None, None, NOW, STORE), NOW)
+    # A fact keeps the earliest instant, and the cursor the probe's latest.
+    assert {record.observed_at for record in first.records} == {READINGS[upper][0]}
     following = api.decode_position(first.next_cursor or "")
-    if by_instant:
-        with pytest.raises(ProviderError) as refused:
-            api.read_page(script, following, NOW + timedelta(seconds=2))
-        assert code(refused.value) == (ErrorKind.PERMANENT, "unsupported_order")
-        return
+    assert following.last == READINGS[upper][1]
     last = api.read_page(script, following, NOW + timedelta(seconds=2))
-    assert {record.observed_at for record in last.records} == {SECOND_PASS - timedelta(hours=1)}
+    assert {record.observed_at for record in last.records} == {READINGS[lower][0]}
+    assert last.next_cursor is None and last.complete_through == NOW
+
+
+def test_an_hourly_pass_ends_only_below_its_floor_by_the_latest_instant():
+    # A later pass whose floor (its watermark less 30 minutes) is 21:00 UTC: the probe's first
+    # reading (20:50) is below it, its second (21:50) is not, so the pass reads on.
+    since = datetime(2026, 10, 29, 21, 30, tzinfo=UTC)
+    script = Script({1: listing(orders_between(60, 30, NOW), 1, 2)}, {31: SECOND_PASS}, CAIRO)
+    position = replace(api.first_position(None, None, NOW, STORE), since=since)
+    page = api.read_page(script, position, NOW)
+    assert page.next_cursor is not None and page.covered_from is None
+
+
+def test_a_first_pass_ended_by_its_bound_covers_from_the_latest_instant():
+    script = Script(
+        {api.RUN_PAGES: listing(orders_between(30, 30, NOW), api.RUN_PAGES, 80)},
+        {1: SECOND_PASS},
+        CAIRO,
+    )
+    position = replace(
+        api.first_position(None, None, NOW, STORE), page=api.RUN_PAGES, last=NOW - HOUR
+    )
+    page = api.read_page(script, position, NOW)
+    assert page.next_cursor is None
+    assert page.covered_from == SECOND_PASS + timedelta(seconds=1)
+
+
+def test_the_restart_rule_uses_the_earliest_instant():
+    # A pass that started at 21:10 UTC: a probe at 23:30 local names 20:30 and 21:30 UTC. It may
+    # be older than the pass, so it is read, not taken for Salla's cached copy.
+    started = datetime(2026, 10, 29, 21, 10, tzinfo=UTC)
+    probe = datetime(2026, 10, 29, 21, 30, tzinfo=UTC)
+    script = Script({1: listing(orders_between(60, 30, started), 1, 1)}, {31: probe}, CAIRO)
+    position = api.first_position(None, None, started, STORE)
+    page = api.read_page(script, position, started + timedelta(minutes=1))
+    assert len(page.records) == 30 and page.complete_through == started
+    assert {record.observed_at for record in page.records} == {probe - HOUR}
+
+
+BACKFILL_SINCE = datetime(2026, 10, 28, tzinfo=UTC)
+BACKFILL_UNTIL = datetime(2026, 10, 31, tzinfo=UTC)
+EARLIEST = datetime(2026, 10, 29, 20, 40, tzinfo=UTC)  # 23:40 local, before the change
 
 
 @pytest.mark.parametrize("by_instant", [True, False])
 def test_a_backfill_across_a_repeated_hour(by_instant):
-    since, until = datetime(2026, 10, 28, tzinfo=UTC), datetime(2026, 10, 31, tzinfo=UTC)
-    earliest = datetime(2026, 10, 29, 20, 40, tzinfo=UTC)
     sequence = (
         [(3, SECOND_PASS), (2, FIRST_PASS)] if by_instant else [(2, FIRST_PASS), (3, SECOND_PASS)]
     )
-    orders = [salla_order(order_id, created, zone=CAIRO) for order_id, created in sequence]
-    orders.append(salla_order(1, earliest, zone=CAIRO))
-    script = Script({1: listing(orders, 1, 1)}, {})
-    position = api.first_position(since, until, NOW, STORE)
-    if by_instant:
-        with pytest.raises(ProviderError) as refused:
-            api.read_page(script, position, NOW)
-        assert code(refused.value) == (ErrorKind.PERMANENT, "unsupported_order")
-        return
-    page = api.read_page(script, position, NOW)
+    orders = [cairo_order(order_id, created) for order_id, created in sequence]
+    orders.append(cairo_order(1, EARLIEST))
+    script = Script({1: listing(orders, 1, 2)}, {})
+    page = api.read_page(
+        script, api.first_position(BACKFILL_SINCE, BACKFILL_UNTIL, NOW, STORE), NOW
+    )
     created = {record.provider_object_id: record.observed_at for record in page.records}
-    assert created["salla:order:3"] == SECOND_PASS - timedelta(hours=1)
-    assert created["salla:order:2"] == FIRST_PASS
+    # Facts keep the earliest instant; the page's bounds lie in the hour, so it carries no span.
+    assert created == {
+        "salla:order:3": SECOND_PASS - HOUR,
+        "salla:order:2": FIRST_PASS,
+        "salla:order:1": EARLIEST,
+    }
+    following = api.decode_position(page.next_cursor or "")
+    assert following.last == EARLIEST + HOUR
+
+
+def test_a_backfill_still_refuses_an_order_certainly_newer_than_the_previous_one():
+    # 23:10 local names 20:10 and 21:10 UTC; an order listed below it at 00:30 local the next
+    # day (22:30 UTC) is newer than both.
+    orders = [
+        cairo_order(2, datetime(2026, 10, 29, 21, 10, tzinfo=UTC)),
+        cairo_order(1, datetime(2026, 10, 29, 22, 30, tzinfo=UTC)),
+    ]
+    script = Script({1: listing(orders, 1, 1)}, {})
+    with pytest.raises(ProviderError) as refused:
+        api.read_page(script, api.first_position(BACKFILL_SINCE, BACKFILL_UNTIL, NOW, STORE), NOW)
+    assert code(refused.value) == (ErrorKind.PERMANENT, "unsupported_order")
+
+
+def test_a_backfill_ends_below_its_window_only_by_the_latest_instant():
+    # A window from 21:00 UTC: an oldest order at 23:50 local (20:50 or 21:50 UTC) may be inside
+    # it, so the backfill keeps it and reads the next page.
+    since = datetime(2026, 10, 29, 21, tzinfo=UTC)
+    orders = [cairo_order(4, BACKFILL_UNTIL - HOUR), cairo_order(3, SECOND_PASS)]
+    script = Script({1: listing(orders, 1, 2)}, {})
+    page = api.read_page(script, api.first_position(since, BACKFILL_UNTIL, NOW, STORE), NOW)
+    assert page.next_cursor is not None and page.covered_from is None
+    # The order is kept, with its earliest instant, though that reading is before the window.
+    kept = {record.provider_object_id: record.observed_at for record in page.records}
+    assert kept["salla:order:3"] == SECOND_PASS - HOUR
+
+
+def test_a_backfill_ended_by_its_bound_covers_from_the_latest_instant():
+    start = replace(
+        api.first_position(BACKFILL_SINCE, BACKFILL_UNTIL, NOW, STORE), page=api.RUN_PAGES
+    )
+    orders = [cairo_order(9, BACKFILL_UNTIL - HOUR), cairo_order(8, SECOND_PASS)]
+    page = api.read_page(
+        Script({api.RUN_PAGES: listing(orders, api.RUN_PAGES, 80)}, {}), start, NOW
+    )
+    assert page.next_cursor is None
+    assert page.covered_from == SECOND_PASS + timedelta(seconds=1)
+
+
+def test_a_backfill_page_keeps_its_span_when_its_bounds_name_one_instant():
+    # Bounds outside the hour keep the span, even with an order of the hour between them.
+    orders = [
+        cairo_order(3, datetime(2026, 10, 29, 23, tzinfo=UTC)),
+        cairo_order(2, SECOND_PASS),
+        cairo_order(1, datetime(2026, 10, 29, 19, tzinfo=UTC)),
+    ]
+    page = api.read_page(
+        Script({1: listing(orders, 1, 1)}, {}),
+        api.first_position(BACKFILL_SINCE, BACKFILL_UNTIL, NOW, STORE),
+        NOW,
+    )
+    spans = [r for r in page.records if r.attributes.get("span") is True]
+    assert [r.provider_object_id for r in spans] == ["salla:span:3:1"]
+
+
+def test_a_backfill_keeps_an_order_whose_earliest_instant_is_before_its_window_end():
+    # A window that ends at 21:30 UTC: 23:55 local names 20:55 and 21:55 UTC, so the order may
+    # be inside it and is kept, with its earliest instant; 01:00 local the next day (23:00 UTC)
+    # is after the window. The newest kept order lies in the hour, so the page has no span.
+    until = datetime(2026, 10, 29, 21, 30, tzinfo=UTC)
+    before = (datetime(2026, 10, 29, 19, tzinfo=UTC), datetime(2026, 10, 29, 18, tzinfo=UTC))
+    orders = [
+        cairo_order(4, datetime(2026, 10, 29, 23, tzinfo=UTC)),
+        cairo_order(3, FIRST_PASS),
+        cairo_order(2, before[0]),
+        cairo_order(1, before[1]),
+    ]
+    page = api.read_page(
+        Script({1: listing(orders, 1, 2)}, {}),
+        api.first_position(BACKFILL_SINCE, until, NOW, STORE),
+        NOW,
+    )
+    assert {record.provider_object_id: record.observed_at for record in page.records} == {
+        "salla:order:3": FIRST_PASS,
+        "salla:order:2": before[0],
+        "salla:order:1": before[1],
+    }
+
+
+def test_a_backfill_page_has_no_span_when_its_oldest_order_lies_in_the_hour():
+    newest = datetime(2026, 10, 29, 23, tzinfo=UTC)
+    orders = [cairo_order(2, newest), cairo_order(1, SECOND_PASS)]
+    page = api.read_page(
+        Script({1: listing(orders, 1, 2)}, {}),
+        api.first_position(BACKFILL_SINCE, BACKFILL_UNTIL, NOW, STORE),
+        NOW,
+    )
+    assert {record.provider_object_id: record.observed_at for record in page.records} == {
+        "salla:order:2": newest,
+        "salla:order:1": SECOND_PASS - HOUR,
+    }
 
 
 # The live adapter --------------------------------------------------------------------------
