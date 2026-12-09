@@ -472,7 +472,7 @@ def test_a63_09_the_downgrade_refuses_stored_kashier_state(pay):
         command.downgrade(config, "0045_whop_payments")
     with pay.w.db.migration.connect() as db:
         assert db.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == (
-            "0049_woocommerce_commerce"
+            "0050_salla_commerce"
         )
         assert db.execute(text("SELECT count(*) FROM payment_sources")).scalar_one() == 1
     assert pay.diagnostics() == [GATED]
@@ -496,7 +496,7 @@ def test_a63_11_the_downgrade_refuses_a_diagnostic_with_a_new_reason(pay):
         command.downgrade(config, "0045_whop_payments")
     with pay.w.db.migration.connect() as db:
         assert db.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == (
-            "0049_woocommerce_commerce"
+            "0050_salla_commerce"
         )
 
 

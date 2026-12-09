@@ -67,11 +67,18 @@ const presentations: Record<string, Presentation> = {
   // 021-B1.2 (D-127 WB-1): a WooCommerce store, named by its address, which posts Connect a read key.
   woocommerce: { name: 'provider.woocommerce', reads: 'provider.woocommerce.reads', glyph: null, family: 'commerce', synthetic: false },
   synthetic_woocommerce: { name: 'provider.synthetic_woocommerce', reads: 'provider.synthetic.reads', glyph: null, family: 'commerce', synthetic: true },
+  // 021-B2.1 (D-141 (4)): a Salla store, named by its ID, whose orders are recorded while posting is gated.
+  salla: { name: 'provider.salla', reads: 'provider.salla.reads', glyph: null, family: 'commerce', synthetic: false },
+  synthetic_salla: { name: 'provider.synthetic_salla', reads: 'provider.synthetic.reads', glyph: null, family: 'commerce', synthetic: true },
 };
 
 // The stores whose read key the store itself posts to Connect (021-B1.2): their card offers the
 // optional order webhook, and their disconnect cannot delete the key in the store.
 const keyStores: ReadonlySet<string> = new Set(['woocommerce', 'synthetic_woocommerce']);
+
+// The stores in which Connect's app stays installed after a disconnect (021-B2.1): Salla documents
+// no revocation, so the store's owner removes the app in Salla.
+const appStores: ReadonlySet<string> = new Set(['salla', 'synthetic_salla']);
 
 const STORE = /^[a-z0-9][a-z0-9-]{0,99}\.myshopify\.com$/;
 const ADMIN = /^admin\.shopify\.com\/store\/([a-z0-9][a-z0-9-]{0,99})(\/.*)?$/;
@@ -239,6 +246,9 @@ export const isStore = (provider: string): boolean => presentations[provider]?.f
 
 /** True for a store whose read key the store posted (021-B1.2): its card offers the order webhook, and Connect cannot delete its key. */
 export const isKeyStore = (provider: string): boolean => keyStores.has(provider);
+
+/** True for a store in which Connect's app stays installed after a disconnect (021-B2.1). */
+export const isAppStore = (provider: string): boolean => appStores.has(provider);
 
 /** True for the agency's reader of public profiles, shown in the Public profiles section rather than with the accounts (021-IG-P). */
 export const isReader = (provider: string): boolean => presentations[provider]?.family === 'public';

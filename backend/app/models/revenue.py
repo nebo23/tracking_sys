@@ -40,7 +40,18 @@ CLASSES = (
     "manual_declaration",
     "purchase_signal",
 )
-INTAKES = ("paymob", "csv_import", "manual_entry", "shopify", "stripe", "whop", "woocommerce")
+INTAKES = (
+    "paymob",
+    "csv_import",
+    "manual_entry",
+    "shopify",
+    "stripe",
+    "whop",
+    "woocommerce",
+    # 021-B2.1: accepted so that the Salla gate can open without another migration; nothing
+    # carries it while posting is gated (D-141 (4)).
+    "salla",
+)
 # The evidence classes 007-A allows for each operation kind (app.ledger.calculation).
 ALLOWED_CLASSES = (
     "(kind = 'sale' AND classification IN ('confirmed_capture', 'confirmed_settlement', "

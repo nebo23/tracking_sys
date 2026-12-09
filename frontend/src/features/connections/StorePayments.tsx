@@ -61,6 +61,8 @@ export const storeOutcomes = [
   'unsupported_currency',
   'unsupported',
   'transactions_truncated',
+  // 021-B2.1 (D-141 (4)): an order of a store whose posting is gated, recorded without counting.
+  'unconfirmed',
 ] as const;
 
 type Outcome = (typeof storeOutcomes)[number];
@@ -93,6 +95,14 @@ export function storeMoney(intl: IntlShape, amount: StoreAmount): string {
     return `${amount.amount} ${amount.currency}`;
   }
 }
+
+// The store's type as the provider states it (021-B2.1); a demo or development store posts nothing.
+const kinds: Partial<Record<string, MessageId>> = {
+  demo: 'store.kind.demo',
+  development: 'store.kind.development',
+  live: 'store.kind.live',
+};
+const TEST_KINDS: ReadonlySet<string> = new Set(['demo', 'development']);
 
 /** The count of payments a fact outcome holds for a gateway, or for the store. */
 const count = (outcomes: Record<string, number>, outcome: Outcome): number => outcomes[outcome] ?? 0;
@@ -396,6 +406,56 @@ function Uncounted({ summary }: { summary: StoreSummary }) {
   );
 }
 
+/**
+ * A store whose posting is gated (021-B2.1, D-141 (4)): Connect records each order without
+ * counting it until the owner approves how the provider's payments map to revenue. It names the
+ * store by its ID and type, says that a demo store's orders are test orders, and lists what was
+ * kept. A gated store has no payment methods to choose.
+ */
+function GatedStore({ summary }: { summary: StoreSummary }) {
+  const kind = summary.store.kind;
+  const kept = Object.values(summary.outcomes).some((number) => number > 0);
+  return (
+    <>
+      <Notice tone="warning" quiet title={<FormattedMessage id="store.gated.title" />}>
+        <FormattedMessage id="store.gated.text" />
+      </Notice>
+      {kind !== null && TEST_KINDS.has(kind) ? (
+        <Notice tone="info" quiet>
+          <FormattedMessage id="store.demo" />
+        </Notice>
+      ) : null}
+      <dl className="c-dl">
+        {summary.store.store_id ? (
+          <div className="a-contents">
+            <dt>
+              <FormattedMessage id="store.id" />
+            </dt>
+            <dd>
+              <span className="u-mono u-ltr">{summary.store.store_id}</span>
+            </dd>
+          </div>
+        ) : null}
+        <div className="a-contents">
+          <dt>
+            <FormattedMessage id="store.kind" />
+          </dt>
+          <dd>
+            <FormattedMessage id={(kind !== null ? kinds[kind] : undefined) ?? 'store.kind.unknown'} />
+          </dd>
+        </div>
+      </dl>
+      {kept ? (
+        <Uncounted summary={summary} />
+      ) : (
+        <p className="u-secondary">
+          <FormattedMessage id="store.gated.none" />
+        </p>
+      )}
+    </>
+  );
+}
+
 interface StoreWebhookProps {
   agencyId: string;
   clientId: string;
@@ -557,9 +617,11 @@ export function StorePayments({ agencyId, clientId, connection, manager }: Store
       ) : null}
       {summary.isSuccess ? (
         <>
-          <p className="u-secondary">
-            <FormattedMessage id="store.payments.lead" />
-          </p>
+          {summary.data.gated ? null : (
+            <p className="u-secondary">
+              <FormattedMessage id="store.payments.lead" />
+            </p>
+          )}
           {count(summary.data.outcomes, 'held_authority') > 0 ? (
             <Notice
               tone="warning"
@@ -574,7 +636,9 @@ export function StorePayments({ agencyId, clientId, connection, manager }: Store
               <FormattedMessage id="store.payments.deleted" values={{ count: summary.data.deleted_at_source }} />
             </Notice>
           ) : null}
-          {summary.data.gateways.length === 0 ? (
+          {summary.data.gated ? (
+            <GatedStore summary={summary.data} />
+          ) : summary.data.gateways.length === 0 ? (
             <p className="u-secondary">
               <FormattedMessage id="store.payments.none" />
             </p>

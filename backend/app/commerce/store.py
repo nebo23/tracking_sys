@@ -27,6 +27,13 @@ record (a trashed WooCommerce order) marks every fact of its order source_delete
 sale that names its order's current refunds marks a stored refund of that order that is no
 longer named. The ledger is unchanged; a marked fact is no longer selected for release, and a
 fact read again (a restored order) is unmarked.
+
+021-B2.1 (fact sheet sections 4 and 7, D-141 (4)): a gated store (Salla) posts nothing. Its facts
+are stored with the outcome of app.commerce.mapping.gated, it gets no gateway authority rows,
+nothing of it is held or released, and _Page refuses to append its evidence. A backfill page
+carries the creation-time span of its orders: a stored sale created strictly inside that span
+that the page does not list was deleted at the source and is marked. Every page must name the
+connection's own store, and its store type refreshes the connection's kind.
 """
 
 import logging
@@ -49,9 +56,11 @@ from app.commerce.mapping import (
     Parent,
     decide,
     fact_of,
+    gated,
     money_of,
 )
 from app.commerce.profiles import SHOPIFY, Profile, profile_of
+from app.commerce.shopify_api import instant
 from app.connectors.contracts import ProviderPage
 from app.ledger import Evidence
 from app.models import CommerceGateway, CommerceTransaction, ConnectorConnection, RevenueEvidence
@@ -140,6 +149,9 @@ class _Page:
         )
 
     def _append(self, fact: Fact, decision: Decision) -> UUID:
+        # 021-B2.1 (D-141 (4)): the gate holds at the one place evidence is written.
+        if self.profile.gated:
+            raise RuntimeError("A gated store posts nothing.")
         item = self._evidence(fact, decision)
         append_evidence(
             self.session, item, self.profile.intake, self.connection.id, project=self._project()
@@ -215,6 +227,7 @@ def _upsert(
         "last_read_at": now,
         # 021-B1.2: a fact read again is no longer deleted at the source (a restored order).
         "source_deleted_at": None,
+        "source_status": fact.source_status,
     }
     if row is None:
         row = CommerceTransaction(
@@ -393,6 +406,59 @@ def _deletions(
     return orders, refunds, stores
 
 
+# 021-B2.1: the creation-time spans of a backfill page ((from, to) of its oldest and newest
+# orders) and the stores they name. A span with an invalid bound is ignored, never widened.
+def _spans(
+    records: Iterable[object], profile: Profile
+) -> tuple[list[tuple[datetime, datetime]], set[str]]:
+    spans: list[tuple[datetime, datetime]] = []
+    stores: set[str] = set()
+    for record in records:
+        attributes = getattr(record, "attributes", {})
+        if attributes.get("span") is not True:
+            continue
+        start, end = instant(attributes.get("from")), instant(attributes.get("to"))
+        if start is not None and end is not None and start < end:
+            spans.append((start, end))
+            stores.add(attributes.get("store_id"))
+    return spans, stores
+
+
+# Mark the stored sales created strictly inside a span that the page does not list (section 4
+# of the B2.1 fact sheet). A gated store's sale carries its order's creation time as its
+# processed time.
+def _mark_spans(
+    session: Session,
+    connection: ConnectorConnection,
+    spans: list[tuple[datetime, datetime]],
+    listed: set[str],
+    now: datetime,
+) -> None:
+    fact = CommerceTransaction
+    for start, end in spans:
+        query = update(fact).where(
+            fact.connection_id == connection.id,
+            fact.source_deleted_at.is_(None),
+            fact.kind == "sale",
+            fact.processed_at > start,
+            fact.processed_at < end,
+        )
+        if listed:
+            query = query.where(fact.transaction_ref.not_in(sorted(listed)))
+        session.execute(
+            query.values(source_deleted_at=now).execution_options(synchronize_session=False)
+        )
+
+
+def _refresh_kind(connection: ConnectorConnection, profile: Profile, page: ProviderPage) -> None:
+    name = profile.kind_attribute
+    if name is None or name not in page.account_attributes:
+        return
+    kind = page.account_attributes[name]
+    valid = isinstance(kind, str) and 1 <= len(kind) <= 32 and kind.isascii() and kind.islower()
+    connection.account_kind = kind if valid else None
+
+
 def store_page(
     session: Session,
     connection: ConnectorConnection,
@@ -402,9 +468,10 @@ def store_page(
 ) -> None:
     profile = profile_of(connection.provider)
     deleted, named_refunds, deleting = _deletions(page.records, profile)
+    spans, spanning = _spans(page.records, profile)
     facts = []
     for record in page.records:
-        if record.attributes.get("deleted") is True:
+        if record.attributes.get("deleted") is True or record.attributes.get("span") is True:
             continue
         try:
             facts.append(
@@ -417,7 +484,8 @@ def store_page(
     if len(shops) > 1:
         raise ValueError("A store page carries one store.")
     received = lock_revenue(session, connection.client_id)
-    gateways = _gateways(session, connection, facts, now)
+    # 021-B2.1: no authority is asked for while nothing can post.
+    gateways = {} if profile.gated else _gateways(session, connection, facts, now)
     refs = {fact.ref for fact in facts} | {fact.parent_ref for fact in facts if fact.parent_ref}
     stored = (
         {
@@ -434,25 +502,40 @@ def store_page(
     )
     known = page.account_attributes.get(profile.account_attribute)
     shop_id = known if profile.valid_key(known) else None
-    if (shops or deleting) and (shops | deleting) != {shop_id}:
+    named = shops | deleting | spanning
+    if named and named != {shop_id}:
         raise ValueError("A store page carries its own store.")
-    # The page appends its own facts and the held facts it releases: both count toward the
-    # inline projection bound, so a large release is projected after the page, outside the
-    # client's revenue lock (D-076, R0607-11).
-    held = _held(session, connection, gateways) if shop_id is not None else []
-    writer = _Page(session, connection, received, len(facts) + len(held))
-    if shop_id is not None and held:
-        _release_held(writer, gateways, stored, shop_id, held, now)
-    for fact in facts:
-        row = _upsert(session, connection, fact, stored.get(fact.ref), now)
-        session.flush()
-        stored[fact.ref] = row
-        parent = _parent(stored.get(fact.parent_ref)) if fact.parent_ref else None
-        decision = decide(fact, gateways[fact.gateway].authority, parent)
-        writer.apply(row, fact, decision, gateways[fact.gateway], now)
+    # 021-B2.1: a store whose key is the connection's account reads only that store.
+    if profile.bound_account and shop_id is not None and shop_id != connection.external_account_id:
+        raise ValueError("A store page carries the connection's store.")
+    _refresh_kind(connection, profile, page)
+    if profile.gated:
+        for fact in facts:
+            row = _upsert(session, connection, fact, stored.get(fact.ref), now)
+            # A page that lists one order twice updates one row (R054-01).
+            stored[fact.ref] = row
+            row.outcome, row.evidence_id = gated(fact).outcome, None
+    else:
+        # The page appends its own facts and the held facts it releases: both count toward
+        # the inline projection bound, so a large release is projected after the page, outside
+        # the client's revenue lock (D-076, R0607-11).
+        held = _held(session, connection, gateways) if shop_id is not None else []
+        writer = _Page(session, connection, received, len(facts) + len(held))
+        if shop_id is not None and held:
+            _release_held(writer, gateways, stored, shop_id, held, now)
+        for fact in facts:
+            row = _upsert(session, connection, fact, stored.get(fact.ref), now)
+            session.flush()
+            stored[fact.ref] = row
+            parent = _parent(stored.get(fact.parent_ref)) if fact.parent_ref else None
+            decision = decide(fact, gateways[fact.gateway].authority, parent)
+            writer.apply(row, fact, decision, gateways[fact.gateway], now)
     session.flush()
     if shop_id is not None and (deleted or named_refunds):
         _mark_deleted(session, connection, deleted, named_refunds, now)
+        session.flush()
+    if shop_id is not None and spans:
+        _mark_spans(session, connection, spans, {fact.ref for fact in facts}, now)
         session.flush()
 
 

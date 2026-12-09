@@ -54097,6 +54097,17 @@
             ],
             "title": "Domain"
           },
+          "store_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Store Id"
+          },
           "name": {
             "anyOf": [
               {
@@ -54111,13 +54122,26 @@
           "development": {
             "type": "boolean",
             "title": "Development"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
           }
         },
         "type": "object",
         "required": [
           "domain",
+          "store_id",
           "name",
-          "development"
+          "development",
+          "kind"
         ],
         "title": "StoreReference"
       },
@@ -54188,6 +54212,10 @@
                 "type": "null"
               }
             ]
+          },
+          "gated": {
+            "type": "boolean",
+            "title": "Gated"
           }
         },
         "type": "object",
@@ -54202,7 +54230,8 @@
           "gateways",
           "active_payment_sources",
           "deleted_at_source",
-          "webhook"
+          "webhook",
+          "gated"
         ],
         "title": "StoreSummary"
       },

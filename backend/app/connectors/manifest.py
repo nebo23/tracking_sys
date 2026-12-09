@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from app.commerce import shopify_api, woocommerce_api
+from app.commerce import salla_api, shopify_api, woocommerce_api
 from app.config import Settings
 from app.connectors import (
     calendly,
@@ -27,6 +27,7 @@ from app.connectors import (
     instagram,
     instagram_public,
     meta_ads,
+    salla,
     synthetic,
     synthetic_calendly,
     synthetic_gohighlevel,
@@ -34,6 +35,7 @@ from app.connectors import (
     synthetic_instagram_public,
     synthetic_meta_ads,
     synthetic_meta_capi,
+    synthetic_salla,
     synthetic_typeform,
     synthetic_youtube,
     typeform,
@@ -178,6 +180,16 @@ MANIFESTS: tuple[ProviderManifest, ...] = (
         _synthetic_switch,
         lambda settings: SyntheticWooCommerceProvider(_state(settings, "-woocommerce")),
         lambda settings: woocommerce_capability("synthetic_woocommerce", "synthetic-woocommerce-1"),
+        synthetic=True,
+    ),
+    # 021-B2.1 (D-141 (4)): the stand-in of a Salla store.
+    ProviderManifest(
+        "synthetic_salla",
+        "commerce",
+        "authorized",
+        _synthetic_switch,
+        lambda settings: synthetic_salla.SyntheticSallaProvider(_state(settings, "-salla")),
+        lambda settings: salla.capability("synthetic_salla", "synthetic-salla-1"),
         synthetic=True,
     ),
     # 021-IG-P (D-122): the stand-in of the Instagram public-profile reader.
@@ -371,6 +383,22 @@ MANIFESTS: tuple[ProviderManifest, ...] = (
         lambda settings: woocommerce_capability("woocommerce", woocommerce_api.ADAPTER_VERSION),
         rules=("woocommerce.rest_api", "woocommerce.webhooks"),
         twin="synthetic_woocommerce",
+    ),
+    # 021-B2.1 (D-127 WB-3, WB-10; D-141 (4)): a Salla store through the owner's app in Custom
+    # Mode, bound to the store the new token reads in GET /store/info; posting is gated.
+    ProviderManifest(
+        "salla",
+        "commerce",
+        "authorized",
+        lambda settings: settings.connector_salla_enabled,
+        lambda settings: salla.SallaProvider(
+            settings.salla_client_id,
+            settings.salla_client_secret.get_secret_value(),
+            settings.salla_webhook_secret.get_secret_value(),
+        ),
+        lambda settings: salla.capability("salla", salla_api.ADAPTER_VERSION),
+        rules=("salla.merchant_api", "salla.webhooks"),
+        twin="synthetic_salla",
     ),
 )
 

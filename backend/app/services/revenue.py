@@ -67,10 +67,13 @@ INTAKES = (
     "stripe",
     "whop",
     "woocommerce",
+    "salla",
 )
 VIEW_LIMIT = 1000
 
-Intake = Literal["paymob", "csv_import", "manual_entry", "shopify", "stripe", "whop", "woocommerce"]
+Intake = Literal[
+    "paymob", "csv_import", "manual_entry", "shopify", "stripe", "whop", "woocommerce", "salla"
+]
 
 
 # Take the client's revenue lock (waiting at most LOCK_TIMEOUT; a timeout surfaces as a retryable

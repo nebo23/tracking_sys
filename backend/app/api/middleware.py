@@ -32,6 +32,9 @@ ROUTE_LIMITS: tuple[tuple[str, re.Pattern[str], int], ...] = (
     ("POST", re.compile(r"/billing/paddle/webhook"), 262144),
     # 021-B1.1 (D-118): Shopify notifications, compliance payloads included.
     ("POST", re.compile(r"/connectors/webhooks/(?:synthetic_)?shopify"), 262144),
+    # 021-B2.1 (D-141 (4)): Salla order events carry the whole order, which Connect verifies
+    # and then ignores (fact sheet section 7).
+    ("POST", re.compile(r"/connectors/webhooks/(?:synthetic_)?salla"), 524288),
     # 021-B1.2 (WB-1): WooCommerce order webhooks carry the whole order, which Connect verifies
     # and then ignores (fact sheet section 7).
     ("POST", re.compile(r"/connectors/webhooks/woocommerce/[^/]+"), 524288),

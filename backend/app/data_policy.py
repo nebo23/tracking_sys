@@ -3614,6 +3614,7 @@ TABLES: dict[str, TablePolicy] = {
                 "first_seen_at",
                 "last_read_at",
                 "source_deleted_at",
+                "source_status",
             ),
         },
         (
