@@ -15,7 +15,7 @@ Research date: 2026-12-09, Africa/Cairo. Prepared under D-120, D-136 and D-141 (
 
 **Method:**
 - Every fact comes from Zid's developer documentation at docs.zid.sa, read word for word on 2026-12-09 from each page's Markdown source (`https://docs.zid.sa/<page>.md`).
-- Several Markdown sources carry editorial comments that compare their text with "the live page", for example "CHANGED: the live page labels `expires_in` ...". The published HTML of [auth] was fetched on 2026-12-09: it carries the same text and the same comments, so the facts below are those of the published text. The comments describe an earlier version.
+- Several Markdown sources carry editorial comments that compare their text with "the live page", for example "CHANGED: the live page labels `expires_in` ...". The published HTML of [auth], [oauth-req] and [oauth-err] was fetched on 2026-12-09, and the phrases this sheet relies on were found in it, with the same comments. The facts below are therefore those of the published text; the comments describe an earlier version.
 - Where two Zid pages disagree, both are cited and the stricter reading is used.
 - No Zid partner account, app, store, token, webhook or live call was used. "Not stated" means the pages read do not state the fact.
 
@@ -85,7 +85,7 @@ Research date: 2026-12-09, Africa/Cairo. Prepared under D-120, D-136 and D-141 (
   - `order_by` accepts only `created_at`, with `sort_by` `asc` or `desc`. **No sort by update time.**
   - `payload_type` defaults to `simple`, "Lightweight response without products"; `default` adds products.
   - The answer carries `orders`, `grand_total` ("Total number of orders across all pages") and `total_order_count` ("Total number of orders in the current result"); both examples are `517`.
-  - **Not stated:** whether the date bounds are inclusive, whether the filter honours the time of day or only the date, and whether a payment-status change moves `updated_at`.
+  - **Not stated:** whether the date bounds are inclusive; whether the filter honours the time of day or only the date; whether `per_page=100` is honoured as asked; whether `grand_total` and `total_order_count` count the filtered orders or the whole store; and whether a payment-status change moves `updated_at`.
 - **Order fields** [orders] (list) and [order] (details):
   - `id` (integer), `code`, `store_id`, `currency_code`, `order_total` ("Raw order total value", string or number), `transaction_amount` ("The total transaction amount paid by the customer", a number such as `124.1499994817`), `has_different_transaction_currency`;
   - `payment_status`: `pending`, `paid`, `refunded` or `voided`;
@@ -116,9 +116,10 @@ Research date: 2026-12-09, Africa/Cairo. Prepared under D-120, D-136 and D-141 (
 - **The windowed reader.** Zid lists orders by page number, sorted only by creation time, and a page can shift while it is read. Connect therefore never trusts page numbers across a list that may change. It reads time windows in Zid's filter instead:
   - A window is `[from, to)` in exact UTC instants, sent as `date_from` and `date_to` with `+0000`, with `date_attribute=updated_at` (hourly) or `created_at` (backfill), `page=1` and `per_page=100`.
   - The window's two bounds are each widened by one second, because their inclusiveness is not stated. An order read twice is absorbed by its stable key.
-  - A window is complete when its answer lists all its orders: `grand_total` equals the number of orders listed, and fewer than 100 orders are listed. A window answered with 100 orders, or with a `grand_total` above the number listed, is split into two halves, and the earlier half is read first.
+  - A window is complete when its first page is short: fewer than 100 orders. A window answered with 100 orders is split into two halves, and the earlier half is read first.
+  - The two counts decide nothing, because their scope is not stated (section 2). A count smaller than the number of orders on the page contradicts the page, and the run fails (`invalid_answer`). The live-check guide records both counts' scope and that `per_page=100` is honoured; until then a page shortened by a lower limit than asked would look complete, which the guide checks before the adapter is turned on.
   - Windows are read oldest first. The cursor holds the pass's end and the instant up to which every window is complete, so a run cut short (a `Retry-After`, the run's bound or a failure) resumes at the first window not yet complete. A pass never has to start again, and no backlog makes it fail for good.
-  - **The smallest window** is one second. If one second still holds 100 orders or more (a merchant's bulk update can do this), Connect reads that window page by page. It is complete when every page reports the same `grand_total` and the distinct orders read number exactly that total. Otherwise the window is read again from page 1, at most twice, then the run fails (`pagination_unstable`) and the next run resumes at that window.
+  - **The smallest window** is one second. If one second still holds 100 orders or more (a merchant's bulk update can do this), Connect reads that window page by page until a short page, then reads it once more. It is complete when both readings list the same orders. An order updated again leaves the past window and shifts the pages, so the two readings then differ. The window is read again, at most twice, then the run fails (`pagination_unstable`) and the next run resumes at that window. Such a window is rare, so the second reading costs little.
   - **The answer's own check.** Every order listed must lie inside its window by one of its two readings (section 5), within the one-second margin. An order that lies outside by both readings fails the run (`unsupported_filter`). This is how a filter that honours only the date, or a zone other than UTC and the store's, is caught on the first read instead of being trusted. The live-check guide verifies the filter before the adapter is turned on.
 - **Hourly pass.** The window runs from the watermark minus 30 minutes (the overlap) to the pass's start. The pass's first window is the whole span, split as needed.
   - A complete pass makes its start time the new watermark. An order updated during the pass moves to a later update time, inside the next pass.
@@ -130,7 +131,7 @@ Research date: 2026-12-09, Africa/Cairo. Prepared under D-120, D-136 and D-141 (
 - **Duplicates.** The stable key absorbs every order read twice, by the overlap, the widened bounds, a split or a resumed run.
 - **Revoked access** [oauth-err]:
   - Uninstall events reach only a public address, so before Spec 020 Connect learns of an uninstall from the next read. An uninstalled app and an expired session give the same `401 ERROR_SESSION_INVALID`, and only a refresh tells them apart.
-  - **A 401 is refreshed at most once per token.** If the call answers 401 again with the new tokens and a null `message.code`, the scope is missing ("A missing scope returns 401, not 403"). The run fails (`scope_missing`) and the connection asks for reconnection. If it answers `401 ERROR_SESSION_INVALID` again, or the refresh itself is refused, the app was uninstalled or the token expired, and the connection asks for reconnection (`credential_expired`).
+  - **A 401 is refreshed at most once per token.** If the call answers 401 again with the new tokens and a null `message.code`, the scope is missing ("A missing scope returns 401, not 403"). The run fails (`scopes_missing`, the code the connect probe also gives) and the connection asks for reconnection. If it answers `401 ERROR_SESSION_INVALID` again, or the refresh itself is refused, the app was uninstalled or the token expired, and the connection asks for reconnection (`credential_expired`).
   - A refresh is refused in two shapes: the Zid envelope with `code: null` and the reason only in the description, and an RFC 6749 body with a top-level `error`. Connect treats every refusal with a 4xx status at the token endpoint as needing reconnection, and a 5xx as retryable. It never reads the description.
   - `403 APP_PERMISSIONS_PENDING_APPROVAL` or `APP_PERMISSION_REMOVED`: the merchant must deactivate and reactivate the app. "Never auto-retry a consent 403 on a timer", so the connection asks for reconnection instead of retrying.
   - Other 403 codes are the merchant's account state ("Subscription is not active", "Store readiness isn't completed" and others). The run fails as retryable with the runtime's backoff.
@@ -152,7 +153,7 @@ Research date: 2026-12-09, Africa/Cairo. Prepared under D-120, D-136 and D-141 (
 
 | Zid state | Outcome |
 |---|---|
-| A payment method code outside the documented 44, or a currency outside the allowlist | `unsupported` or `unsupported_currency`: recorded, nothing posts |
+| A payment status outside the four documented ones (kept with `source_status` null), a payment method code outside the documented 44, or a currency outside the allowlist | `unsupported` or `unsupported_currency`: recorded, nothing posts |
 | Any other order, until the owner approves a mapping from the experiment's evidence | `unconfirmed`: recorded, nothing posts |
 
 The approved mapping then replaces the second row, decided by `app.commerce.mapping.decide` as for Shopify. It covers:
@@ -166,8 +167,11 @@ The approved mapping then replaces the second row, decided by `app.commerce.mapp
 **Identity.** Orders carry no Connect identifier. Store sales are client revenue evidence, as in B1.1, and attribution uses the existing 007-C and 008 paths unchanged. `marketing_source` (the visit's UTM values) is not read in this unit.
 
 **Explicit unsupported cases (reported, never guessed):**
-- a payment method code outside the documented list;
+- a payment status outside `pending`, `paid`, `refunded` and `voided`. Its `source_status` is null, so the migration's check never refuses the row;
+- a payment method code outside the documented list. It is stored as the gateway only when it is 1 to 64 characters of letters, digits, `_`, `.` and `-`, the gateway column's limit;
 - a currency outside the allowlist.
+
+A payment status, method code or currency that is missing, not a string, or outside those shapes cannot be stored. It fails the run (`invalid_answer`) before anything is written, as R054-01 requires.
 
 **Time.** Zid's dates are wall times with no zone. Until the owner's check settles the zone, the reader holds every date as the set of instants it can name: the time read as UTC, and the time read in the store's named zone. In a zone whose clocks go back, the second reading is itself two instants (D-142). The reader then follows D-142's rule:
 - the earliest instant of the set is the one a fact keeps. It is at most the zone's offset from the true instant (three hours for `Asia/Riyadh`), and nothing posts while the gate holds;
@@ -239,10 +243,11 @@ For ZD-1 to ZD-3's recommendations. The alternatives change only the parts named
 - No API field is added beyond B2.1's.
 
 **Tests (fixtures and disposable PostgreSQL only):**
-- **R054-01:** for each kind of value (a header, a date, a number, an ID, a zone name, the body's shape), an unusual answer fails only its own run with its own error, and another connection in the same worker pass completes.
+- **R054-01:** for each kind of value (a header, a date, a number, an ID, a zone name, a payment status, a method code, a currency, the body's shape), an unusual answer fails only its own run with its own error or is recorded as unsupported, never refused by the database, and another connection in the same worker pass completes.
 - **The reader:**
   - a full window splits;
-  - the one-second window is read page by page with its count check, and fails after two unstable reads;
+  - the one-second window is read page by page and once more, and fails after two unstable readings;
+  - a count smaller than the page fails the run;
   - a run cut short resumes at its first incomplete window;
   - an order outside its window by both readings fails the run (`unsupported_filter`);
   - the overlap and the widened bounds read some orders twice, and each is absorbed.
@@ -254,7 +259,7 @@ For ZD-1 to ZD-3's recommendations. The alternatives change only the parts named
   - the code exchanged once;
   - a refresh that saves all three tokens together;
   - at most one refresh per 401;
-  - a scope 401 gives `scope_missing`;
+  - a scope 401 gives `scopes_missing`;
   - a consent 403 gives reconnection, without a retry on a timer;
   - both refusal shapes of the token endpoint;
   - Arabic descriptions change no outcome.
