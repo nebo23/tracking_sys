@@ -139,6 +139,9 @@ function newBackendEnvironment(options: StackOptions): BackendEnvironment {
     // The integrations are switched on so their screens can be used. Nothing here calls Paymob,
     // Cal.com or Meta: the journeys sign their own synthetic callbacks with secrets of this run.
     TRACKING_PAYMENTS_PAYMOB_ENABLED: 'true',
+    // 021-A6.4: Paymob lookups stay off, so no journey can reach Paymob; a lookup answers
+    // payments_unavailable before any outbound call.
+    TRACKING_PAYMENTS_PAYMOB_READS_ENABLED: 'false',
     TRACKING_PAYMENTS_STRIPE_ENABLED: 'true',
     TRACKING_PAYMENTS_WHOP_ENABLED: 'true',
     TRACKING_PAYMENTS_KASHIER_ENABLED: 'true',

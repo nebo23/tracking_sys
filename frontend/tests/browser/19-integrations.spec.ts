@@ -101,6 +101,27 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     expect(await page.content()).not.toContain(hmac);
   });
 
+  await test.step('a Paymob read key is kept nowhere, and lookups stay off in this stack (021-A6.4)', async () => {
+    const readKey = `synthetic-read-${randomBytes(16).toString('hex')}`;
+    const card = page.getByRole('article', { name: 'Online shop' });
+    await expect(card.getByText('Not saved; lookups are off for this source.')).toBeVisible();
+    await card.getByRole('button', { name: 'Actions for Online shop' }).click();
+    await page.getByRole('menuitem', { name: 'Save read key' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Read key for Online shop' });
+    await dialog.getByLabel('Read key').fill(readKey);
+    await dialog.getByRole('button', { name: 'Save secret' }).click();
+    await expect(card.getByText("Saved; lookups can read this merchant's transactions.")).toBeVisible();
+    await card.getByRole('button', { name: 'Actions for Online shop' }).click();
+    await page.getByRole('menuitem', { name: 'Look up a payment' }).click();
+    const lookup = page.getByRole('dialog', { name: 'Look up a payment of Online shop' });
+    await lookup.getByRole('textbox', { name: 'Transaction ID' }).fill('700000001');
+    await lookup.getByRole('button', { name: 'Look up', exact: true }).click();
+    // The stack keeps lookups switched off: the API refuses before any call to Paymob.
+    await expect(lookup.getByText('Paymob lookups are not available on this workspace.')).toBeVisible();
+    await lookup.getByRole('button', { name: 'Cancel' }).click();
+    expect(await page.content()).not.toContain(readKey);
+  });
+
   await test.step('a Stripe source keeps both keys sealed and accepts only signed events (021-A6.1)', async () => {
     const signing = `whsec_synthetic-${randomBytes(12).toString('hex')}`;
     const restricted = `rk_test_${randomBytes(8).toString('hex')}`;

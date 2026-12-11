@@ -31,6 +31,11 @@ and stores nothing. Nothing here calls Paymob.
 
 W1 of the Wave A completion (D-138 4.4): delivery_counts reads the counts of one source's
 diagnostic rows over their 30-day retention for Owners and Admins, by outcome and reason.
+
+021-A6.4 (D-138 (3), D-143): a Paymob source may also hold the merchant's API key, sealed apart
+from its HMAC secret with the purpose read; PaymobLookup reads one transaction by its ID, or an
+order's last transaction, with that key (app.payments.paymob_reads) and records it exactly as a
+verified callback of the same transaction: one mapping, one evidence key, the D-070 rules.
 """
 
 import re
@@ -54,8 +59,16 @@ from app.models import (
     RevenueEvidence,
 )
 from app.models.payments import MAX_LIVE_INTEGRATIONS, OUTCOMES
-from app.payments import kashier, stripe, whop
-from app.payments.paymob import REGIONS, Mapped, Posting, Verified, map_transaction, same_order
+from app.payments import kashier, paymob_reads, stripe, whop
+from app.payments.paymob import (
+    REGIONS,
+    Mapped,
+    Posting,
+    Verified,
+    map_transaction,
+    minimize,
+    same_order,
+)
 from app.privacy.providers import feature_allowed, rule
 from app.privacy.token_secrets import LocalKeyring, SealedSecret, SecretContext, open_secret, seal
 from app.security import new_token
@@ -69,6 +82,8 @@ RULES = ("payments.processor_records", "paymob.accept")
 STRIPE_RULES = ("payments.processor_records", "stripe.payments")
 WHOP_RULES = ("payments.processor_records", "whop.payments")
 KASHIER_RULES = ("payments.processor_records", "kashier.payments")
+# 021-A6.4: a Paymob lookup also needs the paymob.reads rule and its own setting.
+PAYMOB_READ_RULES = RULES + ("paymob.reads",)
 HMAC_SECRET = re.compile(r"[!-~]{16,256}")
 PUBLIC_KEY = re.compile(r"ppk_[A-Za-z0-9_-]{43}")
 CALLBACK_PATH = "/payments/paymob/callback/{public_key}"
@@ -80,6 +95,9 @@ RECONCILE_DAYS = 30
 RECONCILE_EVERY_SECONDS = 600
 # W1 (D-138 4.4): the delivery counts cover the diagnostics' retention (015 D14).
 DIAGNOSTIC_DAYS = 30
+# 021-A6.4: how many Paymob lookups one source may make in LOOKUP_PERIOD seconds.
+LOOKUP_LIMIT = 10
+LOOKUP_PERIOD = 600
 
 
 @dataclass(frozen=True)
@@ -147,6 +165,21 @@ def require_kashier(settings: Settings, today: date) -> None:
         raise PaymentError("payments_unavailable", 503)
 
 
+# 021-A6.4 (D-143): whether Paymob lookups may be made today: Paymob sources are allowed, the
+# lookup setting is on and the paymob.reads rule is current.
+def paymob_reads_allowed(settings: Settings, today: date) -> bool:
+    return (
+        settings.payments_paymob_enabled
+        and settings.payments_paymob_reads_enabled
+        and all(feature_allowed(rule(name), today).allowed for name in PAYMOB_READ_RULES)
+    )
+
+
+def require_paymob_reads(settings: Settings, today: date) -> None:
+    if not paymob_reads_allowed(settings, today):
+        raise PaymentError("payments_unavailable", 503)
+
+
 def require_provider(settings: Settings, provider: str, today: date) -> None:
     gates = {"stripe": require_stripe, "whop": require_whop, "kashier": require_kashier}
     gates.get(provider, require_paymob)(settings, today)
@@ -161,14 +194,16 @@ def callback_path(source: PaymentSource) -> str:
     return templates.get(source.provider, CALLBACK_PATH).format(public_key=source.public_key)
 
 
-# The sealed context of one secret version: Paymob's HMAC secret, a Stripe source's signing
-# secret or read key (021-A6.1), a Whop source's webhook secret or API key (021-A6.2), or a
-# Kashier source's Payment API Key (021-A6.3), the only secret it holds.
+# The sealed context of one secret version: Paymob's HMAC secret or the merchant's API key
+# (021-A6.4), a Stripe source's signing secret or read key (021-A6.1), a Whop source's webhook
+# secret or API key (021-A6.2), or a Kashier source's Payment API Key (021-A6.3), the only secret
+# it holds. The kind is bound into the sealed envelope, so a read key never opens as an HMAC
+# secret.
 def _kind(source: PaymentSource, purpose: str) -> str:
     if source.provider == "kashier":
         return "kashier_signing"
     if source.provider not in ("stripe", "whop"):
-        return "paymob_hmac"
+        return "paymob_read_key" if purpose == "read" else "paymob_hmac"
     return f"{source.provider}_read_key" if purpose == "read" else f"{source.provider}_signing"
 
 
@@ -673,6 +708,22 @@ class PaymentSourceAdmin(TenancyService):
         signing = _kashier_key(payment_api_key)
         return self._replace_keys(agency_id, client_id, source, signing, None)
 
+    # 021-A6.4 (D-143): save or replace a Paymob source's API key (its read key), which retires
+    # the previous one at once. It never verifies a callback. Saving it needs Paymob sources to
+    # be allowed; looking up needs the lookup gate as well.
+    def replace_paymob_read_key(
+        self, agency_id: UUID, client_id: UUID, source_id: UUID, api_key: str
+    ) -> PaymentSource:
+        self._manager(agency_id, write=True)
+        self.get_client(agency_id, client_id)
+        source = self._source(agency_id, client_id, source_id)
+        if source.provider != "paymob":
+            raise PaymentError("provider_mismatch", 409)
+        if not isinstance(api_key, str) or not paymob_reads.API_KEY.fullmatch(api_key):
+            raise ValueError("The API key must be 16-2048 printable characters without spaces.")
+        require_paymob(self.settings, self._today())
+        return self._replace_keys(agency_id, client_id, source, None, api_key)
+
     def _replace_keys(
         self,
         agency_id: UUID,
@@ -807,6 +858,24 @@ def live_secrets(
     ]
 
 
+# 021-A6.4: the IDs among source_ids whose source holds a read key that has not retired.
+def sources_with_read_key(session: Session, source_ids: Sequence[UUID]) -> set[UUID]:
+    if not source_ids:
+        return set()
+    now = session.scalar(select(func.clock_timestamp()))
+    return set(
+        session.scalars(
+            select(PaymentSourceSecret.source_id)
+            .where(
+                PaymentSourceSecret.source_id.in_(list(source_ids)),
+                PaymentSourceSecret.purpose == "read",
+                (PaymentSourceSecret.retires_at.is_(None)) | (PaymentSourceSecret.retires_at > now),
+            )
+            .distinct()
+        )
+    )
+
+
 # Whether a refund or void may be stored against its named parent (D-070): when a Paymob sale of
 # that operation is already stored for the client, one of them must carry the refund's signed
 # order ID. A parent not yet stored is checked on every ledger read instead (app.services.revenue).
@@ -836,36 +905,7 @@ def receive_callback(session: Session, source: PaymentSource, verified: Verified
         mapped = map_transaction(
             verified.transaction, source.region, live_integrations=source.live_integration_ids
         )
-    posting = mapped.posting
-    if (
-        posting is not None
-        and posting.kind is OperationKind.REFUND
-        and not _parent_bound(session, source, posting)
-    ):
-        mapped = Mapped("unmapped", "invalid_parent")
-    if mapped.posting is not None:
-        posting = mapped.posting
-        outcome = append_evidence(
-            session,
-            Evidence(
-                delivery_id=posting.delivery_id,
-                agency_id=source.agency_id,
-                client_id=source.client_id,
-                source_account_id=posting.source_account_id,
-                operation_id=posting.operation_id,
-                kind=posting.kind,
-                classification=posting.classification,
-                amount=posting.amount,
-                effective_at=posting.effective_at,
-                received_at=received,
-                parent_operation_id=posting.parent_operation_id,
-                reason=posting.reason,
-                source_reference=posting.source_reference,
-            ),
-            "paymob",
-            source.id,
-        )
-        mapped = Mapped(outcome, None, posting)
+    mapped = _record_paymob(session, source, mapped, received)
     session.add(
         PaymentCallbackDiagnostic(
             id=uuid4(),
@@ -880,6 +920,44 @@ def receive_callback(session: Session, source: PaymentSource, verified: Verified
     )
     session.flush()
     return mapped
+
+
+# The D-070 parent check and the evidence of one mapped Paymob transaction, under the client's
+# revenue lock that the caller holds: shared by callbacks and lookups (021-A6.4), so a callback
+# and a read of the same transaction state store one evidence row.
+def _record_paymob(
+    session: Session, source: PaymentSource, mapped: Mapped, received: datetime
+) -> Mapped:
+    posting = mapped.posting
+    if (
+        posting is not None
+        and posting.kind is OperationKind.REFUND
+        and not _parent_bound(session, source, posting)
+    ):
+        return Mapped("unmapped", "invalid_parent")
+    if posting is None:
+        return mapped
+    outcome = append_evidence(
+        session,
+        Evidence(
+            delivery_id=posting.delivery_id,
+            agency_id=source.agency_id,
+            client_id=source.client_id,
+            source_account_id=posting.source_account_id,
+            operation_id=posting.operation_id,
+            kind=posting.kind,
+            classification=posting.classification,
+            amount=posting.amount,
+            effective_at=posting.effective_at,
+            received_at=received,
+            parent_operation_id=posting.parent_operation_id,
+            reason=posting.reason,
+            source_reference=posting.source_reference,
+        ),
+        "paymob",
+        source.id,
+    )
+    return Mapped(outcome, None, posting)
 
 
 # The intake of a posting is the source's provider (stripe or whop).
@@ -1133,3 +1211,103 @@ class PaymentReconciler(TenancyService):
         self.session.flush()
         named = tuple((outcome, reason, n) for (outcome, reason), n in sorted(reasons.items()))
         return counts, named, project
+
+
+@dataclass(frozen=True)
+class LookedUp:
+    # Whether Paymob found the transaction (or the order's last transaction).
+    found: bool
+    # sale or refund for a mapped posting; None otherwise.
+    kind: str | None
+    # The closed outcome and reason of the found transaction; None when nothing was found.
+    outcome: str | None
+    reason: str | None
+
+
+# 021-A6.4 (D-138 (3), D-143): look up one Paymob transaction, by its ID or as an order's last
+# transaction, with a source's sealed read key, and record it exactly as a verified callback of
+# that transaction (one mapping, one evidence key, the D-070 parent rule). Owners and Admins only,
+# at most LOOKUP_LIMIT per source every LOOKUP_PERIOD seconds. The reads happen before the revenue
+# lock. A refused key answers 409 and an outage 503, and neither stores anything, so a retry
+# counts the transaction once. A completed lookup is audited; it leaves no callback diagnostic.
+class PaymobLookup(TenancyService):
+    def __init__(
+        self,
+        session: Session,
+        actor_user_id: UUID,
+        settings: Settings,
+        security_engine: Engine,
+        transport: stripe.Transport | None = None,
+    ) -> None:
+        super().__init__(session, actor_user_id)
+        self.settings, self.security_engine, self.transport = settings, security_engine, transport
+
+    def run(
+        self,
+        agency_id: UUID,
+        client_id: UUID,
+        source_id: UUID,
+        *,
+        transaction_id: str | None = None,
+        order_id: str | None = None,
+    ) -> LookedUp:
+        from app.services.auth import enforce_rate_limit
+
+        self._manager(agency_id, write=True)
+        self.get_client(agency_id, client_id)
+        if (transaction_id is None) == (order_id is None):
+            raise ValueError("Give a transaction ID or an order ID.")
+        if any(
+            value is not None and not paymob_reads.IDENTIFIER.fullmatch(value)
+            for value in (transaction_id, order_id)
+        ):
+            raise ValueError("A Paymob ID is 1 to 19 digits.")
+        source = self.session.scalar(
+            select(PaymentSource).where(
+                PaymentSource.agency_id == agency_id,
+                PaymentSource.client_id == client_id,
+                PaymentSource.id == source_id,
+            )
+        )
+        if source is None:
+            raise AccessDenied()
+        if source.provider != "paymob":
+            raise PaymentError("provider_mismatch", 409)
+        if source.status != "active":
+            raise PaymentError("source_inactive", 409)
+        now = self.session.scalar(select(func.clock_timestamp()))
+        require_paymob_reads(self.settings, now.date())
+        keys = live_secrets(self.session, self.settings, source, now, "read")
+        if not keys:
+            raise PaymentError("read_key_required", 409)
+        enforce_rate_limit(
+            self.security_engine,
+            self.settings,
+            "paymob-lookup",
+            str(source.id),
+            limit=LOOKUP_LIMIT,
+            period=LOOKUP_PERIOD,
+        )
+        reader = paymob_reads.PaymobReader(keys[0], transport=self.transport)
+        try:
+            found = reader.lookup(transaction_id=transaction_id, order_id=order_id)
+        except stripe.ReadRefused:
+            raise PaymentError("read_key_rejected", 409) from None
+        except stripe.ReadUnavailable:
+            raise PaymentError("provider_unavailable", 503) from None
+        received = lock_revenue(self.session, client_id)
+        result = LookedUp(False, None, None, None)
+        if found.mismatch:
+            result = LookedUp(True, None, "unmapped", "account_mismatch")
+        elif found.transaction is not None:
+            mapped = map_transaction(
+                minimize(found.transaction),
+                source.region,
+                live_integrations=source.live_integration_ids,
+            )
+            mapped = _record_paymob(self.session, source, mapped, received)
+            kind = None if mapped.posting is None else mapped.posting.kind.value
+            result = LookedUp(True, kind, mapped.outcome, mapped.reason)
+        self._audit(agency_id, "payment_source.reconciled", "payment_source", source.id, client_id)
+        self.session.flush()
+        return result

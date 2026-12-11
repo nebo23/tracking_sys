@@ -62,6 +62,30 @@ export function replacePaymentSecret(agencyId: string, clientId: string, sourceI
   );
 }
 
+// 021-A6.4 (D-138 (3), D-143): a Paymob source's read key and its lookups by transaction or order ID.
+export type PaymobLookupResult = components['schemas']['PaymobLookupResult'];
+export type PaymobLookupIds = { transaction_id: string } | { order_id: string };
+
+/** Saves or replaces the read key (the merchant's API key), sealed apart from the HMAC secret. A replaced key stops at once. */
+export function replacePaymobReadKey(agencyId: string, clientId: string, sourceId: string, apiKey: string) {
+  return call(
+    api.PUT('/agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}/paymob-read-key', {
+      params: { path: { ...scope(agencyId, clientId), source_id: sourceId } },
+      body: { api_key: apiKey },
+    }),
+  );
+}
+
+/** Looks up one transaction by its ID, or an order's last transaction, and records it as its callback would be. */
+export function lookupPaymob(agencyId: string, clientId: string, sourceId: string, ids: PaymobLookupIds) {
+  return call(
+    api.POST('/agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}/paymob-lookup', {
+      params: { path: { ...scope(agencyId, clientId), source_id: sourceId } },
+      body: ids,
+    }),
+  );
+}
+
 // W1 of the Wave A completion (D-138 4.4): what one source's verified deliveries of the last 30
 // days became, by outcome and closed reason; never an amount, an identifier or a delivery.
 export type PaymentDeliveryCounts = components['schemas']['PaymentDeliveryCounts'];

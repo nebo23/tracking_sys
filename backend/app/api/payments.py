@@ -27,6 +27,11 @@ amount posts until the owner confirms its unit, and the read-back refuses a Kash
 W1 of the Wave A completion (D-138 4.3, 4.4): Owners and Admins read the counts of any payment
 source's verified deliveries over the last 30 days, by outcome and closed reason, without an
 amount, an identifier or a single delivery.
+
+021-A6.4 (D-138 (3), D-143): Owners and Admins save a Paymob source's API key (its read key) and
+look up one transaction by its ID, or an order's last transaction, which is recorded exactly as
+its verified callback would be. The answer names whether it was found, its kind and its closed
+outcome and reason, never an amount or an ID.
 """
 
 from datetime import datetime
@@ -35,6 +40,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Request, Response
 from pydantic import Field
+from sqlalchemy.orm import object_session
 
 from app.api.dependencies import BrowserDep, RawBody, SessionDep
 from app.api.schemas import ErrorResponse, Input, Output
@@ -50,6 +56,7 @@ from app.services.payments import (
     PaymentError,
     PaymentReconciler,
     PaymentSourceAdmin,
+    PaymobLookup,
     callback_path,
     live_secrets,
     live_source,
@@ -61,6 +68,7 @@ from app.services.payments import (
     require_paymob,
     require_stripe,
     require_whop,
+    sources_with_read_key,
 )
 
 router = APIRouter(tags=["Payments"])
@@ -159,6 +167,34 @@ class KashierKeyInput(Input):
     payment_api_key: KashierKey
 
 
+# 021-A6.4: the merchant's API key from the Paymob dashboard, and the ID a lookup asks for.
+PaymobApiKey = Annotated[str, Field(min_length=16, max_length=2048, pattern=r"^[!-~]+$")]
+PaymobId = Annotated[str, Field(min_length=1, max_length=19, pattern=r"^[1-9][0-9]{0,18}$")]
+
+
+class PaymobReadKeyInput(Input):
+    api_key: PaymobApiKey
+
+
+# Exactly one of the two.
+class PaymobLookupInput(Input):
+    transaction_id: PaymobId | None = None
+    order_id: PaymobId | None = None
+
+
+class PaymobLookupResult(Output):
+    # Whether Paymob found the transaction, or the order's last transaction.
+    found: bool
+    # sale or refund when the transaction mapped to a posting; null otherwise.
+    kind: Literal["sale", "refund"] | None
+    # The closed outcome and reason of a found transaction, as its callback would give them;
+    # unmapped with account_mismatch when Paymob answered for another ID or order.
+    outcome: Literal["stored", "duplicate", "not_posted", "unmapped", "test_mode"] | None
+    reason: str | None
+    # The ledger projection catches up after this answer.
+    deferred: bool
+
+
 class ReconcileInput(Input):
     days: Annotated[int, Field(ge=1, le=30, strict=True)] = 30
 
@@ -225,6 +261,9 @@ class PaymentSourceResponse(Output):
     # declared merchant ID and mode (test or live); null for other sources.
     account_ref: str | None
     environment: Literal["live", "sandbox", "test"] | None
+    # 021-A6.4: whether the source holds a read key that has not retired (always true for
+    # Stripe and Whop sources, which need one; a Paymob source's lookup needs one).
+    read_key_saved: bool
     created_at: datetime
     updated_at: datetime
 
@@ -237,7 +276,10 @@ def _admin(request: Request, session, browser) -> PaymentSourceAdmin:
     return PaymentSourceAdmin(session, browser.user.id, request.app.state.settings)
 
 
-def _view(source) -> PaymentSourceResponse:
+def _view(source, read_key: bool | None = None) -> PaymentSourceResponse:
+    if read_key is None:
+        session = object_session(source)
+        read_key = session is not None and source.id in sources_with_read_key(session, [source.id])
     return PaymentSourceResponse(
         id=source.id,
         provider=source.provider,
@@ -248,6 +290,7 @@ def _view(source) -> PaymentSourceResponse:
         live_integration_ids=list(source.live_integration_ids),
         account_ref=source.account_ref,
         environment=source.environment,
+        read_key_saved=read_key,
         created_at=source.created_at,
         updated_at=source.updated_at,
     )
@@ -284,7 +327,9 @@ def create_payment_source(
 def list_payment_sources(
     agency_id: UUID, client_id: UUID, request: Request, session: SessionDep, browser: BrowserDep
 ) -> list[PaymentSourceResponse]:
-    return [_view(item) for item in _admin(request, session, browser).list(agency_id, client_id)]
+    items = _admin(request, session, browser).list(agency_id, client_id)
+    keyed = sources_with_read_key(session, [item.id for item in items])
+    return [_view(item, item.id in keyed) for item in items]
 
 
 # W1 of the Wave A completion (D-138 4.3, 4.4): the last 30 days' verified deliveries of one
@@ -562,6 +607,89 @@ def replace_kashier_key(
         agency_id, client_id, source_id, data.payment_api_key
     )
     return _view(source)
+
+
+# 021-A6.4 (D-143): save or replace a Paymob source's API key, its read key. The previous one
+# retires at once; it is sealed apart from the HMAC secret, never returned and never verifies a
+# callback.
+@router.put(
+    SOURCES + "/{source_id}/paymob-read-key",
+    response_model=PaymentSourceResponse,
+    responses={
+        409: {"model": ErrorResponse, "description": "provider_mismatch: not a Paymob source."},
+        503: {"model": ErrorResponse, "description": "Paymob sources are not enabled."},
+    },
+)
+def replace_paymob_read_key(
+    agency_id: UUID,
+    client_id: UUID,
+    source_id: UUID,
+    data: PaymobReadKeyInput,
+    request: Request,
+    session: SessionDep,
+    browser: BrowserDep,
+) -> PaymentSourceResponse:
+    source = _admin(request, session, browser).replace_paymob_read_key(
+        agency_id, client_id, source_id, data.api_key
+    )
+    return _view(source)
+
+
+# 021-A6.4 (D-138 (3), D-143): look up one Paymob transaction by its ID, or an order's last
+# transaction, with the source's read key, and record it as its verified callback would be. At
+# most 10 lookups per source every 10 minutes.
+@router.post(
+    SOURCES + "/{source_id}/paymob-lookup",
+    response_model=PaymobLookupResult,
+    responses={
+        409: {
+            "model": ErrorResponse,
+            "description": "provider_mismatch, source_inactive, read_key_required or "
+            "read_key_rejected.",
+        },
+        429: {"model": ErrorResponse, "description": "More than 10 lookups in 10 minutes."},
+        503: {
+            "model": ErrorResponse,
+            "description": "payments_unavailable (lookups are off) or provider_unavailable.",
+        },
+    },
+)
+def paymob_lookup(
+    agency_id: UUID,
+    client_id: UUID,
+    source_id: UUID,
+    data: PaymobLookupInput,
+    request: Request,
+    background: BackgroundTasks,
+    session: SessionDep,
+    browser: BrowserDep,
+) -> PaymobLookupResult:
+    if (data.transaction_id is None) == (data.order_id is None):
+        raise ValueError("Give a transaction ID or an order ID.")
+    state = request.app.state
+    result = PaymobLookup(
+        session,
+        browser.user.id,
+        state.settings,
+        state.security_engine,
+        getattr(state, "paymob_transport", None),
+    ).run(
+        agency_id,
+        client_id,
+        source_id,
+        transaction_id=data.transaction_id,
+        order_id=data.order_id,
+    )
+    deferred = is_behind(session, agency_id, client_id)
+    if deferred:
+        background.add_task(run_catch_up, state.engine, agency_id, client_id)
+    return PaymobLookupResult(
+        found=result.found,
+        kind=result.kind,  # type: ignore[arg-type]
+        outcome=result.outcome,  # type: ignore[arg-type]
+        reason=result.reason,
+        deferred=deferred,
+    )
 
 
 # 021-A6.1 (WA-7): read back the charges, refunds and disputes of the last `days` days with a

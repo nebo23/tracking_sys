@@ -108,6 +108,9 @@ REVIEW_021B12 = date(2027, 6, 6)
 # 021-B2.1 (D-141 (4)): Salla's pages read again on 2026-12-08.
 VERIFIED_021B21 = date(2026, 12, 8)
 REVIEW_021B21 = date(2027, 6, 6)
+# Specification 021-A6.4 Paymob reads (D-143) and the annual review it sets.
+VERIFIED_021A64 = date(2026, 12, 11)
+REVIEW_021A64 = date(2027, 12, 11)
 
 RULES: tuple[ProviderRule, ...] = (
     ProviderRule(
@@ -306,14 +309,36 @@ RULES: tuple[ProviderRule, ...] = (
         "Workspace deletion (017); the source is disabled to stop intake",
         "HMAC-SHA512 processed callbacks over HTTPS (020) to a per-source URL; the response "
         "redirect is never evidence; the merchant's HMAC secret is sealed and never returned",
-        "Region egypt; the merchant's own HMAC secret per client; no Paymob API key and no "
-        "outbound call; whether a merchant may direct callbacks carrying the last four digits to "
-        "this platform under Paymob's terms is reviewed before live intake (Q-012)",
+        "Region egypt; the merchant's own HMAC secret per client; a callback makes no outbound "
+        "call (lookups follow paymob.reads, 021-A6.4); whether a merchant may direct callbacks "
+        "carrying the last four digits to this platform under Paymob's terms is reviewed "
+        "before live intake (Q-012)",
         ("V-1", "V-2", "V-3", "V-4", "V-7", "V-8", "V-9", "V-11", "V-12", "V-13"),
         "015",
         REVERIFIED_015,
         RuleStatus.CURRENT,
         REVIEW_015,
+    ),
+    ProviderRule(
+        "paymob",
+        "paymob.reads",
+        "revenue.evidence",
+        "Evidence of the transactions a lookup finds, as for callbacks (D-067 D14); the sealed API "
+        "key while the source exists, retired at once when replaced; the auth token is never "
+        "stored; nothing of billing, card or source data is kept (021-A6.4)",
+        "Workspace deletion (017); the source is disabled to stop lookups; replaced keys retire",
+        "A new token from POST /api/auth/tokens for each lookup, then GET "
+        "/api/acceptance/transactions/{id} or POST /api/ecommerce/orders/transaction_inquiry "
+        "(the order's last transaction) on https://accept.paymob.com, over HTTPS",
+        "The merchant's own API key per source; lookups of one transaction or order on an Owner "
+        "or Admin's request, at most 10 per source every 10 minutes; no list, refund, void or "
+        "capture; a test transaction or an undeclared integration posts nothing (D-070); only "
+        "the owner's test mode is used for live checks",
+        ("fact-sheet-021-a6-4-paymob-reads sections 1 to 3",),
+        "021-A6.4",
+        VERIFIED_021A64,
+        RuleStatus.CURRENT,
+        REVIEW_021A64,
     ),
     ProviderRule(
         "cal_com",

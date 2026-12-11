@@ -40,20 +40,20 @@ None of these facts changes the approved contract, so no decision goes back to t
 
 ## 3. Contract of the unit (as built)
 
-- **Gate.** The new setting `TRACKING_PAYMENTS_PAYMOB_READS_ENABLED` (off by default) and the new provider rule `paymob.reads` (verified 2026-12-11, review due 2027-12-11), on top of the Paymob gate (`TRACKING_PAYMENTS_PAYMOB_ENABLED`, `payments.processor_records`, `paymob.accept`). While it is closed, saving a read key and looking up answer 503 `payments_unavailable`; callbacks are unaffected.
+- **Gate.** The new setting `TRACKING_PAYMENTS_PAYMOB_READS_ENABLED` (off by default) and the new provider rule `paymob.reads` (verified 2026-12-11, review due 2027-12-11), on top of the Paymob gate (`TRACKING_PAYMENTS_PAYMOB_ENABLED`, `payments.processor_records`, `paymob.accept`). While it is closed, a lookup answers 503 `payments_unavailable` before any call to Paymob; callbacks are unaffected. Saving a read key needs only the Paymob gate, so an owner can store the key before lookups are switched on.
 - **The read credential.** `PUT /agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}/paymob-read-key` with `{"api_key": ...}` (16 to 2,048 printable characters), for Owners and Admins.
   - A Paymob source only; any other answers 409 `provider_mismatch`.
   - The key is sealed with the purpose `read` and the context kind `paymob_read_key`, apart from the HMAC secret (`paymob_hmac`). It is never returned or logged, and it never verifies a callback.
   - A replaced key retires at once, as Stripe's and Whop's read keys do. The audit action is `payment_source.secret_replaced`.
   - Every source response gains `read_key_saved`: whether the source holds an unretired read key.
-- **The lookup.** `POST .../payment-sources/{source_id}/paymob-lookup` with exactly one of `transaction_id` or `order_id`, each 1 to 19 digits, for Owners and Admins.
-  - Refusals: another provider 409 `provider_mismatch`; a disabled source 409 `source_inactive`; no read key 409 `read_key_required`; more than 10 lookups for the source in 10 minutes 429.
+- **The lookup.** `POST .../payment-sources/{source_id}/paymob-lookup` with exactly one of `transaction_id` or `order_id`, each 1 to 19 digits without a leading zero, for Owners and Admins; anything else answers 422.
+  - Refusals, in this order: another provider 409 `provider_mismatch`; a disabled source 409 `source_inactive`; the lookup gate closed 503 `payments_unavailable`; no read key 409 `read_key_required`; more than 10 lookups for the source in 10 minutes 429 with `Retry-After`. None of them calls Paymob.
   - Calls, made before any lock: the token request, then either the transaction by ID or the order inquiry followed by the transaction by ID of the order's last transaction. Nothing else: no list, no refund, void or capture.
   - Answers: a 404 is "not found" (`found: false`) and stores nothing. A refused token or read (400, 401 or 403) answers 409 `read_key_rejected`. A timeout, 429, another status or an unreadable body answers 503 `provider_unavailable`; nothing is stored, and a retry later counts the payment once.
   - **Binding checks.** The transaction answer's `id` must equal the requested ID; for an order lookup, the order answer's `order.id` must equal the requested order, and the transaction read next must carry the same `id` and order. Otherwise the outcome is `unmapped` with the reason `account_mismatch`, and nothing is stored.
-  - **One interpretation.** The answer is minimized (`minimize`), mapped (`map_transaction` with the source's region and declared live integration IDs), checked against a stored parent sale (`_parent_bound`, D-070) and appended with the intake `paymob` under the client's revenue lock, exactly as a verified callback. A callback and a read of the same transaction state give the same delivery ID, so whichever arrives second is a `duplicate`. A test transaction or an undeclared integration is `test_mode`; a failed, pending or authorization-only transaction is `not_posted`.
+  - **One interpretation.** The answer is minimized (`minimize`), mapped (`map_transaction` with the source's region and declared live integration IDs), checked against a stored parent sale (`_parent_bound`, D-070) and appended with the intake `paymob` under the client's revenue lock, exactly as a verified callback. A callback and a read of the same transaction state give the same delivery ID, so whichever arrives second is a `duplicate`. A read whose state differs from the stored callback (another amount, for instance) is stored as a second record of the same operation, which the ledger counts once and lists for review as `conflicting_evidence`. A test transaction or an undeclared integration is `test_mode`; a failed, pending or authorization-only transaction is `not_posted`.
   - **Result.** `found`, `kind` (`sale` or `refund`, or null), `outcome`, `reason` and `deferred`. Never an amount, an order or a transaction ID. Each completed lookup leaves the audit action `payment_source.reconciled`; it leaves no callback diagnostic row, so the delivery counts stay a count of callbacks.
-- **Interface.** The Paymob card offers "Save read key" and "Look up a payment" (transaction or order ID). The result is one sentence per outcome and reason, in English and Arabic.
+- **Interface.** The Paymob card shows whether a read key is saved and offers "Save read key" (or "Replace read key") and, for an active source with a key, "Look up a payment" by transaction or order ID. The result is one notice per outcome and reason, in English and Arabic, never with an ID or an amount. A lookup refreshes the client's figures.
 - **Migration.** None. `payment_source_secrets.purpose` already allows `read` (0044), and the audit actions, outcomes and reasons used already exist.
 - **Not in this unit.** Lookups by merchant order ID (`merchant_order_id` is the merchant's own free text); a scheduled read; reading other transactions of an order than the last one.
 
@@ -63,3 +63,25 @@ None of these facts changes the approved contract, so no decision goes back to t
 - A sale looked up first, then delivered: the callback is a `duplicate`.
 - A refund delivered and looked up, in either order: it adjusts its own order's sale once (D-070).
 - Also: account mismatch, test mode, a missing record, a provider outage followed by a successful retry, a refused key, the rate limit, two agencies' isolation, and the unchanged callback flow.
+
+## 5. Verification (2026-12-11)
+
+All of it ran against the synthetic transport `backend/tests/paymob_reads_api.py`; Paymob was not called.
+
+- `backend/tests/test_paymob_reads_contract.py`: 35 passed. The reader: a new token per lookup, the order path reading the last transaction again by ID, not found, mismatches by transaction and by order, refused keys, outages, malformed answers and the ID and key shapes.
+- `backend/tests/integration/test_paymob_reads.py` on disposable PostgreSQL: 12 passed. Cases `a64_01` to `a64_12`:
+  - the sealed read key, apart from the HMAC secret and retired at once;
+  - callback then lookup, and lookup then callback, for a sale and a refund, counted once;
+  - a refund looked up before its sale;
+  - the same instant written differently;
+  - a disagreeing read counted once and listed for review;
+  - mismatch, test mode and undeclared integrations;
+  - not found, outages, a refused key and the retry;
+  - gates, rules and refusals;
+  - the rate limit;
+  - two agencies' isolation;
+  - a read key that signs no callback, with nothing leaked.
+- The 22 cases of `backend/tests/integration/test_paymob.py` (the unchanged callback flow) pass with the shared recording step.
+- Frontend: 9 cases in `frontend/tests/unit/features/integrations.test.tsx`, and a step of journey 19. The step saves a read key through the real API and shows that lookups stay off in the disposable stack, which sets `TRACKING_PAYMENTS_PAYMOB_READS_ENABLED=false`.
+
+The owner's live check, in Paymob's test mode only, is [docs/engineering/live-checks/paymob-reads.md](../../docs/engineering/live-checks/paymob-reads.md).

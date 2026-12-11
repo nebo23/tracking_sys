@@ -39,6 +39,7 @@ const paymob = {
   status: 'active',
   callback_path: `/payments/paymob/callback/ppk_${'P'.repeat(43)}`,
   live_integration_ids: [4567890, 4567891],
+  read_key_saved: false,
   ...stamp,
 };
 const calcom = { id: 'a2222222-2222-4222-8222-222222222222', kind: 'cal_com', name: 'Bookings', status: 'active', callback_path: `/integrations/cal-com/isk_${'C'.repeat(43)}`, ...stamp };
@@ -256,6 +257,133 @@ describe('a Paymob source', () => {
     await waitFor(() => expect(server.sent(route)).toHaveLength(2));
     expect(server.sent(route)[1]?.body).toEqual({ status: 'active', confirm_no_overlap: true });
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+  });
+});
+
+// 021-A6.4 (D-138 (3), D-143): a Paymob source's read key, kept apart from its HMAC secret, and
+// lookups by transaction or order ID that record a payment as its callback would.
+describe('a Paymob lookup (021-A6.4)', () => {
+  const readKey = 'synthetic-paymob-read-key-0123456789';
+  const lookup = `POST ${base}/payment-sources/${paymob.id}/paymob-lookup`;
+  const withKey = { ...paymob, read_key_saved: true };
+  const sourceCard = async () => within((await screen.findByRole('heading', { name: 'Online shop', level: 3 })).closest('article') as HTMLElement);
+  const lookUp = async (user: UserEvent, source: ReturnType<typeof within>, value: string) => {
+    await user.click((await menuOf(user, source, 'Online shop')).getByRole('menuitem', { name: 'Look up a payment' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Look up a payment of Online shop' }));
+    await enter(user, dialog.getByRole('textbox', { name: 'Transaction ID' }), value);
+    await user.click(dialog.getByRole('button', { name: 'Look up' }));
+    return dialog;
+  };
+
+  it('saves a read key that is kept nowhere, and only then offers a lookup', async () => {
+    let saved = false;
+    const route = `PUT ${base}/payment-sources/${paymob.id}/paymob-read-key`;
+    const server = fakeApi(
+      serving({
+        [`GET ${base}/payment-sources`]: () => json(200, [{ ...paymob, read_key_saved: saved }]),
+        [route]: () => {
+          saved = true;
+          return json(200, withKey);
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = openApp(page);
+    const source = await sourceCard();
+    expect(source.getByText('Not saved; lookups are off for this source.')).toBeInTheDocument();
+    const menu = await menuOf(user, source, 'Online shop');
+    expect(menu.queryByRole('menuitem', { name: 'Look up a payment' })).not.toBeInTheDocument();
+    await user.click(menu.getByRole('menuitem', { name: 'Save read key' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Read key for Online shop' }));
+    await enter(user, dialog.getByLabelText('Read key'), 'short key');
+    await user.click(dialog.getByRole('button', { name: 'Save secret' }));
+    expect(await dialog.findByText('Paste the whole API key: 16 to 2,048 characters without spaces.')).toBeInTheDocument();
+    expect(server.sent(route)).toHaveLength(0);
+    await user.clear(dialog.getByLabelText('Read key'));
+    await enter(user, dialog.getByLabelText('Read key'), readKey);
+    await user.click(dialog.getByRole('button', { name: 'Save secret' }));
+    await waitFor(() => expect(server.sent(route)[0]?.body).toEqual({ api_key: readKey }));
+    expect(await source.findByText("Saved; lookups can read this merchant's transactions.")).toBeInTheDocument();
+    const after = await menuOf(user, source, 'Online shop');
+    expect(after.getByRole('menuitem', { name: 'Look up a payment' })).toBeInTheDocument();
+    expect(after.getByRole('menuitem', { name: 'Replace read key' })).toBeInTheDocument();
+    expect(cached(queryClient)).not.toContain(readKey);
+  });
+
+  it('looks up a transaction and says what became of it, never an amount', async () => {
+    const answers = [
+      { found: true, kind: 'sale', outcome: 'stored', reason: null, deferred: true },
+      { found: true, kind: 'refund', outcome: 'duplicate', reason: null, deferred: false },
+    ];
+    const server = fakeApi(serving({ [`GET ${base}/payment-sources`]: json(200, [withKey]), [lookup]: () => json(200, answers.shift()) }));
+    const user = userEvent.setup();
+    openApp(page);
+    const source = await sourceCard();
+    const dialog = await lookUp(user, source, '012');
+    expect(await dialog.findByText('A Paymob ID is 1 to 19 digits and does not start with 0.')).toBeInTheDocument();
+    expect(server.sent(lookup)).toHaveLength(0);
+    await user.clear(dialog.getByRole('textbox', { name: 'Transaction ID' }));
+    await enter(user, dialog.getByRole('textbox', { name: 'Transaction ID' }), '700000001');
+    await user.click(dialog.getByRole('button', { name: 'Look up' }));
+    await waitFor(() => expect(server.sent(lookup)[0]?.body).toEqual({ transaction_id: '700000001' }));
+    expect(await source.findByText('Recorded')).toBeInTheDocument();
+    expect(source.getByText(/The sale was recorded\. If it disagrees with what Connect already had/)).toBeInTheDocument();
+    expect(source.getByText(/Revenue figures update in a moment\./)).toBeInTheDocument();
+    // By order: the order's latest transaction, already recorded.
+    await user.click((await menuOf(user, source, 'Online shop')).getByRole('menuitem', { name: 'Look up a payment' }));
+    const second = within(await screen.findByRole('dialog', { name: 'Look up a payment of Online shop' }));
+    await user.click(second.getByRole('button', { name: /Look up by/ }));
+    await user.click(await screen.findByRole('option', { name: /Order ID/ }));
+    await enter(user, second.getByRole('textbox', { name: 'Order ID' }), '810000001');
+    await user.click(second.getByRole('button', { name: 'Look up' }));
+    await waitFor(() => expect(server.sent(lookup)[1]?.body).toEqual({ order_id: '810000001' }));
+    expect(await source.findByText('Already recorded')).toBeInTheDocument();
+    expect(source.getByText('This refund was already recorded; nothing changed.')).toBeInTheDocument();
+  });
+
+  it('says when Paymob found nothing, answered for another payment, or the payment is not counted', async () => {
+    const answers = [
+      { found: false, kind: null, outcome: null, reason: null, deferred: false },
+      { found: true, kind: null, outcome: 'unmapped', reason: 'account_mismatch', deferred: false },
+      { found: true, kind: null, outcome: 'test_mode', reason: 'undeclared_integration', deferred: false },
+      { found: true, kind: null, outcome: 'test_mode', reason: null, deferred: false },
+    ];
+    fakeApi(serving({ [`GET ${base}/payment-sources`]: json(200, [withKey]), [lookup]: () => json(200, answers.shift()) }));
+    const user = userEvent.setup();
+    openApp(page);
+    const source = await sourceCard();
+    await lookUp(user, source, '700000001');
+    expect(await source.findByText('Paymob has no transaction with that ID for this merchant.')).toBeInTheDocument();
+    await lookUp(user, source, '700000002');
+    expect(await source.findByText(/Paymob answered for another transaction or order; nothing was recorded\./)).toBeInTheDocument();
+    await lookUp(user, source, '700000003');
+    expect(await source.findByText('Integration IDs this source does not declare live')).toBeInTheDocument();
+    expect(source.getByText('Not counted')).toBeInTheDocument();
+    await lookUp(user, source, '700000004');
+    expect(await source.findByText('A test-mode payment; it is not counted.')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['read_key_rejected', 409, "Paymob refused the read key. Replace it with the API key of this merchant's dashboard."],
+    ['provider_unavailable', 503, 'Paymob did not answer. Try again in a few minutes; nothing was recorded.'],
+    ['payments_unavailable', 503, 'Paymob lookups are not available on this workspace.'],
+    ['read_key_required', 409, 'Save a read key for this source first.'],
+    ['source_inactive', 409, 'Turn the source on before looking up a payment.'],
+  ])('explains a refused lookup (%s) in the dialog', async (code, status, sentence) => {
+    fakeApi(serving({ [`GET ${base}/payment-sources`]: json(200, [withKey]), [lookup]: refused(status, code) }));
+    const user = userEvent.setup();
+    openApp(page);
+    const dialog = await lookUp(user, await sourceCard(), '700000001');
+    expect(await dialog.findByText(sentence)).toBeInTheDocument();
+  });
+
+  it('offers no lookup while the source is off', async () => {
+    fakeApi(serving({ [`GET ${base}/payment-sources`]: json(200, [{ ...withKey, status: 'disabled' }]) }));
+    const user = userEvent.setup();
+    openApp(page);
+    const menu = await menuOf(user, await sourceCard(), 'Online shop');
+    expect(menu.queryByRole('menuitem', { name: 'Look up a payment' })).not.toBeInTheDocument();
+    expect(menu.getByRole('menuitem', { name: 'Replace read key' })).toBeInTheDocument();
   });
 });
 

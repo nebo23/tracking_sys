@@ -286,6 +286,11 @@ class Settings(DatabaseSettings):
     # the API and sealed under the token keyring; none belongs in .env. Spec 015 makes no call
     # to Paymob.
     payments_paymob_enabled: bool = False
+    # Paymob lookups (specification 021-A6.4, D-143): off unless enabled, and usable only while
+    # Paymob sources are on and the paymob.reads rule is current. A lookup reads one transaction
+    # of the merchant with the source's API key, entered through the API and sealed under the
+    # token keyring; none belongs in .env.
+    payments_paymob_reads_enabled: bool = False
     # Stripe payments (specification 021-A6.1, D-122 WA-7): off unless enabled, and usable only
     # while the payments.processor_records and stripe.payments rules are current. Each source's
     # endpoint signing secret and read-only restricted key are entered through the API and

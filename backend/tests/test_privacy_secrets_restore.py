@@ -117,7 +117,7 @@ def test_destroying_a_reference_removes_the_ciphertext():
 def test_connector_rules_block_their_features_until_reverified():
     today = date(2026, 11, 4)
     connector_rules = [rule for rule in providers.RULES if rule.provider != "google"]
-    assert len(connector_rules) == 34
+    assert len(connector_rules) == 35
     # Specification 010-C (D-055) re-verified the Meta platform data and Instagram Login rows,
     # 011-C (D-060) the two YouTube rows, and 014-D (D-064) the Meta Conversions API row and the
     # new Meta Marketing API row, and 015-B (D-067) the payment processor row and the new Paymob
@@ -127,8 +127,8 @@ def test_connector_rules_block_their_features_until_reverified():
     # WA-4) the two Calendly rows, and 021-A4.2 (D-122 WA-5) the two HighLevel rows, and 021-A6.1
     # (D-122 WA-7) the Stripe row, and 021-A6.2 (D-122 WA-8) the Whop row, and 021-A6.3 (D-122
     # WA-9) the Kashier row, and 021-B1.2 (D-127 WB-1) the two WooCommerce rows, and 021-B2.1
-    # (D-127 WB-3, D-141 (4)) the two Salla rows; every other connector row stays stale and
-    # blocking until its own specification.
+    # (D-127 WB-3, D-141 (4)) the two Salla rows, and 021-A6.4 (D-138 (3), D-143) the Paymob
+    # reads row; every other connector row stays stale and blocking until its own specification.
     reviews = {
         "meta.platform_data": (date(2026, 11, 17), date(2027, 11, 17)),
         "instagram.login_api": (date(2026, 11, 17), date(2027, 11, 17)),
@@ -162,6 +162,7 @@ def test_connector_rules_block_their_features_until_reverified():
         # 021-B2.1: the review date that the fact sheet sets (section 7).
         "salla.merchant_api": (date(2026, 12, 8), date(2027, 6, 6)),
         "salla.webhooks": (date(2026, 12, 8), date(2027, 6, 6)),
+        "paymob.reads": (date(2026, 12, 11), date(2027, 12, 11)),
     }
     reverified = set(reviews)
     assert {rule.rule_id for rule in connector_rules if rule.rule_id not in reverified} == {
