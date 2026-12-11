@@ -14,6 +14,7 @@ export type StageRule = components['schemas']['RuleView'];
 export type DealReport = components['schemas']['DealReport'];
 export type WhatsappNumber = components['schemas']['NumberView'];
 export type ReferralReport = components['schemas']['ReferralReport'];
+export type ManychatReferralReport = components['schemas']['ManychatReferralReport'];
 export type ConversionDestination = components['schemas']['DestinationResponse'];
 export type ConversionDelivery = components['schemas']['DeliveryResponse'];
 
@@ -299,6 +300,13 @@ export const referralsQuery = (agencyId: string, clientId: string) =>
   queryOptions({
     queryKey: integrationsKey(agencyId, clientId, 'referrals'),
     queryFn: () => call(api.GET('/agencies/{agency_id}/clients/{client_id}/whatsapp/referrals', { params: { path: scope(agencyId, clientId) } })),
+  });
+
+/** The referrals that ManyChat flows sent over the last 30 UTC days, grouped by their labels (021-A5), for every reader. A referral never names a person. */
+export const manychatReferralsQuery = (agencyId: string, clientId: string) =>
+  queryOptions({
+    queryKey: integrationsKey(agencyId, clientId, 'manychat-referrals'),
+    queryFn: () => call(api.GET('/agencies/{agency_id}/clients/{client_id}/manychat/referrals', { params: { path: scope(agencyId, clientId) } })),
   });
 
 // -------------------------------------------------------- Meta conversions --

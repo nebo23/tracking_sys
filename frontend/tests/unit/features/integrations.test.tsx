@@ -101,6 +101,7 @@ const serving = (more: Routes = {}): Routes => ({
     unknown: 8,
     sources: [{ source_type: 'ad', source_id: '120210000000001', messages: 22, with_click_id: 20 }],
   }),
+  [`GET ${base}/manychat/referrals`]: json(200, { since: '2026-10-28', until: '2026-11-27', total: 0, groups: [], truncated: false }),
   [`GET ${base}/conversion-destinations`]: json(200, [destination]),
   [`GET ${base}/conversion-deliveries`]: json(200, [delivery()]),
   ...more,
@@ -123,11 +124,11 @@ const cached = (queryClient: ReturnType<typeof openApp>['queryClient']) =>
   JSON.stringify(queryClient.getMutationCache().getAll().map((mutation) => [mutation.state.data, mutation.state.variables]));
 
 describe('the integrations of a client', () => {
-  it('give a manager the payments, bookings and CRM, WhatsApp and Meta conversions', async () => {
+  it('give a manager the payments, bookings and CRM, forms, WhatsApp, ManyChat and Meta conversions', async () => {
     fakeApi(serving());
     openApp(page);
     const tabs = within(await screen.findByRole('tablist', { name: 'Integrations' }));
-    expect(tabs.getAllByRole('tab').map((item) => item.textContent)).toEqual(['Payments', 'Bookings and CRM', 'Forms', 'WhatsApp', 'Meta conversions']);
+    expect(tabs.getAllByRole('tab').map((item) => item.textContent)).toEqual(['Payments', 'Bookings and CRM', 'Forms', 'WhatsApp', 'ManyChat', 'Meta conversions']);
     expect(await card('Paymob payments')).toBeTruthy();
   });
 
@@ -137,7 +138,7 @@ describe('the integrations of a client', () => {
     openApp(page);
 
     const tabs = within(await screen.findByRole('tablist', { name: 'Integrations' }));
-    expect(tabs.getAllByRole('tab').map((item) => item.textContent)).toEqual(['Bookings and CRM', 'WhatsApp', 'Meta conversions']);
+    expect(tabs.getAllByRole('tab').map((item) => item.textContent)).toEqual(['Bookings and CRM', 'WhatsApp', 'ManyChat', 'Meta conversions']);
     const bookings = await card('Bookings');
     expect(within(bookings.getByText('Completed').closest('div') as HTMLElement).getByText('9')).toBeInTheDocument();
     expect(within((await card('CRM stages')).getByText('Won and paid').closest('div') as HTMLElement).getByText('3')).toBeInTheDocument();
@@ -806,6 +807,161 @@ describe('a ClickFunnels source (021-A3.3)', () => {
     const bookings = await card('Booking and CRM sources');
     expect(await bookings.findByText('Bookings')).toBeInTheDocument();
     expect(bookings.queryByText('Webinar opt-in')).not.toBeInTheDocument();
+  });
+});
+
+describe('ManyChat referrals (021-A5)', () => {
+  const manychat = {
+    id: 'a9999999-9999-4999-8999-999999999995',
+    kind: 'manychat',
+    name: 'Instagram DMs',
+    status: 'active',
+    form_id: null,
+    funnel_id: null,
+    connection_id: null,
+    callback_path: `/integrations/manychat/isk_${'M'.repeat(43)}`,
+    ...stamp,
+  };
+  const issued = `mck_${'k'.repeat(43)}`;
+  const report = {
+    since: '2026-10-27',
+    until: '2026-11-27',
+    total: 7,
+    groups: [
+      { flow: 'Welcome', campaign: 'Ramadan', content: 'Reel 3', ad_id: '1234567890123456', referrals: 5 },
+      { flow: null, campaign: null, content: null, ad_id: null, referrals: 2 },
+    ],
+    truncated: true,
+  };
+  const withManychat = (more: Routes = {}): Routes =>
+    serving({
+      [`GET ${base}/integration-sources`]: json(200, [calcom, manychat]),
+      [`GET ${base}/integration-sources/${manychat.id}/delivery-counts`]: json(200, {
+        days: 30,
+        outcomes: { applied: 2, ignored: 0, invalid: 1 },
+        reasons: [{ outcome: 'invalid', reason: 'invalid_submission', count: 1 }],
+      }),
+      [`GET ${base}/manychat/referrals`]: json(200, report),
+      ...more,
+    });
+
+  it('adds a source whose issued key is shown once with the request to set in the flow, and kept nowhere', async () => {
+    const server = fakeApi(serving({ [`POST ${base}/integration-sources`]: json(201, { source: manychat, signing_secret: issued }) }));
+    const user = userEvent.setup();
+    const { queryClient } = openApp(`${page}?tab=manychat`);
+
+    await user.click(await (await card('ManyChat flows')).findByRole('button', { name: 'Add a ManyChat source' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add a ManyChat source' }));
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    expect(server.sent(`POST ${base}/integration-sources`)).toHaveLength(0);
+    await enter(user, dialog.getByLabelText('Name'), 'Instagram DMs');
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    await waitFor(() => expect(server.sent(`POST ${base}/integration-sources`)[0]?.body).toEqual({ kind: 'manychat', name: 'Instagram DMs' }));
+
+    const shown = within(await screen.findByRole('dialog', { name: 'Key of Instagram DMs' }));
+    expect(shown.getByRole('textbox', { name: 'Key' })).toHaveValue(issued);
+    expect(shown.getByRole('textbox', { name: 'Callback address' })).toHaveValue(`http://127.0.0.1:8000${manychat.callback_path}`);
+    const body = JSON.parse((shown.getByRole('textbox', { name: 'Request body' }) as HTMLTextAreaElement).value) as Record<string, string>;
+    expect(Object.keys(body)).toEqual(['event_key', 'flow', 'campaign', 'content', 'ad_id', 'ts_ref']);
+    expect(JSON.stringify(body)).not.toContain(issued);
+    expect(shown.getByText('X-Connect-Key').closest('li')).toHaveTextContent(/use Replace key in this source's menu\.$/);
+    expect(shown.getByText('event_key').closest('li')).toHaveTextContent(/the same value on every retry of one referral/);
+    // D-129: ts_ref carries only the tracker's one-time reference, never a token.
+    expect(shown.getByText('continuityReference("manychat")').closest('li')).toHaveTextContent(/never a visitor's tracking token\./);
+    await user.click(shown.getByRole('button', { name: 'I have copied it' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(document.body.textContent).not.toContain(issued);
+    expect(cached(queryClient)).not.toContain(issued);
+  });
+
+  it('says when ManyChat sources are not available on this server', async () => {
+    fakeApi(serving({ [`POST ${base}/integration-sources`]: refused(503, 'integration_unavailable') }));
+    const user = userEvent.setup();
+    openApp(`${page}?tab=manychat`);
+
+    await user.click(await (await card('ManyChat flows')).findByRole('button', { name: 'Add a ManyChat source' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add a ManyChat source' }));
+    await enter(user, dialog.getByLabelText('Name'), 'Instagram DMs');
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    expect(await dialog.findByText('ManyChat sources are not available on this workspace.')).toBeInTheDocument();
+  });
+
+  it('lists the source as a custom sender in its own card, replaces its key after asking, and turns it off', async () => {
+    const replaced = `mck_${'r'.repeat(43)}`;
+    const server = fakeApi(
+      withManychat({
+        [`PUT ${base}/integration-sources/${manychat.id}/secret`]: json(200, { source: manychat, signing_secret: replaced }),
+        [`PATCH ${base}/integration-sources/${manychat.id}`]: json(200, { ...manychat, status: 'disabled' }),
+      }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = openApp(`${page}?tab=manychat`);
+
+    const sources = await card('ManyChat flows');
+    expect(await sources.findByText('Instagram DMs')).toBeInTheDocument();
+    expect(sources.queryByText('Bookings')).not.toBeInTheDocument();
+    const row = await rowOf('Instagram DMs');
+    expect(row.getByText('ManyChat, custom sender')).toBeInTheDocument();
+    const deliveries = await row.findByRole('group', { name: 'Deliveries in the last 30 days' });
+    expect([...deliveries.querySelectorAll('dt')].map((term) => [term.textContent, term.nextElementSibling?.textContent])).toEqual([
+      ['Counted', '2'],
+      ['Submissions Connect could not read', '1'],
+    ]);
+    expect(sources.getByText(/never that a referral came from an ad/)).toBeInTheDocument();
+
+    await user.click((await menuOf(user, row, 'Instagram DMs')).getByRole('menuitem', { name: 'Replace key' }));
+    const confirm = within(await screen.findByRole('alertdialog', { name: 'Replace the key of Instagram DMs?' }));
+    expect(server.sent(`PUT ${base}/integration-sources/${manychat.id}/secret`)).toHaveLength(0);
+    await user.click(confirm.getByRole('button', { name: 'Replace key' }));
+    await waitFor(() => expect(server.sent(`PUT ${base}/integration-sources/${manychat.id}/secret`)[0]?.body).toEqual({}));
+    const shown = within(await screen.findByRole('dialog', { name: 'New key of Instagram DMs' }));
+    expect(shown.getByRole('textbox', { name: 'Key' })).toHaveValue(replaced);
+    expect(shown.getByText(/The previous key keeps working for 24 hours/)).toBeInTheDocument();
+    await user.click(shown.getByRole('button', { name: 'I have copied it' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(cached(queryClient)).not.toContain(replaced);
+
+    await user.click((await menuOf(user, await rowOf('Instagram DMs'), 'Instagram DMs')).getByRole('menuitem', { name: 'Turn off' }));
+    const off = within(await screen.findByRole('alertdialog', { name: 'Turn Instagram DMs off?' }));
+    expect(off.getByText(/Referrals and leads already recorded stay\./)).toBeInTheDocument();
+    await user.click(off.getByRole('button', { name: 'Turn off' }));
+    await waitFor(() => expect(server.sent(`PATCH ${base}/integration-sources/${manychat.id}`)[0]?.body).toEqual({ status: 'disabled' }));
+
+    await tab(user, 'Bookings and CRM');
+    const bookings = await card('Booking and CRM sources');
+    expect(await bookings.findByText('Bookings')).toBeInTheDocument();
+    expect(bookings.queryByText('Instagram DMs')).not.toBeInTheDocument();
+  });
+
+  it('shows every reader the referrals by flow, campaign, content and ad ID, and never a source', async () => {
+    const server = fakeApi(asRole('analyst', withManychat()));
+    const user = userEvent.setup();
+    openApp(page);
+
+    await tab(user, 'ManyChat');
+    const referrals = await card('Referrals from ManyChat flows');
+    expect(await referrals.findByText('From Oct 27, 2026 through Nov 26, 2026, in UTC.')).toBeInTheDocument();
+    expect(within(referrals.getByText('Referrals', { selector: 'dt' }).closest('div') as HTMLElement).getByText('7')).toBeInTheDocument();
+    const labelled = within(referrals.getByText('Welcome').closest('tr') as HTMLElement);
+    expect(labelled.getByText('Ramadan')).toBeInTheDocument();
+    expect(labelled.getByText('Reel 3')).toBeInTheDocument();
+    expect(labelled.getByText('1234567890123456')).toBeInTheDocument();
+    expect(labelled.getByText('5')).toBeInTheDocument();
+    const unlabelled = referrals.getByText('2', { selector: '.u-num' }).closest('tr') as HTMLElement;
+    expect(within(unlabelled).getAllByText('—')).toHaveLength(4);
+    expect(referrals.getByText('Only the 500 largest groups are listed.')).toBeInTheDocument();
+    expect(referrals.getByText(/Subscriber IDs, names, phone numbers and messages are never stored\./)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'ManyChat flows' })).not.toBeInTheDocument();
+    expect(server.sent(`GET ${base}/integration-sources`)).toHaveLength(0);
+    expect(server.requests.filter((request) => request.path.endsWith('/delivery-counts'))).toHaveLength(0);
+  });
+
+  it('says when no flow sent a referral', async () => {
+    fakeApi(withManychat({ [`GET ${base}/manychat/referrals`]: json(200, { ...report, total: 0, groups: [], truncated: false }) }));
+    openApp(`${page}?tab=manychat`);
+    const referrals = await card('Referrals from ManyChat flows');
+    expect(await referrals.findByText('No ManyChat flow sent a referral in these days.')).toBeInTheDocument();
+    expect(referrals.queryByText('Only the 500 largest groups are listed.')).not.toBeInTheDocument();
   });
 });
 

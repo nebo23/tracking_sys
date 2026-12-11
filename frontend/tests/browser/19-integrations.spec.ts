@@ -521,6 +521,26 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     await page.keyboard.press('Escape');
   });
 
+  await test.step('ManyChat stays closed while its provider rule is stale, even switched on (021-A5)', async () => {
+    await page.getByRole('tab', { name: 'ManyChat' }).click();
+    await expect(page.getByRole('region', { name: 'Referrals from ManyChat flows' }).getByText('No ManyChat flow sent a referral in these days.')).toBeVisible();
+    await page.getByRole('region', { name: 'ManyChat flows' }).getByRole('button', { name: 'Add a ManyChat source' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add a ManyChat source' });
+    await dialog.getByLabel('Name').fill('Instagram DMs');
+    await dialog.getByRole('button', { name: 'Add source' }).click();
+    await expect(dialog.getByText('ManyChat sources are not available on this workspace.')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('heading', { name: 'No ManyChat source yet' })).toBeVisible();
+    // The callback answers 503 before it looks up any source.
+    const callback = await fetch(`${stack.apiOrigin}/integrations/manychat/isk_${'M'.repeat(43)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Connect-Key': `mck_${'k'.repeat(43)}` },
+      body: JSON.stringify({ event_key: 'journey-1' }),
+    });
+    expect(callback.status).toBe(503);
+    expect(await axe(page, 'owner, Integrations, ManyChat')).toEqual([]);
+  });
+
   await test.step('a Meta dataset is connected, and its destination starts off', async () => {
     const dataset = standInDataset('Olive pixel');
     await page.getByRole('tab', { name: 'Meta conversions' }).click();

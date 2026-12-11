@@ -13,6 +13,7 @@ import { BookingsTab } from './BookingsTab';
 import { FormsTab } from './FormsTab';
 import { integrationTabs, type IntegrationTabId } from './tabs';
 import { ConversionsTab } from './ConversionsTab';
+import { ManychatTab } from './ManychatTab';
 import { PaymentsTab } from './PaymentsTab';
 import { WhatsappTab } from './WhatsappTab';
 
@@ -87,6 +88,9 @@ export function IntegrationsPage() {
           ) : null}
           <TabPanel id="whatsapp">
             <WhatsappTab />
+          </TabPanel>
+          <TabPanel id="manychat">
+            <ManychatTab />
           </TabPanel>
           <TabPanel id="conversions">
             <ConversionsTab />

@@ -149,6 +149,9 @@ function newBackendEnvironment(options: StackOptions): BackendEnvironment {
     TRACKING_INTEGRATIONS_WEBHOOK_ENABLED: 'true',
     TRACKING_INTEGRATIONS_TALLY_ENABLED: 'true',
     TRACKING_INTEGRATIONS_CLICKFUNNELS_ENABLED: 'true',
+    // 021-A5: switched on, yet ManyChat stays closed while its provider rule is stale; journey
+    // 19 shows that refusal.
+    TRACKING_INTEGRATIONS_MANYCHAT_ENABLED: 'true',
     // 021-A3.2: the stand-in Typeform registers its webhooks at this API's own address.
     TRACKING_INTEGRATIONS_PUBLIC_ORIGIN: stack.apiOrigin,
     TRACKING_WHATSAPP_ENABLED: 'true',

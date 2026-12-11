@@ -4,7 +4,7 @@ Read: 2026-12-11, Africa/Cairo. The official help article that carries this unit
 
 Approved: the A5 contract of section 7 of the Wave A preparation, approved in advance by D-138 (3) with WA-12 (13-month retention); resumed by D-143 (1) after its deferral by D-139. D-068 (no person linked to a referral) and D-129 (the one-time form reference) apply unchanged.
 
-Status: built on `codex/spec-021a-wave-a-resumed` (D-143) against synthetic requests. ManyChat was not called and no ManyChat account was used. **The gate stays closed** until the facts of section 2 are read (section 3, Gate).
+Status: built on `codex/spec-021a-wave-a-resumed` (D-143, pull request 55) against synthetic requests; verification in section 4. ManyChat was not called and no ManyChat account was used. **The gate stays closed** until the facts of section 2 are read (section 3, Gate).
 
 ## 1. Facts
 
@@ -43,7 +43,12 @@ Status: built on `codex/spec-021a-wave-a-resumed` (D-143) against synthetic requ
   - `ad_id` (optional): 1 to 32 digits without a leading zero. It is never checked against the card rule, so a 16-digit ad ID is accepted;
   - `ts_ref` (optional): a one-time form reference (D-129).
 
-  A field of another type or shape makes the delivery `invalid` with the reason `invalid_submission`, and no referral is stored.
+  A field of another type or shape makes the delivery `invalid` with the reason `invalid_submission`, and no referral is stored. As built:
+  - `null` or an empty string in an optional field counts as absent, so a flow may send an unfilled label;
+  - an integer `event_key` or `ad_id` is read as its digits;
+  - a `ts_ref` that is not shaped as an issued form reference is ignored, never read as a token (the D-129 precedent of Tally and ClickFunnels);
+  - an invalid request is recorded under the digest of its body, not of its `event_key`, so a corrected resend with the same `event_key` is accepted once;
+  - the 16 KiB bound is the default request bound: a larger body answers 413 before it is read.
 - **Deduplication.**
   - The event digest is a keyed HMAC-SHA256 of the source ID and `event_key` under the application secret (purpose `manychat-event`). It is never reversible to a subscriber ID, and the key itself is never stored.
   - The delivery row (30 days) and the referral row (13 months) are unique per source and digest. A repeat with the same key is a `duplicate` and stores nothing new: with another body, after the delivery row has gone, or concurrently.
@@ -57,7 +62,7 @@ Status: built on `codex/spec-021a-wave-a-resumed` (D-143) against synthetic requ
   - Without a reference the delivery is applied with the reason `reference_missing`.
 - **Report.** `GET /agencies/{agency_id}/clients/{client_id}/manychat/referrals?since&until` (UTC days, 1 to 92, `client:read`): the total and the referrals grouped by flow, campaign, content and ad ID (at most 500 groups).
 - **Diagnostics.** The delivery counts of integration sources, unchanged.
-- **Interface.** A ManyChat card in the Integrations section: add a source (the key shown once with the request to configure: address, header and body template), replace the key, turn the source off or on, the delivery counts and the referral summary. In English and Arabic.
+- **Interface.** A ManyChat card in the Integrations section: add a source (the key shown once with the request to configure: address, header and body template), replace the key, turn the source off or on, the delivery counts and the referral summary. In English and Arabic. As built, it is a ManyChat tab of the Integrations page: the sources card for Owners and Admins, and the referrals card for every reader of the client.
 - **Catalog.** Intake sources without a provider connection (Tally, ClickFunnels, the signed webhook) are not in the H1 connector catalog, and ManyChat follows them: no catalog entry and no conformance kit, which apply to connections.
 - **Migration.** `0051_manychat_referrals`. It brings:
   - the kind `manychat`;
@@ -67,3 +72,23 @@ Status: built on `codex/spec-021a-wave-a-resumed` (D-143) against synthetic requ
 
   The downgrade refuses while a ManyChat source, a referral or a ManyChat handoff exists. The unmerged B2.2 Zid preparation also planned the number 0051; whichever merges second takes the next number.
 - **Not in this unit.** Sending anything to ManyChat, reading its API, its subscribers or contacts, and any message.
+
+## 4. Verification (2026-12-11, synthetic requests, disposable PostgreSQL)
+
+- `backend/tests/test_manychat_contract.py`: 41 cases. The key check, every field rule (a 16-digit ad ID accepted, labels with an email address, a phone number or a card number refused), a token in `ts_ref` never read, the digest bound to the source and the secret, the issued `mck_` key, and the gate closed while the rule is stale (with the setting alone, with the stand-in, and with an overdue review).
+- `backend/tests/integration/test_manychat.py`: 12 cases.
+  - a5_01: the key is shown once and sealed, the audit, and the role checks.
+  - a5_02: a retried referral makes one lead and one conversion: the same body, another body with a fresh reference, and resends after the delivery rows are deleted; 008-B settles exactly one lead conversion.
+  - a5_03: four concurrent repeats give one `applied` and three `duplicate`.
+  - a5_04: the reference reasons, a token never read, and another client's reference.
+  - a5_05: invalid bodies and a corrected resend.
+  - a5_06: the uniform 401 across keys, paths and two agencies; 413; a disabled source.
+  - a5_07: 503 before any lookup with the setting off, with the stale rule of main and with an overdue review.
+  - a5_08: the 24-hour overlap of a replaced key.
+  - a5_09: the report, the same `event_key` at another agency counted apart, and readers and other agencies.
+  - a5_10: the 395-day retention.
+  - a5_11: the downgrade refused while ManyChat state exists.
+  - a5_12: no key, event key, reference, token or extra field stored.
+- Mutation: removing the duplicate check of the referral insert makes a5_02 and a5_03 fail; restored.
+- Frontend: six cases in `frontend/tests/unit/features/integrations.test.tsx`; journey 19's ManyChat step in Chromium and Firefox shows the closed gate in the real stack with the setting on; tracker 0.10.0 unit (79) and browser (50) tests.
+- Not verified: anything about ManyChat itself (section 2). The live check waits for the provider rule, the header question and the plan ([live-check guide](../../docs/engineering/live-checks/manychat.md)).

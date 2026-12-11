@@ -61,7 +61,7 @@ import {
   urlsplit,
 } from "./minimize.js";
 
-export const VERSION = "0.9.0";
+export const VERSION = "0.10.0";
 export const PURPOSES = Object.freeze([
   "analytics.first_party",
   "attribution",
@@ -100,9 +100,8 @@ const CALENDLY_ORIGIN = "https://calendly.com";
 const CALENDLY_INVITEE =
   /^https:\/\/api\.calendly\.com\/(?:api\/v2\/)?scheduled_events\/[A-Za-z0-9-]{1,64}\/invitees\/[A-Za-z0-9-]{1,64}$/;
 // Tools whose hidden field ts_ref takes a one-time form reference (021-A3.0, D-129; ClickFunnels
-// from 0.9.0, 021-A3.3), and the
-// reference's exact form.
-const FORM_DESTINATIONS = new Set(["tally", "typeform", "cal_com", "clickfunnels"]);
+// from 0.9.0, 021-A3.3; ManyChat from 0.10.0, 021-A5), and the reference's exact form.
+const FORM_DESTINATIONS = new Set(["tally", "typeform", "cal_com", "clickfunnels", "manychat"]);
 const FORM_REFERENCE = /^tsr_[A-Za-z0-9_-]{43}$/;
 const LINK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const FORM_KEY = /^[a-z0-9_-]{1,100}$/;
@@ -1288,7 +1287,7 @@ export function createTracker(config, environment = {}) {
   }
 
   // A one-time form reference (021-A3.0, D-129) for the hidden field ts_ref of a Tally form, a
-  // Typeform or a Cal.com booking page. The subject token travels only in this request's body,
+  // Typeform, a Cal.com booking page, a ClickFunnels opt-in form or a ManyChat flow. The subject token travels only in this request's body,
   // and only while attribution is effective before sending and again before the answer is
   // returned to this session; the reference is never stored, logged or retried by the tracker.
   // The site places the returned reference, never the token, in the tool's hidden field, where
@@ -1297,7 +1296,7 @@ export function createTracker(config, environment = {}) {
   // "unavailable" or "rate_limited".
   async function continuityReference(destination) {
     if (!FORM_DESTINATIONS.has(destination)) {
-      throw new TypeError('destination must be "tally", "typeform", "cal_com" or "clickfunnels".');
+      throw new TypeError('destination must be "tally", "typeform", "cal_com", "clickfunnels" or "manychat".');
     }
     expireIfNeeded();
     if (destroyed || token === null || !effective(ATTRIBUTION)) return { status: "blocked" };
