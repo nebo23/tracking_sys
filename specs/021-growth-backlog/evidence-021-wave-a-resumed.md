@@ -22,7 +22,9 @@ Everything ran on this workstation on 2026-12-11 and 2026-12-12 against syntheti
 | `57cfc3a` | The execution tracker and the closure addendum |
 | `e961632` | Two test expectations corrected (section 3); journey 10 checks the ManyChat tab |
 | `bb36ca4` | This evidence, the A5 fact sheet's journey line and the tracker's link to it |
-| The last commit | The README line and the local live guide's links to the ManyChat and Paymob reads guides |
+| `910f2e8` | The README line and the local live guide's links to the ManyChat and Paymob reads guides (the reviewed head) |
+| `613ac28` | D-144: the lookup holds no lock while Paymob answers (section 6) |
+| The commit after it | D-144's records, this section 6 and the corrected pull request body |
 
 ## 2. What each unit proves
 
@@ -53,6 +55,7 @@ See the [fact sheet](fact-sheet-021-a6-4-paymob-reads.md). The coverage is:
 
 - 35 reader unit cases;
 - 12 lookup and 22 callback integration cases: both arrival orders count once, an account mismatch, test mode, a missing record, a refused key, and a provider failure followed by a retry;
+- since D-144, 8 more lookup cases (20 in all): nothing is locked while Paymob answers, and a change made meanwhile discards the answer (section 6);
 - the card in English and Arabic;
 - journey 19's step that saves a read key and shows that lookups are off in the stack.
 
@@ -74,14 +77,14 @@ The owner's test-mode values have not arrived. They were checked for on 2026-12-
 
 The planned 123.45 EGP payment and 23.45 EGP refund are a plan, not a result.
 
-At the final head, `test_kashier.py` (11 integration cases) and `test_kashier_contract.py` (94 unit cases) pass:
+At `910f2e8`, `test_kashier.py` (11 integration cases) and `test_kashier_contract.py` (94 unit cases) pass:
 
 - `test_a63_03` delivers a signed sale of 125 and a refund of 25, then repeats the sale twice. It finds four `not_posted`/`amount_unit_unconfirmed` diagnostics, no revenue evidence and an empty ledger. The stored rows have no amount column and contain none of the delivery's texts.
 - `test_a63_04` finds nothing posted for test-mode, pending, failed and unsigned events.
 
-## 3. Checks at the final head
+## 3. Checks of the batch at `910f2e8`
 
-The application code of the final head is the code of `c59fb71`. Commits after it change only records and tests. Every check below ran on that code, with the test files of `e961632`.
+The application code of `910f2e8` is the code of `c59fb71`. Commits between them change only records and tests. Every check below ran on that code, with the test files of `e961632`. The D-144 correction at `613ac28` changes application code; its checks are in section 6.
 
 | Check | Result |
 |---|---|
@@ -120,8 +123,9 @@ The new routes and services were read again for this pull request.
 
 - The read key is sealed with its own purpose, so it never verifies a callback.
 - A lookup records only through the callback's mapping and the D-070 parent check, under the client's revenue lock.
+- Paymob is read while no lock is held, and the answer is recorded only after the rechecks of section 6.
 
-No defect was found beyond what the tests above cover.
+This reading missed one defect, which the review of `910f2e8` found: the lookup held the agency lock while Paymob answered. It is corrected under D-144 (section 6). The same pattern remains in the merged `PaymentReconciler` and is reported, not changed.
 
 ## 5. Not run, skipped or open
 
@@ -138,3 +142,56 @@ No defect was found beyond what the tests above cover.
 - **ManyChat provider facts** are unverified (section 2), so the A5 gate stays closed.
 - **W7** is not built (section 2).
 - **Migration 0051 is unmerged**, and the native `tracking_sys` stays at its current revision. The planned B2.2 Zid preparation (`codex/spec-021b22-zid`) also names `0051_zid_commerce`; whichever unit merges second renumbers its migration.
+
+## 6. Review correction (D-144, 2026-12-12)
+
+**Finding.** The review of this pull request at `910f2e8` found that `PaymobLookup.run` took the agency row `FOR UPDATE` before reading Paymob, and the request's transaction already held the actor's user and session rows from authentication. Every change of the agency, and every request of the same user, therefore waited for Paymob and failed after the 3-second lock timeout. This contradicted the approved contract, whose calls are "made before any lock".
+
+**Correction (`613ac28`).**
+
+- The lookup route takes no request transaction. The new dependency `browser_token` applies the same cookie, Origin and CSRF checks as `browser_identity`, documents the same inputs, and passes the session token to the service.
+- A first transaction authenticates the session, runs every refusal that needs no call in the documented order, and applies the rate limit; then it commits.
+- Paymob is read outside any transaction.
+- A second transaction authenticates the session again. Under the agency lock, it requires:
+  - the same actor and membership, with the Owner or Admin role;
+  - the active client and the active source;
+  - the same read key version, region and declared live integration IDs.
+
+  Otherwise Paymob's answer is discarded with 403, 409 `source_inactive` or 409 `source_changed`, and nothing is recorded or audited.
+- The record is made under the client's revenue lock, as before. Deduplication of callbacks and lookups, the D-070 parent check, the rate limit and the audit of completed lookups are unchanged.
+- The contract's 409 description names `source_changed`, and the interface explains it in English and Arabic.
+
+**Regressions.** `test_a64_13` to `test_a64_15` in `backend/tests/integration/test_paymob_reads.py` add 8 cases. A synthetic Paymob transport waits on a `threading.Event` at the transaction read; the test releases it in `finally` and joins the thread.
+
+- `a64_13`: an unrelated change (renaming another client of the agency) finishes while Paymob holds its answer. It runs twice: by another manager, and by the same Owner in a second session. The lookup then records the sale once.
+- `a64_14`: one of five changes is made during the wait:
+  - disabling the source;
+  - adding a live integration ID while keeping the transaction's own;
+  - replacing the read key;
+  - lowering the actor's role from Admin to Analyst;
+  - archiving the client.
+
+  Each discards the answer: no evidence row, no callback diagnostic, no `payment_source.reconciled` audit and no revenue. A later lookup records the sale once.
+- `a64_15`: the route keeps the browser checks. A missing cookie, a wrong CSRF token, a wrong Origin and an `Authorization` header are refused before any call to Paymob.
+
+**At the reviewed code.** These cases ran on an extracted copy of `910f2e8` (`git archive`) with only the new test file copied in: 7 failed and 1 passed. Each of the seven lock cases failed because the change made during the wait answered 503 `temporarily_unavailable` (`database_operation_failed`, the lock timeout) instead of 200. `a64_15` passed, because those checks already existed.
+
+**Checks at `613ac28`** (disposable PostgreSQL 18.6, 2026-12-12):
+
+| Check | Result |
+|---|---|
+| `test_paymob_reads.py`, `test_paymob.py`, `test_payment_delivery_counts.py`, `test_stripe.py`, `test_whop.py` (lookups, callbacks, delivery counts and the payment routes) | 82 passed, 1 skipped (the W1 measurement) |
+| `test_ledger_persistence.py`, `test_revenue_evidence.py`, `test_revenue_imports.py`, `test_revenue_identity.py` (ledger deduplication) | 29 passed |
+| `test_tenancy.py`, `test_access_api.py`, `test_lock_order.py`, `test_auth.py`, `test_auth_review_regressions.py`, `test_acceptance_journey.py` (tenancy, browser authentication, lock order and the two-agency acceptance case) | 118 passed |
+| Backend unit suite, including the OpenAPI snapshot test | 1,752 passed |
+| `ruff check`, `ruff format --check` | Passed |
+| `contracts/openapi.json` | One line changed: the 409 description of the lookup. Security and parameters are unchanged |
+| Frontend unit (`vitest run`), `typecheck`, `lint`, `api:check` | 967 passed (one new case for `source_changed`); passed; passed; match |
+| Journey 19 (a real browser's cookie and CSRF token reach the lookup route, which answers the stack's closed gate) | Passed in Chromium and in Firefox |
+
+**Not rerun at `613ac28`:**
+
+- The full integration suite: only the modules above.
+- The other journeys and the tracker suites: this correction changes no screen they visit and no tracker code.
+
+**Same pattern elsewhere, not changed.** The merged `PaymentReconciler.run` (the Stripe and Whop read-backs of PR 38 and PR 41) also takes the agency lock before reading the provider, although its comment says "The reads happen before any lock". It is outside this pull request's units and is reported for a separate decision.
