@@ -1,0 +1,139 @@
+# Spec 021 Wave A resumed: evidence (D-143)
+
+This branch is `codex/spec-021a-wave-a-resumed`, started from `main` at `644d9c3` (migration head `0050_salla_commerce`). Its draft [PR 55](https://github.com/nebo23/tracking_sys/pull/55) carries the whole batch: A5 ManyChat, A6.4 Paymob reads and the check of the Kashier gate (W7). Under D-143 (3) the owner reviews the pull request once. Nobody merges it, enables auto-merge or puts it in a merge queue.
+
+Everything ran on this workstation on 2026-12-11 and 2026-12-12 against synthetic providers:
+
+- Integration cases ran on the disposable PostgreSQL 18.6 of the Compose project `tracking-wa-test` (127.0.0.1:55433), in sequential batches because memory is limited.
+- Journeys ran on the disposable stack of `frontend/tests/browser/support/stack.ts`.
+- No test, migration or command touched the native `tracking_sys`, the owner's `.env` or the owner's local run.
+- No provider was called, no payment was made and no dependency was added.
+- `npm ci` in `packages/tracker-js` installed the package's locked development dependency (Playwright 1.64.1) into its ignored `node_modules`. The tracker's browser tests used the Playwright 1.64.1 browsers already installed for the frontend, through a local link inside that ignored folder.
+
+## 1. Commits
+
+| Commit | Content |
+|---|---|
+| `7d50338` | D-143, the A6.4 and A5 fact sheets |
+| `26133cb` | A6.4: the Paymob read key, the lookup by transaction or order ID, the card, the live-check guide |
+| `a4ad527` | Journey 19 waits for the provider list before Continue (a race that load exposed) |
+| `1e58fe8` | A5 backend: migration `0051_manychat_referrals`, the issued key, the intake, deduplication, the report, retention, export, purge and data policy; the contract and client types |
+| `c59fb71` | A5 interface and tracker 0.10.0: the ManyChat tab, `continuityReference("manychat")`, the docs and the live-check guide |
+| `57cfc3a` | The execution tracker and the closure addendum |
+| `e961632` | Two test expectations corrected (section 3); journey 10 checks the ManyChat tab |
+| The commit that adds this file | This evidence and the A5 fact sheet's journey line |
+
+## 2. What each unit proves
+
+### A5 ManyChat (`1e58fe8`, `c59fb71`)
+
+- **The retry property.** `test_a5_02` sends one referral, then:
+  - the same body;
+  - another body with the same `event_key` and a fresh reference;
+  - the body again after the delivery rows are deleted.
+
+  The result is one referral, one lead and, after 008-B settles, exactly one lead conversion; the second reference stays open. `test_a5_03` sends four concurrent repeats: one `applied` and three `duplicate`.
+- **Mutation.** With the duplicate check of the referral insert removed, both tests fail: `test_a5_02` gets an extra applied delivery with `reference_used`, and `test_a5_03` gets four `applied`. The service was restored, and both pass.
+- **Tenant isolation.**
+  - `test_a5_06`: agency A's key on agency B's path and the reverse, unknown keys and malformed keys all get the same 401 and store nothing.
+  - `test_a5_09`: the same `event_key` at agency B is counted apart, a viewer of the client reads the report, and another agency's owner is refused.
+  - `test_a5_04`: another client's reference is unknown.
+- **The gate.** `test_a5_07`: the callback answers 503 before any lookup in three cases: with the setting off, with the stale rule of `main`, and with an overdue review. Journey 19 switches the setting on in the disposable stack and shows the same refusal in the dialog and at the callback.
+- **Data.**
+  - `test_a5_12` reads six tables and finds no key, event key, reference, token or extra field.
+  - `test_a5_10`: a referral 396 days old is deleted, and its `event_key` is then accepted again.
+  - `test_a5_11`: the downgrade is refused while ManyChat state exists.
+- **Accessibility.** Journey 10 finds no serious or critical accessibility finding in either browser on the ManyChat tab or in its add dialog showing errors.
+- **Provider facts.** Not verified: ManyChat's help center refused automated reading, so the provider rule stays stale ([fact sheet](fact-sheet-021-a5-manychat.md), section 2).
+
+### A6.4 Paymob reads (`26133cb`)
+
+See the [fact sheet](fact-sheet-021-a6-4-paymob-reads.md). The coverage is:
+
+- 35 reader unit cases;
+- 12 lookup and 22 callback integration cases: both arrival orders count once, an account mismatch, test mode, a missing record, a refused key, and a provider failure followed by a retry;
+- the card in English and Arabic;
+- journey 19's step that saves a read key and shows that lookups are off in the stack.
+
+### W7 Kashier gate: blocked on evidence
+
+The owner's test-mode values have not arrived. They were checked for on 2026-12-11 in the conversation, on `main` at `644d9c3` and in the Kashier records, so no W7 code is written. Section 3 of the [Kashier fact sheet](fact-sheet-021-a6-3-kashier.md) needs these values, all still missing:
+
+1. `data.amount` exactly as written in the payment's and in the refund's webhook record, with `event`, `data.status`, `data.currency` and `data.signatureKeys`;
+2. each record's `mode`;
+3. whether the partial refund had a record, and whether its payload carries the payment's `kashierOrderId` and `merchantOrderId` with its own `transactionId`;
+4. the order read's `amount`, `totalCapturedAmount` and `totalRefundedAmount`, and for each entry of `transactions[]` its `operation`, `status` and `amount` and whose `transactionId` it is;
+5. whether the test and live Payment API Keys differ (yes or no, never the keys).
+
+**Consequence.**
+
+- Every verified Kashier success stays `not_posted` with `amount_unit_unconfirmed`.
+- No Kashier revenue evidence intake exists.
+- Payments received while the gate is closed may never be counted.
+
+The planned 123.45 EGP payment and 23.45 EGP refund are a plan, not a result.
+
+At the final head, `test_kashier.py` (11 integration cases) and `test_kashier_contract.py` (94 unit cases) pass:
+
+- `test_a63_03` delivers a signed sale of 125 and a refund of 25, then repeats the sale twice. It finds four `not_posted`/`amount_unit_unconfirmed` diagnostics, no revenue evidence and an empty ledger. The stored rows have no amount column and contain none of the delivery's texts.
+- `test_a63_04` finds nothing posted for test-mode, pending, failed and unsigned events.
+
+## 3. Checks at the final head
+
+The application code of the final head is the code of `c59fb71`. Commits after it change only records and tests. Every check below ran on that code, with the test files of `e961632`.
+
+| Check | Result |
+|---|---|
+| Backend unit suite (`pytest -m "not integration"`), including the OpenAPI snapshot test `test_contract.py` | 1,752 passed in 58 s |
+| `ruff check`, `ruff format --check` | Passed; 483 files already formatted |
+| Integration suite on the disposable PostgreSQL, eight sequential batches, 1,121 cases | First run: 1,106 passed, 13 skipped, 2 failed (below). Both failures were corrected in `e961632`, and their two modules were rerun: 19 passed |
+| Tracker journeys with browsers (`test_tracker_journey.py` with `TRACKING_RUN_BROWSER_TESTS=1`) | 3 passed (the 3 cases that the batch run skipped) |
+| Alembic | One head, `0051_manychat_referrals`; the disposable database is at that head (`alembic heads`, `alembic current`). The upgrade runs in every integration fixture, and the downgrade guards run in their own cases |
+| Ledger deduplication and two-agency isolation | Ran within the integration suite: `test_a5_02`, `test_a5_03`, `test_a5_06` and `test_a5_09`; `test_paymob_reads.py` (both arrival orders count once, account mismatch); `test_acceptance_journey.py` (019-A, two agencies); `test_ledger_persistence.py`; `test_form_references.py` |
+| `npm run api:check` | The contract types match `contracts/openapi.json` |
+| Frontend unit (`vitest run`) | 45 files, 966 passed |
+| `npm run typecheck`, `npm run lint` | Passed |
+| `npm run build`, `npm run build:check` | Built, with Vite's existing notice about chunks larger than 500 kB; the bundle check found no secret, key, token or backend setting |
+| Tracker package (`packages/tracker-js`) | 79 unit cases and 50 browser cases (Chromium and Firefox) passed |
+| Journey 10, accessibility | 22 passed in Chromium, 22 passed in Firefox |
+| Journeys 18 (tracking) and 19 (integrations) | 2 passed in Chromium, 2 passed in Firefox |
+| Journeys 28 (stores, which opens the Payments tab) and 30 (019-A acceptance, which uses the tracker helper) | 4 passed in Chromium, 4 passed in Firefox |
+
+The two failures of the first run:
+
+- `test_data_policy_schema.py::test_migrated_schema_matches_registry` expected 116 tables and found 117. The registry already listed `manychat_referrals` (no registry problem was reported); only the table-count pin had not been updated for `0051`.
+- `test_gohighlevel.py::test_a42_05` searched a text dump of `crm_deals` for the event's value `900`. It found the value inside a stored time (`...57.873900`). The defect is in the test and comes from `main`: any run whose microseconds contain `900` fails it. The dump now leaves out identifiers, times and the keyed deal digest, and the check of the remaining columns is unchanged.
+
+## 4. Security review
+
+The new routes and services were read again for this pull request.
+
+**ManyChat**
+
+- The callback compares the key with every live key in constant time and answers one 401 for every failure, after the gate and the rate limits.
+- The source's routes require an Owner or Admin of the client, and the report requires `client:read`.
+- The key is issued with `secrets.token_urlsafe`, shown once, sealed and never logged. The interface keeps it out of the query cache (`gcTime: 0`, tested).
+- The stored row holds no subscriber data, and the digest is keyed with the application secret.
+
+**Paymob reads**
+
+- The read key is sealed with its own purpose, so it never verifies a callback.
+- A lookup records only through the callback's mapping and the D-070 parent check, under the client's revenue lock.
+
+No defect was found beyond what the tests above cover.
+
+## 5. Not run, skipped or open
+
+- **Live provider checks: none ran.** Nothing was checked against ManyChat, Paymob (reads or callbacks), Kashier test mode, the Stripe or Whop sandboxes, Calendly, Cal.com, Tally, Typeform, ClickFunnels, HighLevel or the Instagram public profiles. The guides are listed in [live-tests-wave-a.md](live-tests-wave-a.md).
+- **Skipped measurement cases (10).** These cases record timings and run only with their flags; none is a functional check:
+  - BV19: 3 cases;
+  - AV16: 3 cases;
+  - T18: 1 case;
+  - W4: 1 case;
+  - W1: 1 case;
+  - the 006/007 review measurement: 1 case.
+- **Mutation.** Only the A5 duplicate check was mutated; no mutation run was made for A6.4.
+- **Other journeys.** Journeys 1 to 9, 11 to 17, 20 to 27 and 29 were not rerun. This batch changes no screen they visit: only journeys 10, 19 and 28 open the Integrations page, and 18 and 30 use the tracker.
+- **ManyChat provider facts** are unverified (section 2), so the A5 gate stays closed.
+- **W7** is not built (section 2).
+- **Migration 0051 is unmerged**, and the native `tracking_sys` stays at its current revision. The planned B2.2 Zid preparation (`codex/spec-021b22-zid`) also names `0051_zid_commerce`; whichever unit merges second renumbers its migration.

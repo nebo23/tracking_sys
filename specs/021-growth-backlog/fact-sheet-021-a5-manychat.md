@@ -90,5 +90,5 @@ Status: built on `codex/spec-021a-wave-a-resumed` (D-143, pull request 55) again
   - a5_11: the downgrade refused while ManyChat state exists.
   - a5_12: no key, event key, reference, token or extra field stored.
 - Mutation: removing the duplicate check of the referral insert makes a5_02 and a5_03 fail; restored.
-- Frontend: six cases in `frontend/tests/unit/features/integrations.test.tsx`; journey 19's ManyChat step in Chromium and Firefox shows the closed gate in the real stack with the setting on; tracker 0.10.0 unit (79) and browser (50) tests.
+- Frontend: six cases in `frontend/tests/unit/features/integrations.test.tsx`; journey 19's ManyChat step in Chromium and Firefox shows the closed gate in the real stack with the setting on; journey 10 finds no serious accessibility finding on the ManyChat tab or its add dialog with errors in either browser; tracker 0.10.0 unit (79) and browser (50) tests.
 - Not verified: anything about ManyChat itself (section 2). The live check waits for the provider rule, the header question and the plan ([live-check guide](../../docs/engineering/live-checks/manychat.md)).
