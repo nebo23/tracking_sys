@@ -40,9 +40,9 @@ from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Request, Response
 from pydantic import Field
-from sqlalchemy.orm import object_session
+from sqlalchemy.orm import Session, object_session
 
-from app.api.dependencies import BrowserDep, RawBody, SessionDep
+from app.api.dependencies import BrowserDep, BrowserTokenDep, RawBody, SessionDep
 from app.api.schemas import ErrorResponse, Input, Output
 from app.models.payments import REASONS
 from app.payments import kashier, stripe, whop
@@ -637,15 +637,18 @@ def replace_paymob_read_key(
 
 # 021-A6.4 (D-138 (3), D-143): look up one Paymob transaction by its ID, or an order's last
 # transaction, with the source's read key, and record it as its verified callback would be. At
-# most 10 lookups per source every 10 minutes.
+# most 10 lookups per source every 10 minutes. The route takes no request transaction: the
+# service authorizes in one transaction, reads Paymob holding no lock and records in another
+# after rechecking the actor and the source (review of PR 55, D-144).
 @router.post(
     SOURCES + "/{source_id}/paymob-lookup",
     response_model=PaymobLookupResult,
     responses={
         409: {
             "model": ErrorResponse,
-            "description": "provider_mismatch, source_inactive, read_key_required or "
-            "read_key_rejected.",
+            "description": "provider_mismatch, source_inactive, read_key_required, "
+            "read_key_rejected or source_changed (the source's read key, region or live "
+            "integration IDs changed while Paymob answered; nothing was recorded).",
         },
         429: {"model": ErrorResponse, "description": "More than 10 lookups in 10 minutes."},
         503: {
@@ -661,26 +664,24 @@ def paymob_lookup(
     data: PaymobLookupInput,
     request: Request,
     background: BackgroundTasks,
-    session: SessionDep,
-    browser: BrowserDep,
+    session_token: BrowserTokenDep,
 ) -> PaymobLookupResult:
-    if (data.transaction_id is None) == (data.order_id is None):
-        raise ValueError("Give a transaction ID or an order ID.")
     state = request.app.state
     result = PaymobLookup(
-        session,
-        browser.user.id,
+        state.engine,
         state.settings,
         state.security_engine,
         getattr(state, "paymob_transport", None),
     ).run(
+        session_token,
         agency_id,
         client_id,
         source_id,
         transaction_id=data.transaction_id,
         order_id=data.order_id,
     )
-    deferred = is_behind(session, agency_id, client_id)
+    with Session(state.engine) as session:
+        deferred = is_behind(session, agency_id, client_id)
     if deferred:
         background.add_task(run_catch_up, state.engine, agency_id, client_id)
     return PaymobLookupResult(

@@ -28549,7 +28549,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description provider_mismatch, source_inactive, read_key_required or read_key_rejected. */
+            /** @description provider_mismatch, source_inactive, read_key_required, read_key_rejected or source_changed (the source's read key, region or live integration IDs changed while Paymob answered; nothing was recorded). */
             409: {
                 headers: {
                     [name: string]: unknown;

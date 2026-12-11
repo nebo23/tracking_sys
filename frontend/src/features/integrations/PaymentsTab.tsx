@@ -260,6 +260,7 @@ const lookupErrors = {
   provider_unavailable: 'integrations.paymob.lookup.error.provider',
   rate_limited: 'integrations.paymob.lookup.error.often',
   source_inactive: 'integrations.paymob.lookup.error.inactive',
+  source_changed: 'integrations.paymob.lookup.error.changed',
 } as const;
 
 /** Saves or replaces the read key that lookups use; it is sealed apart from the HMAC secret and never shown again. */

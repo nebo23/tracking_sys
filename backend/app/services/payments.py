@@ -40,7 +40,7 @@ verified callback of the same transaction: one mapping, one evidence key, the D-
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Literal
 from uuid import UUID, uuid4
@@ -1224,26 +1224,74 @@ class LookedUp:
     reason: str | None
 
 
+@dataclass(frozen=True)
+class _LookupPlan:
+    """What a lookup was authorized against in its first transaction. The second transaction
+    compares it with the current state before anything is recorded."""
+
+    user_id: UUID
+    membership_id: UUID
+    region: str
+    live_integration_ids: tuple[int, ...]
+    read_key_id: UUID
+    key: str = field(repr=False)
+
+
+# The current read key of a source: its secret row ID and, with `open_key`, the key itself.
+# A replaced read key retires at once, so at most one is live.
+def _read_key(
+    session: Session, settings: Settings, source: PaymentSource, now: datetime, open_key: bool
+) -> tuple[UUID, str] | None:
+    row = session.scalar(
+        select(PaymentSourceSecret)
+        .where(
+            PaymentSourceSecret.source_id == source.id,
+            PaymentSourceSecret.purpose == "read",
+            (PaymentSourceSecret.retires_at.is_(None)) | (PaymentSourceSecret.retires_at > now),
+        )
+        .order_by(PaymentSourceSecret.version.desc())
+        .limit(1)
+        .execution_options(populate_existing=True)
+    )
+    if row is None:
+        return None
+    if not open_key:
+        return row.id, ""
+    sealed = SealedSecret(row.kek_id, row.wrap_nonce, row.wrapped_dek, row.nonce, row.ciphertext)
+    return row.id, open_secret(
+        require_token_keys(settings), sealed, _context(source, row.id, row.version, "read")
+    )
+
+
 # 021-A6.4 (D-138 (3), D-143): look up one Paymob transaction, by its ID or as an order's last
 # transaction, with a source's sealed read key, and record it exactly as a verified callback of
 # that transaction (one mapping, one evidence key, the D-070 parent rule). Owners and Admins only,
-# at most LOOKUP_LIMIT per source every LOOKUP_PERIOD seconds. The reads happen before the revenue
-# lock. A refused key answers 409 and an outage 503, and neither stores anything, so a retry
-# counts the transaction once. A completed lookup is audited; it leaves no callback diagnostic.
-class PaymobLookup(TenancyService):
+# at most LOOKUP_LIMIT per source every LOOKUP_PERIOD seconds.
+#
+# No lock is held while Paymob answers (review of PR 55, D-144), as for the connector callback
+# (D-049): the browser session and the lookup are authorized in a first transaction, which
+# commits; Paymob is read outside any transaction; a second transaction authenticates the
+# session again, takes the agency lock that every change of a membership, client, source or key
+# takes, and requires the same actor and membership with the Owner or Admin role, the active
+# client and source, and the same read key, region and declared live integration IDs. Otherwise
+# Paymob's answer is discarded: a lost permission answers 403, a disabled source 409
+# source_inactive and any other change 409 source_changed, and nothing is recorded or audited.
+# A refused key answers 409 and an outage 503, and neither stores anything, so a retry counts the
+# transaction once. A completed lookup is audited; it leaves no callback diagnostic.
+class PaymobLookup:
     def __init__(
         self,
-        session: Session,
-        actor_user_id: UUID,
+        engine: Engine,
         settings: Settings,
         security_engine: Engine,
         transport: stripe.Transport | None = None,
     ) -> None:
-        super().__init__(session, actor_user_id)
-        self.settings, self.security_engine, self.transport = settings, security_engine, transport
+        self.engine, self.settings, self.security_engine = engine, settings, security_engine
+        self.transport = transport
 
     def run(
         self,
+        session_token: str,
         agency_id: UUID,
         client_id: UUID,
         source_id: UUID,
@@ -1251,34 +1299,56 @@ class PaymobLookup(TenancyService):
         transaction_id: str | None = None,
         order_id: str | None = None,
     ) -> LookedUp:
-        from app.services.auth import enforce_rate_limit
+        with Session(self.engine, expire_on_commit=False) as session, session.begin():
+            plan = self._authorize(
+                session, session_token, agency_id, client_id, source_id, transaction_id, order_id
+            )
+        reader = paymob_reads.PaymobReader(plan.key, transport=self.transport)
+        try:
+            found = reader.lookup(transaction_id=transaction_id, order_id=order_id)
+        except stripe.ReadRefused:
+            raise PaymentError("read_key_rejected", 409) from None
+        except stripe.ReadUnavailable:
+            raise PaymentError("provider_unavailable", 503) from None
+        with Session(self.engine, expire_on_commit=False) as session, session.begin():
+            return self._record(
+                session, session_token, plan, agency_id, client_id, source_id, found
+            )
 
-        self._manager(agency_id, write=True)
-        self.get_client(agency_id, client_id)
+    # The first transaction: every refusal that needs no call to Paymob, in the documented order,
+    # and the rate limit. It takes no agency, source or revenue lock and writes nothing.
+    def _authorize(
+        self,
+        session: Session,
+        session_token: str,
+        agency_id: UUID,
+        client_id: UUID,
+        source_id: UUID,
+        transaction_id: str | None,
+        order_id: str | None,
+    ) -> _LookupPlan:
+        from app.services.auth import AuthService, enforce_rate_limit
+
+        user, _ = AuthService(session, self.settings).authenticate(session_token)
         if (transaction_id is None) == (order_id is None):
             raise ValueError("Give a transaction ID or an order ID.")
+        tenancy = TenancyService(session, user.id)
+        member = tenancy._manager(agency_id)
+        tenancy.get_client(agency_id, client_id)
         if any(
             value is not None and not paymob_reads.IDENTIFIER.fullmatch(value)
             for value in (transaction_id, order_id)
         ):
             raise ValueError("A Paymob ID is 1 to 19 digits.")
-        source = self.session.scalar(
-            select(PaymentSource).where(
-                PaymentSource.agency_id == agency_id,
-                PaymentSource.client_id == client_id,
-                PaymentSource.id == source_id,
-            )
-        )
-        if source is None:
-            raise AccessDenied()
+        source = self._source(session, agency_id, client_id, source_id)
         if source.provider != "paymob":
             raise PaymentError("provider_mismatch", 409)
         if source.status != "active":
             raise PaymentError("source_inactive", 409)
-        now = self.session.scalar(select(func.clock_timestamp()))
+        now = session.scalar(select(func.clock_timestamp()))
         require_paymob_reads(self.settings, now.date())
-        keys = live_secrets(self.session, self.settings, source, now, "read")
-        if not keys:
+        key = _read_key(session, self.settings, source, now, open_key=True)
+        if key is None:
             raise PaymentError("read_key_required", 409)
         enforce_rate_limit(
             self.security_engine,
@@ -1288,14 +1358,51 @@ class PaymobLookup(TenancyService):
             limit=LOOKUP_LIMIT,
             period=LOOKUP_PERIOD,
         )
-        reader = paymob_reads.PaymobReader(keys[0], transport=self.transport)
-        try:
-            found = reader.lookup(transaction_id=transaction_id, order_id=order_id)
-        except stripe.ReadRefused:
-            raise PaymentError("read_key_rejected", 409) from None
-        except stripe.ReadUnavailable:
-            raise PaymentError("provider_unavailable", 503) from None
-        received = lock_revenue(self.session, client_id)
+        return _LookupPlan(
+            user.id,
+            member.id,
+            source.region,
+            tuple(sorted(source.live_integration_ids)),
+            key[0],
+            key[1],
+        )
+
+    # The second transaction: the rechecks under the agency lock, then the record under the
+    # client's revenue lock (agency before revenue, the order every other path takes).
+    def _record(
+        self,
+        session: Session,
+        session_token: str,
+        plan: _LookupPlan,
+        agency_id: UUID,
+        client_id: UUID,
+        source_id: UUID,
+        found: paymob_reads.Lookup,
+    ) -> LookedUp:
+        from app.services.auth import AuthService
+
+        user, _ = AuthService(session, self.settings).authenticate(session_token)
+        if user.id != plan.user_id:
+            raise AccessDenied()
+        tenancy = TenancyService(session, user.id)
+        member = tenancy._manager(agency_id, write=True)
+        if member.id != plan.membership_id:
+            raise AccessDenied()
+        tenancy.get_client(agency_id, client_id)
+        source = self._source(session, agency_id, client_id, source_id)
+        if source.status != "active":
+            raise PaymentError("source_inactive", 409)
+        now = session.scalar(select(func.clock_timestamp()))
+        require_paymob_reads(self.settings, now.date())
+        key = _read_key(session, self.settings, source, now, open_key=False)
+        if (
+            key is None
+            or key[0] != plan.read_key_id
+            or source.region != plan.region
+            or tuple(sorted(source.live_integration_ids)) != plan.live_integration_ids
+        ):
+            raise PaymentError("source_changed", 409)
+        received = lock_revenue(session, client_id)
         result = LookedUp(False, None, None, None)
         if found.mismatch:
             result = LookedUp(True, None, "unmapped", "account_mismatch")
@@ -1305,9 +1412,28 @@ class PaymobLookup(TenancyService):
                 source.region,
                 live_integrations=source.live_integration_ids,
             )
-            mapped = _record_paymob(self.session, source, mapped, received)
+            mapped = _record_paymob(session, source, mapped, received)
             kind = None if mapped.posting is None else mapped.posting.kind.value
             result = LookedUp(True, kind, mapped.outcome, mapped.reason)
-        self._audit(agency_id, "payment_source.reconciled", "payment_source", source.id, client_id)
-        self.session.flush()
+        tenancy._audit(
+            agency_id, "payment_source.reconciled", "payment_source", source.id, client_id
+        )
+        session.flush()
         return result
+
+    @staticmethod
+    def _source(
+        session: Session, agency_id: UUID, client_id: UUID, source_id: UUID
+    ) -> PaymentSource:
+        source = session.scalar(
+            select(PaymentSource)
+            .where(
+                PaymentSource.agency_id == agency_id,
+                PaymentSource.client_id == client_id,
+                PaymentSource.id == source_id,
+            )
+            .execution_options(populate_existing=True)
+        )
+        if source is None:
+            raise AccessDenied()
+        return source

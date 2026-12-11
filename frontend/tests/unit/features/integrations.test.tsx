@@ -370,6 +370,7 @@ describe('a Paymob lookup (021-A6.4)', () => {
     ['payments_unavailable', 503, 'Paymob lookups are not available on this workspace.'],
     ['read_key_required', 409, 'Save a read key for this source first.'],
     ['source_inactive', 409, 'Turn the source on before looking up a payment.'],
+    ['source_changed', 409, 'The source changed while Paymob was answering, so nothing was recorded. Look the payment up again.'],
   ])('explains a refused lookup (%s) in the dialog', async (code, status, sentence) => {
     fakeApi(serving({ [`GET ${base}/payment-sources`]: json(200, [withKey]), [lookup]: refused(status, code) }));
     const user = userEvent.setup();

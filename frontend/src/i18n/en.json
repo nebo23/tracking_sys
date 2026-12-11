@@ -1406,6 +1406,7 @@
   "integrations.paymob.lookup.error.provider": "Paymob did not answer. Try again in a few minutes; nothing was recorded.",
   "integrations.paymob.lookup.error.often": "This source can be looked up 10 times every 10 minutes. Try again later.",
   "integrations.paymob.lookup.error.inactive": "Turn the source on before looking up a payment.",
+  "integrations.paymob.lookup.error.changed": "The source changed while Paymob was answering, so nothing was recorded. Look the payment up again.",
   "integrations.paymob.lookup.result.missingTitle": "Not found",
   "integrations.paymob.lookup.result.missing": "Paymob has no transaction with that ID for this merchant.",
   "integrations.paymob.lookup.result.storedTitle": "Recorded",

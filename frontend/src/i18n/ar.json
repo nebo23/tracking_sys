@@ -1406,6 +1406,7 @@
   "integrations.paymob.lookup.error.provider": "لم يُجب Paymob. حاول مرة أخرى بعد دقائق؛ لم يُسجَّل شيء.",
   "integrations.paymob.lookup.error.often": "يمكن الاستعلام عن هذا المصدر 10 مرات كل 10 دقائق. حاول لاحقًا.",
   "integrations.paymob.lookup.error.inactive": "شغّل المصدر قبل الاستعلام عن دفعة.",
+  "integrations.paymob.lookup.error.changed": "تغيّر المصدر بينما كان Paymob يُجيب، فلم يُسجَّل شيء. استعلم عن الدفعة مرة أخرى.",
   "integrations.paymob.lookup.result.missingTitle": "غير موجودة",
   "integrations.paymob.lookup.result.missing": "لا توجد لدى Paymob معاملة بهذا المعرّف لهذا التاجر.",
   "integrations.paymob.lookup.result.storedTitle": "سُجّلت",

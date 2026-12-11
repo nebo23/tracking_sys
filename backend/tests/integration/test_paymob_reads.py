@@ -10,6 +10,7 @@ of tests/paymob_callbacks.py; no case contacts Paymob.
 
 import dataclasses
 import logging
+import threading
 from datetime import date
 from types import SimpleNamespace
 
@@ -489,3 +490,164 @@ def test_a64_12_the_read_key_signs_nothing_and_nothing_leaks(reads, caplog):
     for text in texts:
         for value in (READ_KEY, TOKEN, *FORBIDDEN):
             assert value not in text, value
+
+
+class _Paused:
+    """The synthetic API, whose first transaction read waits until the test releases it."""
+
+    def __init__(self, fake):
+        self.fake, self.reached, self.release = fake, threading.Event(), threading.Event()
+
+    def __call__(self, method, url, headers, body):
+        if "/api/acceptance/transactions/" in url and not self.reached.is_set():
+            self.reached.set()
+            assert self.release.wait(60)
+        return self.fake(method, url, headers, body)
+
+
+def _while_paymob_answers(reads, actor, change):
+    """Look a live sale up as `actor`; while Paymob holds its answer, run `change` and note
+    whether the lookup was still waiting when it returned. Clients are made beforehand, in this
+    thread; the event is released and the thread joined whatever happens."""
+    paid = sale()
+    reads.fake.add(paid)
+    client = reads.browser(actor)
+    paused = _Paused(reads.fake)
+    client.app.state.paymob_transport = paused
+    path = reads.sources() + f"/{reads.source['id']}/paymob-lookup"
+    answers = {}
+
+    def look_up():
+        answers["lookup"] = client.post(path, json={"transaction_id": str(paid["id"])})
+
+    worker = threading.Thread(target=look_up, name="paused-lookup")
+    worker.start()
+    try:
+        assert paused.reached.wait(60)
+        changed = change()
+        waiting = worker.is_alive()
+    finally:
+        paused.release.set()
+        worker.join(60)
+    assert not worker.is_alive()
+    client.app.state.paymob_transport = reads.fake
+    return paid, answers["lookup"], changed, waiting
+
+
+# Review of PR 55 at 910f2e8: the lookup held the agency row FOR UPDATE (and the actor's user and
+# session rows) while Paymob answered. Now nothing is locked while Paymob answers, so another
+# change of the agency, by another manager or by the same Owner in a second session, finishes at
+# once instead of failing after the lock timeout; the lookup then records as before.
+@pytest.mark.parametrize("mutator", ["admin", "owner_a_second_session"])
+def test_a64_13_an_unrelated_change_finishes_while_paymob_answers(reads, mutator):
+    w = reads.w
+    name, settings = ("admin", None) if mutator == "admin" else ("owner_a", reads.config)
+    other = reads.browser(name, settings)
+
+    def rename():
+        return other.patch(f"/agencies/{w.a}/clients/{w.a2}", json={"name": "Renamed meanwhile"})
+
+    paid, looked_up, renamed, waiting = _while_paymob_answers(reads, "owner_a", rename)
+    assert renamed.status_code == 200, renamed.text
+    assert waiting
+    assert renamed.json()["name"] == "Renamed meanwhile"
+    assert _result(looked_up) == {
+        "found": True,
+        "kind": "sale",
+        "outcome": "stored",
+        "reason": None,
+    }
+    assert [row.operation_id for row in reads.evidence()] == [str(paid["id"])]
+    assert _egp(reads.revenue()) == ("1000.00", "0.00", "1000.00")
+    assert reads.audits("payment_source.reconciled") == 1
+
+
+# A change made while Paymob answers discards the answer: the second transaction rechecks the
+# session, the Owner or Admin role, the active client, the active source, the read key's version
+# and the declared live integration IDs under the agency lock. Nothing is recorded or audited,
+# and a later lookup records the same sale once.
+CHANGES = {
+    "source_disabled": (
+        lambda r: r.browser().patch(_source_path(r), json={"status": "disabled"}),
+        (409, {"error": "source_inactive"}),
+        lambda r: r.browser().patch(_source_path(r), json={"status": "active"}),
+    ),
+    "live_ids_changed": (
+        lambda r: r.browser().patch(
+            _source_path(r), json={"live_integration_ids": [LIVE_INTEGRATION, LIVE_INTEGRATION + 1]}
+        ),
+        (409, {"error": "source_changed"}),
+        None,
+    ),
+    "read_key_replaced": (
+        lambda r: r.save_key(r.source, OTHER_READ_KEY),
+        (409, {"error": "source_changed"}),
+        lambda r: setattr(r.fake, "key", OTHER_READ_KEY),
+    ),
+    "role_lowered": (
+        lambda r: r.browser().patch(
+            f"/agencies/{r.w.a}/members/{r.w.admin}", json={"role": "analyst"}
+        ),
+        (403, {"error": "access_denied"}),
+        lambda r: r.browser().patch(
+            f"/agencies/{r.w.a}/members/{r.w.admin}", json={"role": "admin"}
+        ),
+    ),
+    "client_archived": (
+        lambda r: r.browser().patch(
+            f"/agencies/{r.w.a}/clients/{r.w.a1}", json={"status": "archived"}
+        ),
+        (403, {"error": "access_denied"}),
+        lambda r: r.browser().patch(
+            f"/agencies/{r.w.a}/clients/{r.w.a1}", json={"status": "active"}
+        ),
+    ),
+}
+
+
+def _source_path(reads):
+    return reads.sources() + f"/{reads.source['id']}"
+
+
+@pytest.mark.parametrize("case", sorted(CHANGES))
+def test_a64_14_a_change_while_paymob_answers_discards_its_answer(reads, case):
+    change, refused, restore = CHANGES[case]
+    reads.browser()
+    paid, looked_up, changed, waiting = _while_paymob_answers(reads, "admin", lambda: change(reads))
+    assert changed.status_code in (200, 204), changed.text
+    assert waiting
+    assert (looked_up.status_code, looked_up.json()) == refused
+    assert reads.evidence() == [] and reads.diagnostics() == []
+    assert reads.audits("payment_source.reconciled") == 0
+    if restore is not None:
+        restored = restore(reads)
+        assert restored is None or restored.status_code in (200, 204), restored.text
+    # The revenue page of a restored client still counts nothing.
+    assert reads.revenue()["verified"]["totals"] == []
+    again = reads.lookup(reads.source, transaction_id=str(paid["id"]))
+    assert _result(again) == {"found": True, "kind": "sale", "outcome": "stored", "reason": None}
+    assert [row.operation_id for row in reads.evidence()] == [str(paid["id"])]
+    assert _egp(reads.revenue()) == ("1000.00", "0.00", "1000.00")
+    assert reads.audits("payment_source.reconciled") == 1
+
+
+# The lookup route authenticates in its own transaction instead of the request's, with the same
+# browser checks: a session cookie, no Authorization header, an allowed Origin and the CSRF token.
+def test_a64_15_the_lookup_route_keeps_the_browser_checks(reads):
+    paid = sale()
+    reads.fake.add(paid)
+    path = reads.sources() + f"/{reads.source['id']}/paymob-lookup"
+    body = {"transaction_id": str(paid["id"])}
+    anonymous = reads.api.new_client(reads.config)
+    response = anonymous.post(path, json=body)
+    assert (response.status_code, response.json()) == (401, {"error": "authentication_required"})
+    client = reads.browser()
+    for headers, expected in (
+        ({"X-CSRF-Token": "not-the-session-token"}, (403, {"error": "csrf_failed"})),
+        ({"Origin": "https://elsewhere.example"}, (403, {"error": "origin_not_allowed"})),
+        ({"Authorization": "Bearer synthetic"}, (401, {"error": "authentication_required"})),
+    ):
+        response = client.post(path, json=body, headers=headers)
+        assert (response.status_code, response.json()) == expected, headers
+    assert reads.fake.paths() == [] and reads.evidence() == []
+    assert _result(client.post(path, json=body))["outcome"] == "stored"

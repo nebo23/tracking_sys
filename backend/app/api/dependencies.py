@@ -80,6 +80,18 @@ def browser_identity(
         ),
     ] = None,
 ) -> BrowserIdentity:
+    raw = _browser_token(request)
+    user, item = AuthService(session, request.app.state.settings).authenticate(raw)
+    return BrowserIdentity(user, item, raw)
+
+
+# Route parameter alias for browser-only routes; it shares the request's SessionDep.
+BrowserDep = Annotated[BrowserIdentity, Depends(browser_identity)]
+
+
+# The browser checks that need no database: one session cookie and no Authorization header; for
+# a mutation, an allowed Origin and the session-bound X-CSRF-Token. Returns the raw cookie token.
+def _browser_token(request: Request) -> str:
     settings = request.app.state.settings
     raw = request.cookies.get(settings.cookie_name)
     if not raw or request.headers.get("authorization"):
@@ -89,12 +101,33 @@ def browser_identity(
         submitted = request.headers.get("x-csrf-token", "")
         if not hmac.compare_digest(submitted, csrf_token(settings, raw)):
             raise AuthError("csrf_failed", 403)
-    user, item = AuthService(session, settings).authenticate(raw)
-    return BrowserIdentity(user, item, raw)
+    return raw
 
 
-# Route parameter alias for browser-only routes; it shares the request's SessionDep.
-BrowserDep = Annotated[BrowserIdentity, Depends(browser_identity)]
+# A browser route that calls a provider (021-A6.4 Paymob lookups; review of PR 55, D-144) must
+# hold no lock while the provider answers, so it does not use the request's SessionDep. This
+# dependency applies the same cookie, Origin and CSRF checks and documents the same inputs as
+# browser_identity, and returns the raw cookie token; the route's service authenticates it in
+# each of its own transactions, as the connector callback does (D-049).
+def browser_token(
+    request: Request,
+    _development_cookie: Annotated[str | None, Depends(cookie_scheme)] = None,
+    _secure_cookie: Annotated[str | None, Depends(secure_cookie_scheme)] = None,
+    _origin: Annotated[
+        str | None, Header(alias="Origin", description="Required for mutations.")
+    ] = None,
+    _csrf: Annotated[
+        str | None,
+        Header(
+            alias="X-CSRF-Token",
+            description="Session-bound token from login or /auth/me; required for mutations.",
+        ),
+    ] = None,
+) -> str:
+    return _browser_token(request)
+
+
+BrowserTokenDep = Annotated[str, Depends(browser_token)]
 
 
 # Resolve the principal for client read routes. An Authorization header selects a service key,
