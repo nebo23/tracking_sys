@@ -322,6 +322,8 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     await answerAtProvider(page, { provider: 'synthetic_calendly', account, label: 'Olive calls' });
     await page.getByRole('region', { name: 'Calendly bookings' }).getByRole('button', { name: 'Connect Calendly' }).click();
     const connect = page.getByRole('dialog', { name: 'Connect an account' });
+    // The dialog lists the providers first; continuing before the list arrives sends nothing.
+    await expect(connect.getByRole('radio', { name: /^Sample Calendly/ })).toBeChecked();
     await connect.getByRole('button', { name: 'Continue to the provider' }).click();
     await expect(page).toHaveURL(/\/integrations\?tab=bookings/);
     await page.getByRole('region', { name: 'Calendly bookings' }).getByRole('button', { name: 'Receive Calendly bookings' }).click();
@@ -373,6 +375,8 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     const typeformCard = page.getByRole('region', { name: 'Typeform forms' });
     await typeformCard.getByRole('button', { name: 'Connect Typeform' }).click();
     const connect = page.getByRole('dialog', { name: 'Connect an account' });
+    // The dialog lists the providers first; continuing before the list arrives sends nothing.
+    await expect(connect.getByRole('radio', { name: /^Sample Typeform/ })).toBeChecked();
     await connect.getByRole('button', { name: 'Continue to the provider' }).click();
     await expect(page).toHaveURL(/\/integrations\?tab=forms/);
     await page.getByRole('region', { name: 'Typeform forms' }).getByRole('button', { name: 'Add a Typeform form' }).click();
@@ -437,6 +441,8 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     await answerAtProvider(page, { provider: 'synthetic_gohighlevel', account: location, label: 'Olive sales' });
     await page.getByRole('region', { name: 'HighLevel CRM' }).getByRole('button', { name: 'Connect HighLevel' }).click();
     const connect = page.getByRole('dialog', { name: 'Connect an account' });
+    // The dialog lists the providers first; continuing before the list arrives sends nothing.
+    await expect(connect.getByRole('radio', { name: /^Sample HighLevel/ })).toBeChecked();
     await connect.getByRole('button', { name: 'Continue to the provider' }).click();
     await expect(page).toHaveURL(/\/integrations\?tab=bookings/);
     await page.getByRole('region', { name: 'HighLevel CRM' }).getByRole('button', { name: 'Receive HighLevel events' }).click();
