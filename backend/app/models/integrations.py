@@ -52,6 +52,8 @@ KINDS = (
     "clickfunnels",
     "calendly",
     "gohighlevel",
+    # 021-A5 (0051): a ManyChat flow's External Request, keyed by the source's own key.
+    "manychat",
 )
 # The kinds whose deliveries are bookings (015-D; Calendly from 021-A4.1, 0042; HighLevel
 # appointments from 021-A4.2, 0043).
@@ -261,6 +263,42 @@ class IntegrationDelivery(Base):
     reason: Mapped[str | None] = mapped_column(String(32))
     # 021-A3.1 (WA-1): which form of a Tally body matched its signature.
     signature_basis: Mapped[str | None] = mapped_column(String(16))
+
+
+# One referral of a ManyChat source (021-A5, D-138 (3), D-143): a keyed digest of the flow's
+# event_key, unique per source, which makes every repeat of that key a duplicate for as long
+# as the row is kept, the receipt time and only the flow, campaign, content and ad ID that the
+# flow sent. No subscriber, contact, message or token, and never a person (D-068). Deleted
+# 395 days after receipt (WA-12).
+# SELECT received_at, flow, campaign, content, ad_id FROM public.manychat_referrals
+# WHERE client_id = '00000000-0000-0000-0000-000000000003'::uuid
+# ORDER BY received_at DESC LIMIT 100;
+class ManychatReferral(Base):
+    __tablename__ = "manychat_referrals"
+    __table_args__ = (
+        ForeignKeyConstraint(*SOURCE_FK),
+        UniqueConstraint("source_id", "event_digest", name="uq_manychat_referrals_event"),
+        Index("ix_manychat_referrals_client_received", "client_id", "received_at"),
+        Index("ix_manychat_referrals_received_at", "received_at"),
+        CheckConstraint("event_digest ~ '^[0-9a-f]{64}$'", name="valid_digest"),
+        CheckConstraint(
+            "(flow IS NULL OR length(flow) BETWEEN 1 AND 100) "
+            "AND (campaign IS NULL OR length(campaign) BETWEEN 1 AND 100) "
+            "AND (content IS NULL OR length(content) BETWEEN 1 AND 100)",
+            name="valid_labels",
+        ),
+        CheckConstraint("ad_id IS NULL OR ad_id ~ '^[1-9][0-9]{0,31}$'", name="valid_ad_id"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    agency_id: Mapped[UUID] = mapped_column(Uuid)
+    client_id: Mapped[UUID] = mapped_column(Uuid)
+    source_id: Mapped[UUID] = mapped_column(Uuid)
+    event_digest: Mapped[str] = mapped_column(String(64))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    flow: Mapped[str | None] = mapped_column(String(100))
+    campaign: Mapped[str | None] = mapped_column(String(100))
+    content: Mapped[str | None] = mapped_column(String(100))
+    ad_id: Mapped[str | None] = mapped_column(String(32))
 
 
 # One booking chain of one source of one client, with the state derived from its events. The

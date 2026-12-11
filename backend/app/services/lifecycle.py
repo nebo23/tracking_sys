@@ -95,6 +95,7 @@ from app.models import (
     IntegrationDelivery,
     IntegrationSourceSecret,
     MailOutbox,
+    ManychatReferral,
     OAuthTransaction,
     PasswordCredential,
     PaymentCallbackDiagnostic,
@@ -285,6 +286,12 @@ def targets(settings: LifecycleSettings) -> tuple[Target, ...]:
     def whatsapp_messages(cutoff: datetime) -> ColumnElement[bool]:
         return WhatsappMessage.received_at < before(
             settings.whatsapp_message_retention_days, cutoff
+        )
+
+    # 021-A5 (WA-12, D-138 (3)): ManyChat referrals 395 days after receipt.
+    def manychat_referrals(cutoff: datetime) -> ColumnElement[bool]:
+        return ManychatReferral.received_at < before(
+            settings.manychat_referral_retention_days, cutoff
         )
 
     # 021-B1.1 (D-118, provisional under Q-012): store transaction facts 395 days after their
@@ -517,6 +524,7 @@ def targets(settings: LifecycleSettings) -> tuple[Target, ...]:
         Target("bookings", Booking, Booking.id, bookings),
         Target("crm_deals", CrmDeal, CrmDeal.id, deals),
         Target("whatsapp_messages", WhatsappMessage, WhatsappMessage.id, whatsapp_messages),
+        Target("manychat_referrals", ManychatReferral, ManychatReferral.id, manychat_referrals),
         Target(
             "commerce_transactions",
             CommerceTransaction,

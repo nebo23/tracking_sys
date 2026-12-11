@@ -110,6 +110,9 @@ VERIFIED_021B21 = date(2026, 12, 8)
 REVIEW_021B21 = date(2027, 6, 6)
 # Specification 021-A6.4 Paymob reads (D-143) and the annual review it sets.
 VERIFIED_021A64 = date(2026, 12, 11)
+# 021-A5: the date the ManyChat facts were last sought; the rule stays stale (no review date)
+# because the External Request article could not be read (fact sheet section 2).
+READ_021A5 = date(2026, 12, 11)
 REVIEW_021A64 = date(2027, 12, 11)
 
 RULES: tuple[ProviderRule, ...] = (
@@ -443,6 +446,27 @@ RULES: tuple[ProviderRule, ...] = (
         VERIFIED_021A33,
         RuleStatus.CURRENT,
         REVIEW_021A33,
+    ),
+    ProviderRule(
+        "manychat",
+        "manychat.external_request",
+        "manychat.referral",
+        "One referral per event_key: a keyed digest of it, the receipt time and only the flow, "
+        "campaign, content and ad ID the flow sends, 395 days (WA-12); delivery rows 30 days "
+        "(D-068 E9); a lead only through a one-time form reference (021-A3.0); no subscriber, "
+        "contact field, message or token",
+        "Workspace deletion (017); the source is disabled to stop intake; subject erasure "
+        "deletes the lead event",
+        "The flow's External Request (POST, JSON) with the source's key in X-Connect-Key, "
+        "compared in constant time, over HTTPS (020); unsigned, so the source is a custom "
+        "sender and never proof that Meta originated the event",
+        "The client's own ManyChat flows; no API token and no outbound call; a referral is "
+        "never revenue and never a person (D-068); External Request needs a paid ManyChat plan "
+        "(spending, asked separately)",
+        ("fact-sheet-021-a5-manychat sections 1 to 3",),
+        "021-A5, 020",
+        READ_021A5,
+        STALE,
     ),
     ProviderRule(
         "calendly",

@@ -117,7 +117,7 @@ def test_destroying_a_reference_removes_the_ciphertext():
 def test_connector_rules_block_their_features_until_reverified():
     today = date(2026, 11, 4)
     connector_rules = [rule for rule in providers.RULES if rule.provider != "google"]
-    assert len(connector_rules) == 35
+    assert len(connector_rules) == 36
     # Specification 010-C (D-055) re-verified the Meta platform data and Instagram Login rows,
     # 011-C (D-060) the two YouTube rows, and 014-D (D-064) the Meta Conversions API row and the
     # new Meta Marketing API row, and 015-B (D-067) the payment processor row and the new Paymob
@@ -129,6 +129,8 @@ def test_connector_rules_block_their_features_until_reverified():
     # WA-9) the Kashier row, and 021-B1.2 (D-127 WB-1) the two WooCommerce rows, and 021-B2.1
     # (D-127 WB-3, D-141 (4)) the two Salla rows, and 021-A6.4 (D-138 (3), D-143) the Paymob
     # reads row; every other connector row stays stale and blocking until its own specification.
+    # 021-A5 (D-138 (3), D-143) added the ManyChat External Request row, which stays stale until
+    # ManyChat's article is read.
     reviews = {
         "meta.platform_data": (date(2026, 11, 17), date(2027, 11, 17)),
         "instagram.login_api": (date(2026, 11, 17), date(2027, 11, 17)),

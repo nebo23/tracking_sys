@@ -2776,6 +2776,23 @@ export interface paths {
         patch: operations["update_integration_source_agencies__agency_id__clients__client_id__integration_sources__source_id__patch"];
         trace?: never;
     };
+    "/agencies/{agency_id}/clients/{client_id}/manychat/referrals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Manychat Referrals */
+        get: operations["read_manychat_referrals_agencies__agency_id__clients__client_id__manychat_referrals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agencies/{agency_id}/clients/{client_id}/bookings": {
         parameters: {
             query?: never;
@@ -2924,6 +2941,23 @@ export interface paths {
         put?: never;
         /** Clickfunnels Callback */
         post: operations["clickfunnels_callback_integrations_clickfunnels__public_key__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/manychat/{public_key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Manychat Callback */
+        post: operations["manychat_callback_integrations_manychat__public_key__post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6419,6 +6453,38 @@ export interface components {
             password: string;
             agreements?: components["schemas"]["AgreementAcceptance"] | null;
         };
+        /** ManychatReferralGroup */
+        ManychatReferralGroup: {
+            /** Flow */
+            flow: string | null;
+            /** Campaign */
+            campaign: string | null;
+            /** Content */
+            content: string | null;
+            /** Ad Id */
+            ad_id: string | null;
+            /** Referrals */
+            referrals: number;
+        };
+        /** ManychatReferralReport */
+        ManychatReferralReport: {
+            /**
+             * Since
+             * Format: date
+             */
+            since: string;
+            /**
+             * Until
+             * Format: date
+             */
+            until: string;
+            /** Total */
+            total: number;
+            /** Groups */
+            groups: components["schemas"]["ManychatReferralGroup"][];
+            /** Truncated */
+            truncated: boolean;
+        };
         /** MemberClientGrant */
         MemberClientGrant: {
             /**
@@ -9601,7 +9667,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "cal_com" | "signed_webhook" | "tally" | "typeform" | "clickfunnels" | "calendly" | "gohighlevel";
+            kind: "cal_com" | "signed_webhook" | "tally" | "typeform" | "clickfunnels" | "calendly" | "gohighlevel" | "manychat";
             /** Name */
             name: string;
             /** Secret */
@@ -18391,7 +18457,7 @@ export interface operations {
                      * Destination
                      * @enum {string}
                      */
-                    destination: "tally" | "typeform" | "cal_com" | "clickfunnels";
+                    destination: "tally" | "typeform" | "cal_com" | "clickfunnels" | "manychat";
                 };
                 "text/plain": {
                     /** Subject Token */
@@ -18400,7 +18466,7 @@ export interface operations {
                      * Destination
                      * @enum {string}
                      */
-                    destination: "tally" | "typeform" | "cal_com" | "clickfunnels";
+                    destination: "tally" | "typeform" | "cal_com" | "clickfunnels" | "manychat";
                 };
             };
         };
@@ -29765,6 +29831,104 @@ export interface operations {
             };
         };
     };
+    read_manychat_referrals_agencies__agency_id__clients__client_id__manychat_referrals_get: {
+        parameters: {
+            query?: {
+                since?: string | null;
+                until?: string | null;
+            };
+            header?: never;
+            path: {
+                agency_id: string;
+                client_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManychatReferralReport"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     read_bookings_agencies__agency_id__clients__client_id__bookings_get: {
         parameters: {
             query?: never;
@@ -30686,6 +30850,107 @@ export interface operations {
                 "X-Webhook-ClickFunnels-Signature": string;
                 /** @description Unix seconds, within 600 seconds of Connect's clock */
                 "X-Webhook-ClickFunnels-Timestamp": string;
+            };
+            path: {
+                public_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": unknown;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__api__integrations__Received"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid signature or unknown source. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The integration kind is not enabled. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    manychat_callback_integrations_manychat__public_key__post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The source's key (mck_ and 43 characters), shown once */
+                "X-Connect-Key": string;
             };
             path: {
                 public_key: string;

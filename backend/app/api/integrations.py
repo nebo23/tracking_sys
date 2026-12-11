@@ -9,7 +9,7 @@ source kind is off, its sources cannot be created and its callbacks answer 503. 
 client:read see a client's bookings, never a personal field.
 """
 
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -51,6 +51,7 @@ from app.services.integrations import (
     verify_tally,
     verify_typeform,
 )
+from app.services.manychat import receive_manychat, referrals_view, verify_key
 from app.services.typeform_forms import (
     list_forms,
     register_webhook,
@@ -70,7 +71,14 @@ CALLBACK_RESPONSES = {
 
 class SourceInput(Input):
     kind: Literal[
-        "cal_com", "signed_webhook", "tally", "typeform", "clickfunnels", "calendly", "gohighlevel"
+        "cal_com",
+        "signed_webhook",
+        "tally",
+        "typeform",
+        "clickfunnels",
+        "calendly",
+        "gohighlevel",
+        "manychat",
     ]
     name: Annotated[str, Field(min_length=1, max_length=200)]
     secret: ClientSecret | None = None
@@ -549,6 +557,80 @@ def clickfunnels_callback(
         raise IntegrationError("invalid_signature", 401) from error
     receive_clickfunnels(session, request.app.state.settings, source, payload, body_digest(body))
     return Received(status="received")
+
+
+# ManyChat External Requests (021-A5, D-138 (3), D-143): the flow sends the source's key in
+# X-Connect-Key, compared in constant time with every live key; a missing or wrong key gets the
+# same 401 as an unknown or disabled source. The request is unsigned, so the source is a
+# custom sender. A verified request answers 200 at once (Connect never calls out), including a
+# repeat of an event_key and a body it cannot read, so ManyChat does not retry it.
+@callback_router.post(
+    "/manychat/{public_key}",
+    response_model=Received,
+    responses=CALLBACK_RESPONSES,
+    openapi_extra={
+        "requestBody": {"required": True, "content": {"application/json": {"schema": {}}}},
+        "parameters": [
+            {
+                "name": "X-Connect-Key",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string"},
+                "description": "The source's key (mck_ and 43 characters), shown once",
+            }
+        ],
+    },
+)
+def manychat_callback(
+    public_key: str, request: Request, session: SessionDep, body: RawBody
+) -> Received:
+    source, keys, _ = _source(request, session, "manychat", public_key)
+    try:
+        verify_key(request.headers.get("x-connect-key"), keys)
+    except Unverifiable as error:
+        raise IntegrationError("invalid_signature", 401) from error
+    receive_manychat(session, request.app.state.settings, source, body, body_digest(body))
+    return Received(status="received")
+
+
+class ManychatReferralGroup(Output):
+    flow: str | None
+    campaign: str | None
+    content: str | None
+    ad_id: str | None
+    referrals: int
+
+
+class ManychatReferralReport(Output):
+    since: date
+    until: date
+    total: int
+    # At most 500 groups, the largest first; truncated says that more exist.
+    groups: list[ManychatReferralGroup]
+    truncated: bool
+
+
+# A client's ManyChat referrals (021-A5) over UTC days since..until (until excluded, at most 92
+# days; the last 30 days by default), grouped by flow, campaign, content and ad ID. A referral
+# never names a person (D-068).
+@router.get(
+    "/agencies/{agency_id}/clients/{client_id}/manychat/referrals",
+    response_model=ManychatReferralReport,
+)
+def read_manychat_referrals(
+    agency_id: UUID,
+    client_id: UUID,
+    session: SessionDep,
+    principal: ReaderDep,
+    since: Annotated[date | None, Query()] = None,
+    until: Annotated[date | None, Query()] = None,
+) -> ManychatReferralReport:
+    resolve_scope(session, principal, agency_id, client_id, "client:read")
+    end = until or (now_utc().date() + timedelta(days=1))
+    start = since or (end - timedelta(days=30))
+    return ManychatReferralReport.model_validate(
+        referrals_view(session, agency_id, client_id, start, end)
+    )
 
 
 # A client's bookings (E10): totals by status, the linked count and the newest bookings.
