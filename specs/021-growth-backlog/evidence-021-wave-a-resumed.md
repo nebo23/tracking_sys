@@ -21,7 +21,8 @@ Everything ran on this workstation on 2026-12-11 and 2026-12-12 against syntheti
 | `c59fb71` | A5 interface and tracker 0.10.0: the ManyChat tab, `continuityReference("manychat")`, the docs and the live-check guide |
 | `57cfc3a` | The execution tracker and the closure addendum |
 | `e961632` | Two test expectations corrected (section 3); journey 10 checks the ManyChat tab |
-| The commit that adds this file | This evidence and the A5 fact sheet's journey line |
+| `bb36ca4` | This evidence, the A5 fact sheet's journey line and the tracker's link to it |
+| The last commit | The README line and the local live guide's links to the ManyChat and Paymob reads guides |
 
 ## 2. What each unit proves
 
