@@ -100,11 +100,15 @@ def capability(provider: str, version: str) -> Capability:
 class SallaClient:
     """HTTPS requests to Salla's two hosts (fact sheet section 6).
 
+    hosts and user_agent belong to the provider; the Zid client (021-B2.2) is this client with
+    its own.
     connect_to, port and context_factory exist for loopback tests only; the live adapter
     connects to the host itself on port 443 with the system trust store.
     """
 
     clock: Callable[[], float] = staticmethod(time.monotonic)
+    hosts = HOSTS
+    user_agent = USER_AGENT
 
     def __init__(
         self,
@@ -131,7 +135,7 @@ class SallaClient:
         parts = urlsplit(url)
         if (
             parts.scheme != "https"
-            or parts.hostname not in HOSTS
+            or parts.hostname not in self.hosts
             or parts.netloc != parts.hostname
             or parts.fragment
         ):
@@ -153,7 +157,7 @@ class SallaClient:
                 method,
                 target,
                 body=body,
-                headers={**headers, "User-Agent": USER_AGENT},
+                headers={**headers, "User-Agent": self.user_agent},
             )
             response = connection.getresponse()
             declared = response.getheader("Content-Length")

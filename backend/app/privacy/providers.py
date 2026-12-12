@@ -108,6 +108,9 @@ REVIEW_021B12 = date(2027, 6, 6)
 # 021-B2.1 (D-141 (4)): Salla's pages read again on 2026-12-08.
 VERIFIED_021B21 = date(2026, 12, 8)
 REVIEW_021B21 = date(2027, 6, 6)
+# 021-B2.2 (D-145): Zid's pages read on 2026-12-09 and again on 2026-12-12.
+VERIFIED_021B22 = date(2026, 12, 12)
+REVIEW_021B22 = date(2027, 6, 9)
 # Specification 021-A6.4 Paymob reads (D-143) and the annual review it sets.
 VERIFIED_021A64 = date(2026, 12, 11)
 # 021-A5: the date the ManyChat facts were last sought; the rule stays stale (no review date)
@@ -796,6 +799,30 @@ RULES: tuple[ProviderRule, ...] = (
         VERIFIED_021B21,
         RuleStatus.CURRENT,
         REVIEW_021B21,
+    ),
+    ProviderRule(
+        "zid",
+        "zid.merchant_api",
+        "commerce.transaction_fact",
+        "Order facts (ID, payment status, payment method code, currency, creation, update and "
+        "read times) while the store is connected, at most 395 days after the last read "
+        "(WB-10, provisional, Q-012); the store's ID and title; no amount while posting is "
+        "gated (D-145), no customer, item, note, transaction reference, visit source or store "
+        "contact",
+        "Disconnect or agency closure erase the store's facts; Zid documents no order deletion",
+        "Authorization code with Connect's one-time state (the owner's development store "
+        "only); both tokens sealed together and rotated with the refresh token under the "
+        "connection's claim, at 300 days or 30 days before the authorization ends; no "
+        "revocation call",
+        "Scopes orders.read and third_store_details_read only, proved by one read each; time "
+        "windows of 100 orders, 50 reads a run, 1.2 seconds apart, Retry-After honoured, "
+        "30-second and 4 MiB bounds, no redirects; every order unconfirmed and nothing posts "
+        "until the owner approves a mapping (D-145); no webhook and no live call in B2.2",
+        ("fact-sheet-021-b2-2-zid sections 1-2, 4-7",),
+        "021-B2.2, 020",
+        VERIFIED_021B22,
+        RuleStatus.CURRENT,
+        REVIEW_021B22,
     ),
     ProviderRule(
         "google",

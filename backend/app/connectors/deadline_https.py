@@ -5,7 +5,7 @@ connecting, the TLS handshake and every read of the status line, the headers and
 answer's framing and trailer could each wait that long again. A server that sends a byte just
 before each wait ends would hold a request far beyond its limit. A DeadlineConnection takes
 instead a function that returns the seconds left of the request's deadline, raising once none
-are, and waits at most that long at every step. The WooCommerce and Salla clients use it.
+are, and waits at most that long at every step. The store clients use it.
 """
 
 import functools

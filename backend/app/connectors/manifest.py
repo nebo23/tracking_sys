@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from app.commerce import salla_api, shopify_api, woocommerce_api
+from app.commerce import salla_api, shopify_api, woocommerce_api, zid_api
 from app.config import Settings
 from app.connectors import (
     calendly,
@@ -38,8 +38,10 @@ from app.connectors import (
     synthetic_salla,
     synthetic_typeform,
     synthetic_youtube,
+    synthetic_zid,
     typeform,
     youtube,
+    zid,
 )
 from app.connectors.contracts import Capability, ConnectorProvider
 from app.connectors.shopify import ShopifyProvider
@@ -190,6 +192,18 @@ MANIFESTS: tuple[ProviderManifest, ...] = (
         _synthetic_switch,
         lambda settings: synthetic_salla.SyntheticSallaProvider(_state(settings, "-salla")),
         lambda settings: salla.capability("synthetic_salla", "synthetic-salla-1"),
+        synthetic=True,
+    ),
+    # 021-B2.2 (D-145): the stand-in of a Zid store.
+    ProviderManifest(
+        "synthetic_zid",
+        "commerce",
+        "authorized",
+        _synthetic_switch,
+        lambda settings: synthetic_zid.SyntheticZidProvider(
+            _state(settings, "-zid"), settings.connector_redirect_uri
+        ),
+        lambda settings: zid.capability("synthetic_zid", "synthetic-zid-1"),
         synthetic=True,
     ),
     # 021-IG-P (D-122): the stand-in of the Instagram public-profile reader.
@@ -399,6 +413,22 @@ MANIFESTS: tuple[ProviderManifest, ...] = (
         lambda settings: salla.capability("salla", salla_api.ADAPTER_VERSION),
         rules=("salla.merchant_api", "salla.webhooks"),
         twin="synthetic_salla",
+    ),
+    # 021-B2.2 (D-127 WB-4, WB-10; D-145): a Zid store through the owner's own app, bound to the
+    # store that the new tokens read; no webhook, and posting is gated.
+    ProviderManifest(
+        "zid",
+        "commerce",
+        "authorized",
+        lambda settings: settings.connector_zid_enabled,
+        lambda settings: zid.ZidProvider(
+            settings.zid_client_id,
+            settings.zid_client_secret.get_secret_value(),
+            settings.connector_redirect_uri,
+        ),
+        lambda settings: zid.capability("zid", zid_api.ADAPTER_VERSION),
+        rules=("zid.merchant_api",),
+        twin="synthetic_zid",
     ),
 )
 

@@ -26,7 +26,7 @@ Gateway = Annotated[str, Field(min_length=1, max_length=64)]
 
 class StoreReference(Output):
     domain: str | None
-    # 021-B2.1: the store's ID for a store bound by its ID (Salla); null otherwise.
+    # 021-B2.1: the store's ID for a store bound by its ID (Salla, Zid); null otherwise.
     store_id: str | None
     name: str | None
     development: bool

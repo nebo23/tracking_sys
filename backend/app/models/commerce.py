@@ -103,6 +103,10 @@ SALLA_STATUSES = (
     "restored",
     "restoring",
 )
+# 021-B2.2: a Zid order (fact sheet section 7) and the four documented payment statuses; any
+# other status is stored as null.
+ZID_ORDER = "^zid:order:[1-9][0-9]{0,19}$"
+ZID_STATUSES = ("pending", "paid", "refunded", "voided")
 
 
 def _values(items: tuple[str, ...]) -> str:
@@ -137,11 +141,14 @@ class CommerceTransaction(Base):
             f"OR (order_ref ~ '{WOO_ORDER}' AND transaction_ref ~ '{WOO_FACT}' "
             f"AND (parent_ref IS NULL OR parent_ref ~ '{WOO_ORDER}')) "
             f"OR (order_ref ~ '{SALLA_ORDER}' AND transaction_ref ~ '{SALLA_ORDER}' "
-            f"AND (parent_ref IS NULL OR parent_ref ~ '{SALLA_ORDER}'))",
+            f"AND (parent_ref IS NULL OR parent_ref ~ '{SALLA_ORDER}')) "
+            f"OR (order_ref ~ '{ZID_ORDER}' AND transaction_ref ~ '{ZID_ORDER}' "
+            f"AND (parent_ref IS NULL OR parent_ref ~ '{ZID_ORDER}'))",
             name="valid_references",
         ),
         CheckConstraint(
-            f"source_status IS NULL OR source_status IN ({_values(SALLA_STATUSES)})",
+            "source_status IS NULL "
+            f"OR source_status IN ({_values((*SALLA_STATUSES, *ZID_STATUSES))})",
             name="valid_source_status",
         ),
         CheckConstraint("length(gateway) BETWEEN 1 AND 64", name="valid_gateway"),
@@ -184,7 +191,8 @@ class CommerceTransaction(Base):
     # 021-B1.2: when the store deleted the fact (a deleted refund, a trashed order) after
     # Connect read it. Its evidence, if any, stays (D-138 4.3); it never posts afterwards.
     source_deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # 021-B2.1: the Salla status slug of the order, one of the twelve documented ones, or null.
+    # 021-B2.1: the Salla status slug of the order, one of the twelve documented ones, or null;
+    # 021-B2.2: the Zid payment status, one of the four documented ones, or null.
     source_status: Mapped[str | None] = mapped_column(String(40))
 
 

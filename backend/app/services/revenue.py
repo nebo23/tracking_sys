@@ -68,11 +68,20 @@ INTAKES = (
     "whop",
     "woocommerce",
     "salla",
+    "zid",
 )
 VIEW_LIMIT = 1000
 
 Intake = Literal[
-    "paymob", "csv_import", "manual_entry", "shopify", "stripe", "whop", "woocommerce", "salla"
+    "paymob",
+    "csv_import",
+    "manual_entry",
+    "shopify",
+    "stripe",
+    "whop",
+    "woocommerce",
+    "salla",
+    "zid",
 ]
 
 
