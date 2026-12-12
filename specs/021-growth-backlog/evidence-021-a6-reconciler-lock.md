@@ -13,7 +13,7 @@ Date: 2026-12-12, Africa/Cairo.
 
 ## 1. The defect
 
-`PaymentReconciler.run` locked the agency row (`_source(write=True)` takes `FOR UPDATE` through the write check) and then read the provider page by page in the same transaction. Its comment said that the reads happened before any lock. A read of 30 days can take many pages, each with a 20-second timeout. Until it ended, every other change in the agency waited for the lock and, after the lock timeout, failed with 503 `temporarily_unavailable`.
+`PaymentReconciler.run` locked the agency row (`self._manager(agency_id, write=True)` takes it `FOR UPDATE`) and then read the provider page by page in the same transaction. Its comment said that the reads happened before any lock. A read of 30 days can take many pages, each with a 20-second timeout. Until it ended, every other change in the agency waited for the lock and, after the lock timeout, failed with 503 `temporarily_unavailable`.
 
 The same pattern existed in the confirmation that Connect asks of Whop's production API before a live event posts (D-135): the callback held its transaction while Whop answered.
 
@@ -31,7 +31,7 @@ The same pattern existed in the confirmation that Connect asks of Whop's product
 Both paths use two transactions with no transaction between them:
 1. **Before the read.** Check the session, the role, the client, the source, its status and the operator's setting; open the current read key; record what was checked (the source, its key version and its environment); end the transaction.
 2. **The read.** No connection, transaction or lock is held.
-3. **After the read.** Take the locks in their usual order and check everything again: the session, the role, the client, the source, its status, its key version, its account binding and the setting. When nothing changed, the answer is stored exactly as before. When something changed, it is discarded with 409 `source_changed`, and nothing is written: no evidence, no revenue, no delivery count and no audit.
+3. **After the read.** Take the locks in their usual order and check everything again: the session, the role, the client, the source, its status, its key version, its account binding and the setting. When nothing changed, the answer is stored exactly as before. When something changed, it is discarded and nothing is written: no evidence, no revenue, no delivery count and no audit. A lost permission or an archived client answers 403, a disabled source 409 `source_inactive` and a replaced read key 409 `source_changed`.
 
 A discarded confirmation of a Whop event answers 503 `source_changed`, so Whop delivers the event again and it is judged under the source's new state. When the source was turned off meanwhile, the answer is the 401 that every event of a disabled source gets.
 

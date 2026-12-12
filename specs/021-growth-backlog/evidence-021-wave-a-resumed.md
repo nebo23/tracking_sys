@@ -211,8 +211,8 @@ Section 6 lists what was not rerun after the D-144 correction. The owner asked f
 | `typecheck`, `lint`, `api:check` | Passed; passed; match |
 | `build`, `build:check` | Passed; 164 files checked, no secret found |
 | Tracker package | 79 unit cases and 50 browser cases (Chromium and Firefox) passed |
-| Frontend journeys 01 to 31, Chromium | Running when this section was written; the next commit of this branch records the result |
-| Frontend journeys 01 to 31, Firefox | Running when this section was written; the next commit of this branch records the result |
+| Frontend journeys 01 to 31, Chromium | Running when this section was written. The result had not been recorded when PR 56 merged under D-131 ([merge review](merge-review-021-a6-reconciler-lock.md)); it is recorded with the next change on `main` (D-145 (1)) |
+| Frontend journeys 01 to 31, Firefox | Running when this section was written. The result had not been recorded when PR 56 merged under D-131 ([merge review](merge-review-021-a6-reconciler-lock.md)); it is recorded with the next change on `main` (D-145 (1)) |
 
 **Skipped (10).** Every skipped case records a measurement and runs only when its flag is set; none is a functional check:
 
