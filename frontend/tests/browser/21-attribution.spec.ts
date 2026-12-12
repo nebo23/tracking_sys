@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { enterWorkspace, newPerson, registered, signedIn, withAgency } from './support/people.ts';
-import { attributionPass, withAnalyzeData, withClient, withCreditedLead } from './support/tenants.ts';
+import { analyzeDays, attributionPass, withAnalyzeData, withClient, withCreditedLead } from './support/tenants.ts';
 
 // Attribution (018-E) on the real API of the disposable stack: a visitor who came through a campaign
 // link, was identified and became a lead; one attribution pass; and a stand-in ad account. Credit,
@@ -55,8 +55,10 @@ test('an owner reads the credit, the funnel and the return on ad spend of a lead
   await test.step('the return on ad spend names the campaigns of the account, and the lead it did not match', async () => {
     await page.getByRole('tab', { name: 'Return on ad spend' }).click();
     await expect(page).toHaveURL(/tab=roas/);
-    await expect(page.getByRole('rowheader').filter({ hasText: 'Ramadan offers' })).toContainText('1201');
     const unmatched = card(page, 'Not matched to this account');
     await expect(unmatched.locator('.a-figures__item').filter({ hasText: 'Leads' }).locator('dd')).toHaveText('1');
+    // The stand-in ad account's clock stops on 2026-11-10: its spend is read on its own days.
+    await page.goto(`/agencies/${agencyId}/clients/${clientId}/attribution?tab=roas&from=${analyzeDays.from}&to=${analyzeDays.to}`);
+    await expect(page.getByRole('rowheader').filter({ hasText: 'Ramadan offers' })).toContainText('1201');
   });
 });
