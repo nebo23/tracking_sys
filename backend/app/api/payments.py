@@ -695,14 +695,18 @@ def paymob_lookup(
 
 # 021-A6.1 (WA-7): read back the charges, refunds and disputes of the last `days` days with a
 # Stripe source's restricted key; 021-A6.2 (WA-8): read back a Whop source's payments with its
-# API key. At most once per source every 10 minutes.
+# API key. At most once per source every 10 minutes. The route takes no request transaction: the
+# service authorizes in one transaction, reads the provider holding no lock and records in
+# another after rechecking the actor and the source (D-145), as the Paymob lookup does.
 @router.post(
     SOURCES + "/{source_id}/reconcile",
     response_model=ReconcileResult,
     responses={
         409: {
             "model": ErrorResponse,
-            "description": "Not an active Stripe or Whop source, or key refused.",
+            "description": "provider_mismatch (not a Stripe or Whop source), source_inactive, "
+            "read_key_rejected or source_changed (the source's read key changed while the "
+            "provider answered; nothing was recorded).",
         },
         429: {"model": ErrorResponse, "description": "Read back less than 10 minutes ago."},
         503: {"model": ErrorResponse, "description": "The provider is off or did not answer."},
@@ -715,19 +719,19 @@ def reconcile_stripe_source(
     data: ReconcileInput,
     request: Request,
     background: BackgroundTasks,
-    session: SessionDep,
-    browser: BrowserDep,
+    session_token: BrowserTokenDep,
 ) -> ReconcileResult:
     state = request.app.state
     result = PaymentReconciler(
-        session,
-        browser.user.id,
+        state.engine,
         state.settings,
         state.security_engine,
         getattr(state, "stripe_transport", None),
         getattr(state, "whop_transport", None),
-    ).run(agency_id, client_id, source_id, data.days)
-    if result.deferred or is_behind(session, agency_id, client_id):
+    ).run(session_token, agency_id, client_id, source_id, data.days)
+    with Session(state.engine) as session:
+        behind = result.deferred or is_behind(session, agency_id, client_id)
+    if behind:
         background.add_task(run_catch_up, state.engine, agency_id, client_id)
     return ReconcileResult(
         charges=result.charges,
@@ -809,7 +813,8 @@ def stripe_callback(
 # seconds and a v1 entry that is the base64 HMAC-SHA256 of "webhook-id.timestamp.raw body" under
 # one of the source's ws_ secrets. Every verified event is recorded and answered 200 at once (Whop
 # allows 5 seconds); an invalid signature or an unknown, disabled or malformed key gets the same
-# 401 and stores nothing.
+# 401 and stores nothing. The route takes no request transaction, so that none is open while
+# Whop's production API confirms a live payment (D-145).
 @callback_router.post(
     "/whop/callback/{public_key}",
     response_model=CallbackReceived,
@@ -818,7 +823,8 @@ def stripe_callback(
         503: {
             "model": ErrorResponse,
             "description": "Whop sources are not enabled, or Whop's production API could not "
-            "confirm a live payment (Whop delivers the event again).",
+            "confirm a live payment, or the source's API key was replaced meanwhile (Whop "
+            "delivers the event again).",
         },
     },
     openapi_extra={
@@ -856,35 +862,29 @@ def whop_callback(
     public_key: str,
     request: Request,
     background: BackgroundTasks,
-    session: SessionDep,
     body: RawBody,
 ) -> CallbackReceived:
-    settings = request.app.state.settings
+    state = request.app.state
+    settings = state.settings
     now = now_utc()
     require_whop(settings, now.date())
     peer = request.client.host if request.client else "unknown"
     _limit(request, "whop-peer", peer)
     _limit(request, "whop-key", public_key[:100])
     require_token_keys(settings)
-    source = live_source(session, public_key, "whop")
-    if source is None:
-        raise PaymentError("invalid_signature", 401)
-    try:
-        event = whop.verify(
-            body,
-            {name: request.headers.get(name) for name in whop.HEADERS},
-            live_secrets(session, settings, source, now),
-            now,
-        )
-    except whop.Unverifiable as error:
-        raise PaymentError("invalid_signature", 401) from error
-    receive_whop(
-        session, source, event, settings, now, getattr(request.app.state, "whop_transport", None)
+    source = receive_whop(
+        state.engine,
+        settings,
+        public_key,
+        body,
+        {name: request.headers.get(name) for name in whop.HEADERS},
+        now,
+        getattr(state, "whop_transport", None),
     )
-    if is_behind(session, source.agency_id, source.client_id):
-        background.add_task(
-            run_catch_up, request.app.state.engine, source.agency_id, source.client_id
-        )
+    with Session(state.engine) as session:
+        behind = is_behind(session, source.agency_id, source.client_id)
+    if behind:
+        background.add_task(run_catch_up, state.engine, source.agency_id, source.client_id)
     return CallbackReceived(status="received")
 
 

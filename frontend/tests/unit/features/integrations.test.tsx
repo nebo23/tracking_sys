@@ -1300,6 +1300,15 @@ describe('Stripe payments (021-A6.1)', () => {
     expect(await source.findByText(/Stripe refused the restricted key/)).toBeInTheDocument();
   });
 
+  it('says when the keys changed while Stripe was answering', async () => {
+    fakeApi(serving({ [`GET ${base}/payment-sources`]: json(200, [stripe]), [`POST ${base}/payment-sources/${stripe.id}/reconcile`]: refused(409, 'source_changed') }));
+    const user = userEvent.setup();
+    openApp(page);
+    const source = within((await screen.findByRole('heading', { name: 'Online store', level: 3 })).closest('article') as HTMLElement);
+    await user.click((await menuOf(user, source, 'Online store')).getByRole('menuitem', { name: 'Read the last 30 days' }));
+    expect(await source.findByText(/keys changed while Stripe was answering, so nothing was recorded/)).toBeInTheDocument();
+  });
+
   it('replaces only the keys that changed', async () => {
     const route = `PUT ${base}/payment-sources/${stripe.id}/stripe-keys`;
     const server = fakeApi(serving({ [`GET ${base}/payment-sources`]: json(200, [stripe]), [route]: json(200, stripe) }));
@@ -1483,6 +1492,15 @@ describe('Whop payments (021-A6.2)', () => {
     const source = await article('Course sales');
     await user.click((await menuOf(user, source, 'Course sales')).getByRole('menuitem', { name: 'Read the last 30 days' }));
     expect(await source.findByText(/Whop refused the API key/)).toBeInTheDocument();
+  });
+
+  it('says when the keys changed while Whop was answering', async () => {
+    fakeApi(serving({ [`GET ${base}/payment-sources`]: json(200, [whop]), [`POST ${base}/payment-sources/${whop.id}/reconcile`]: refused(409, 'source_changed') }));
+    const user = userEvent.setup();
+    openApp(page);
+    const source = await article('Course sales');
+    await user.click((await menuOf(user, source, 'Course sales')).getByRole('menuitem', { name: 'Read the last 30 days' }));
+    expect(await source.findByText(/keys changed while Whop was answering, so nothing was recorded/)).toBeInTheDocument();
   });
 
   it('asks for the webhook secret before a source turns on, then shows it receiving', async () => {
