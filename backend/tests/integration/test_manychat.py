@@ -431,7 +431,7 @@ def test_a5_11_the_downgrade_refuses_stored_manychat_state(mc):
         command.downgrade(config, "0050_salla_commerce")
     with mc.w.db.migration.connect() as db:
         version = db.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0051_manychat_referrals"
+    assert version == "0052_zid_commerce"
 
 
 def test_a5_12_no_key_event_key_reference_or_token_is_stored(mc):

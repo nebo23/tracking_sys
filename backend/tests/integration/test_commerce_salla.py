@@ -43,7 +43,7 @@ OTHER_STORE = "1305146710"
 THIRD_STORE = "1305146711"
 PROVIDER = "synthetic_salla"
 CONFIG = Config(str(BACKEND_ROOT / "alembic.ini"))
-HEAD = "0051_manychat_referrals"
+HEAD = "0052_zid_commerce"
 PREVIOUS = "0049_woocommerce_commerce"
 
 

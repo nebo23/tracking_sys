@@ -85,7 +85,7 @@ STORED = {"compare": False, "group_by": "content", "model_version": None}
 CHECKS = ("sources_without_events", "forms_with_failed_deliveries")
 SOURCE_LINES = ("source_without_events", "form_delivery")
 CONFIG = Config(str(BACKEND_ROOT / "alembic.ini"))
-HEAD = "0051_manychat_referrals"
+HEAD = "0052_zid_commerce"
 PREVIOUS = "0047_crm_deal_keys"
 
 

@@ -21,7 +21,7 @@ from app.config import BACKEND_ROOT
 
 pytestmark = pytest.mark.integration
 CONFIG = Config(str(BACKEND_ROOT / "alembic.ini"))
-HEAD = "0051_manychat_referrals"
+HEAD = "0052_zid_commerce"
 PREVIOUS = "0033_agency_offboarding"
 NEW_TABLES = (
     "billing_prices",

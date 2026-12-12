@@ -638,7 +638,7 @@ def test_a62_12_the_downgrade_refuses_stored_whop_state(pay):
     with pay.w.db.migration.connect() as db:
         assert db.execute(text("SELECT count(*) FROM payment_sources")).scalar_one() == 1
         assert db.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == (
-            "0051_manychat_referrals"
+            "0052_zid_commerce"
         )
 
 

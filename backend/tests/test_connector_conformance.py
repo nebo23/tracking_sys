@@ -55,7 +55,7 @@ from typeform_api import FORM as TYPEFORM_FORM
 from typeform_api import FakeTypeform
 from youtube_api import CLIENT_ID, CLIENT_SECRET, FakeYouTube
 
-from app.commerce import salla_api, woocommerce_api
+from app.commerce import salla_api, woocommerce_api, zid_api
 from app.commerce import shopify_api as api
 from app.config import Settings
 from app.connectors import meta_ads
@@ -82,10 +82,14 @@ from app.connectors.synthetic_shopify import SyntheticShopifyProvider
 from app.connectors.synthetic_typeform import SyntheticTypeformProvider
 from app.connectors.synthetic_woocommerce import SyntheticWooCommerceProvider
 from app.connectors.synthetic_youtube import SyntheticYouTubeProvider
+from app.connectors.synthetic_zid import AUTHORIZE_BASE as ZID_TWIN_AUTHORIZE
+from app.connectors.synthetic_zid import CLIENT_ID as ZID_CLIENT
+from app.connectors.synthetic_zid import SyntheticZidProvider
 from app.connectors.typeform import TypeformProvider
 from app.connectors.woocommerce import WooCommerceProvider
 from app.connectors.youtube import Reply as GoogleReply
 from app.connectors.youtube import YouTubeProvider
+from app.connectors.zid import ZidProvider
 
 NOW = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
 AD_ACCOUNT, DATASET, ZONE = "act_5550001", "7770001", "America/New_York"
@@ -131,6 +135,9 @@ def every_switch_on(settings: Settings, tmp_path) -> Settings:
                 "salla_client_id": SALLA_CLIENT,
                 "salla_client_secret": SecretStr("kit-salla-client-secret"),
                 "salla_webhook_secret": SecretStr("kit-salla-webhook-secret"),
+                "connector_zid_enabled": True,
+                "zid_client_id": ZID_CLIENT,
+                "zid_client_secret": SecretStr("kit-zid-client-secret"),
             }
         ),
     )
@@ -603,6 +610,57 @@ def _salla(tmp_path) -> Subject:
     )
 
 
+ZID_STORE = "556677"
+
+
+# A synthetic Zid store with 130 orders updated within the last day: the hourly pass finds its
+# window full and splits it, so the kit also resumes a cursor.
+def _zid_store(tmp_path) -> SyntheticZidProvider:
+    store = SyntheticZidProvider(tmp_path / "synthetic-zid.sqlite3", REDIRECT)
+    store.define_store(ZID_STORE, title="Kit Zid Store")
+    moment = datetime.now(UTC).replace(microsecond=0)
+    store.add_orders(
+        ZID_STORE, 100001, 130, start=moment - timedelta(hours=23), end=moment - timedelta(hours=1)
+    )
+    return store
+
+
+def _zid_code(store: SyntheticZidProvider, url: str) -> str:
+    if url.startswith(zid_api.AUTHORIZE_URL):
+        url = ZID_TWIN_AUTHORIZE + url[len(zid_api.AUTHORIZE_URL) :]
+    return dict(store.approve(url, store=ZID_STORE))["code"]
+
+
+def _zid_subject(name: str, store: SyntheticZidProvider, provider) -> Subject:
+    return Subject(
+        name,
+        provider,
+        consent=lambda url: _zid_code(store, url),
+        refuse=lambda: "szd_code_never_issued",
+        throttle=lambda: store.set_behavior("fetch_script", "rate_limited:30"),
+        streams=("orders",),
+    )
+
+
+def _synthetic_zid(tmp_path) -> Subject:
+    store = _zid_store(tmp_path)
+    return _zid_subject("synthetic_zid", store, store)
+
+
+# The live adapter reads the synthetic store's HTTP stand-in as its transport.
+def _zid(tmp_path) -> Subject:
+    store = _zid_store(tmp_path)
+    provider = ZidProvider(
+        ZID_CLIENT,
+        store.client_secret(),
+        REDIRECT,
+        transport=store.answer,
+        clock=store.now,
+        pause=lambda seconds: None,
+    )
+    return _zid_subject("zid", store, provider)
+
+
 # The query Shopify sends to the redirect URI: the code, host, shop, state and timestamp, signed
 # with the client secret over the sorted pairs (fact sheet section 3).
 def _signed_callback(url: str) -> tuple[tuple[str, str], ...]:
@@ -681,6 +739,7 @@ SUBJECTS = {
     "synthetic_gohighlevel": _synthetic_gohighlevel,
     "synthetic_woocommerce": _synthetic_woocommerce,
     "synthetic_salla": _synthetic_salla,
+    "synthetic_zid": _synthetic_zid,
     "instagram": _instagram,
     "youtube": _youtube,
     "meta_ads": _meta_ads,
@@ -692,6 +751,7 @@ SUBJECTS = {
     "gohighlevel": _gohighlevel,
     "woocommerce": _woocommerce,
     "salla": _salla,
+    "zid": _zid,
 }
 
 

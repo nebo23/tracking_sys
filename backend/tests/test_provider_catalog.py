@@ -81,6 +81,7 @@ def test_the_manifest_states_the_rules_the_purge_and_the_customer_access_names()
         "gohighlevel",
         "woocommerce",
         "salla",
+        "zid",
     ]
     assert LIVE_RULES["instagram_public"] == ("meta.platform_data", "instagram.business_discovery")
     assert LIVE_RULES["typeform"] == ("typeform.oauth_api", "typeform.webhooks")
@@ -88,12 +89,13 @@ def test_the_manifest_states_the_rules_the_purge_and_the_customer_access_names()
     assert LIVE_RULES["gohighlevel"] == ("gohighlevel.oauth_api", "gohighlevel.webhooks")
     assert LIVE_RULES["woocommerce"] == ("woocommerce.rest_api", "woocommerce.webhooks")
     assert LIVE_RULES["salla"] == ("salla.merchant_api", "salla.webhooks")
+    assert LIVE_RULES["zid"] == ("zid.merchant_api",)
     assert connectors.LIVE_RULES is LIVE_RULES
-    # 021-B2.1 (D-141 (4), SA-1): Salla connects the owner's own demo store only, so no
-    # customer-access setting can name it.
+    # 021-B2.1 (D-141 (4), SA-1) and 021-B2.2 (D-145, ZD-1): Salla and Zid connect the owner's
+    # own test stores only, so no customer-access setting can name them.
     assert not set(CUSTOMER_ACCESS_PROVIDERS) & set(OWNER_ONLY_PROVIDERS)
     assert set(CUSTOMER_ACCESS_PROVIDERS) | set(OWNER_ONLY_PROVIDERS) == set(LIVE_RULES)
-    assert OWNER_ONLY_PROVIDERS == ("salla",)
+    assert OWNER_ONLY_PROVIDERS == ("salla", "zid")
     assert set(PURGEABLE) == {"youtube", "synthetic_youtube"}
     assert len({entry.provider for entry in MANIFESTS}) == len(MANIFESTS)
 
@@ -108,9 +110,10 @@ def test_customer_access_names_live_providers_only(settings, names) -> None:
     ]
 
 
-def test_customer_access_never_names_an_owner_only_provider(settings) -> None:
+@pytest.mark.parametrize("provider", ["salla", "zid"])
+def test_customer_access_never_names_an_owner_only_provider(settings, provider) -> None:
     with pytest.raises(ValidationError) as invalid:
-        _with(settings, connector_customer_access=["woocommerce", "salla"])
+        _with(settings, connector_customer_access=["woocommerce", provider])
     assert "connects the owner's own accounts only" in str(invalid.value)
 
 
