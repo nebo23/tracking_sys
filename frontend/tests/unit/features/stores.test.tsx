@@ -10,9 +10,9 @@ import { agency, asRole, client, connection, connectionsPath, coverage, empty, f
 import { forgetEverything, openApp } from '../support/app';
 
 // Stores (specification 021-B1.1, D-118; WooCommerce 021-B1.2, D-127 WB-1; Salla 021-B2.1,
-// D-141 (4)): the connect dialog, the store card with its Payments panel, the disconnect wording,
-// the overlap confirmations, the optional order webhook and the gated store. Every value is
-// synthetic.
+// D-141 (4); Zid 021-B2.2, D-145): the connect dialog, the store card with its Payments panel, the
+// disconnect wording, the overlap confirmations, the optional order webhook and the gated stores.
+// Every value is synthetic.
 
 vi.mock('@/lib/browser', async (original) => ({ ...(await original<typeof import('@/lib/browser')>()), goTo: vi.fn() }));
 
@@ -533,7 +533,7 @@ describe('a Salla store', () => {
     await user.click(await screen.findByRole('button', { name: 'Connect account' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Connect an account' }));
     await user.click(dialog.getByRole('radio', { name: /^Salla/ }));
-    expect(dialog.getByText(/Nothing is counted while the store's payments are being confirmed/)).toBeInTheDocument();
+    expect(dialog.getByText(/with their status and currency, without customer details\. Nothing is counted while the store's payments are being confirmed/)).toBeInTheDocument();
     expect(dialog.queryByLabelText('Store address')).not.toBeInTheDocument();
     expect(dialog.queryByRole('textbox')).not.toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
@@ -588,5 +588,77 @@ describe('a Salla store', () => {
     expect(dialog.getByText(/erases the store's sales and refunds from Connect/)).toBeInTheDocument();
     expect(dialog.getByText("Connect's app stays installed in the store. Remove it in Salla to end its access.")).toBeInTheDocument();
     expect(dialog.queryByText(/Revoke it in WordPress/)).not.toBeInTheDocument();
+  });
+});
+
+// 021-B2.2 (D-145): a Zid store, named by its ID, whose type Zid does not state and whose orders
+// are recorded while posting is gated.
+describe('a Zid store', () => {
+  const zid = connection({
+    id: 'e4444444-4444-4444-8444-444444444444',
+    provider: 'zid',
+    account: { external_account_id: '556677', label: 'Olive & Thyme Zid' },
+    granted_scopes: ['orders.read', 'third_store_details_read'],
+  });
+  const zidOne = `${base}/${zid.id}`;
+  const zidServing = (): Routes => ({
+    ...withClients([client], { [client.id]: [zid] }),
+    [`GET ${zidOne}/coverage`]: json(200, coverage({ connection_id: zid.id, streams: [orders({ history_limit_days: 60, history_limited: false })] })),
+    [`GET ${zidOne}/commerce`]: json(
+      200,
+      summary({
+        connection_id: zid.id,
+        provider: 'zid',
+        store: { domain: null, store_id: '556677', name: 'Olive & Thyme Zid', development: false, kind: null },
+        history: { limited: false, limit_days: 60, reason: null },
+        outcomes: { unconfirmed: 6, unsupported: 2, unsupported_currency: 1 },
+        amounts: [],
+        gateways: [],
+        active_payment_sources: 0,
+        deleted_at_source: 0,
+        webhook: null,
+        gated: true,
+      }),
+    ),
+    [`GET ${sources}`]: json(200, []),
+  });
+
+  it('asks for no address, says it is for test accounts only, and sends the provider alone', async () => {
+    const authorize = 'https://oauth.zid.sa/oauth/authorize?client_id=sample&response_type=code&state=abc';
+    const server = fakeApi({ ...withClients([client], { [client.id]: [] }), [`POST ${base}`]: json(200, { authorization_url: authorize }) });
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    await user.click(await screen.findByRole('button', { name: 'Connect account' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Connect an account' }));
+    await user.click(dialog.getByRole('radio', { name: /^Zid/ }));
+    expect(dialog.getByText(/with their payment status and currency, without customer details/)).toBeInTheDocument();
+    expect(dialog.queryByRole('textbox')).not.toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
+    await waitFor(() => expect(server.sent(`POST ${base}`)).toHaveLength(1));
+    expect(server.sent(`POST ${base}`)[0]?.body).toEqual({ provider: 'zid' });
+    expect(goTo).toHaveBeenCalledWith(authorize);
+  });
+
+  it('says that nothing is counted yet, and that Zid does not state the store type', async () => {
+    fakeApi(zidServing());
+    openApp(connectionsPath);
+    const payments = await panel();
+    const term = (name: string) => payments.getByText(name, { selector: 'dt' }).nextElementSibling;
+    expect(await payments.findByText("This store's orders are not counted yet")).toBeInTheDocument();
+    expect(term('Store ID')).toHaveTextContent('556677');
+    expect(term('Store type')).toHaveTextContent('Not stated');
+    expect(term('Orders recorded while counting is on hold')).toHaveTextContent('6');
+    expect(payments.queryByRole('table')).not.toBeInTheDocument();
+    expect(payments.queryByRole('region', { name: 'Order webhook (optional)' })).not.toBeInTheDocument();
+  });
+
+  it('tells the person to remove the app in Zid when the store is disconnected', async () => {
+    fakeApi(zidServing());
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    const card = within((await screen.findByRole('heading', { name: 'Zid', level: 2 })).closest('article') as HTMLElement);
+    await user.click(card.getByRole('button', { name: 'Disconnect' }));
+    const dialog = within(await screen.findByRole('alertdialog', { name: 'Disconnect Zid (Olive & Thyme Zid)?' }));
+    expect(dialog.getByText("Connect's app stays installed in the store. Remove it in Zid to end its access.")).toBeInTheDocument();
   });
 });

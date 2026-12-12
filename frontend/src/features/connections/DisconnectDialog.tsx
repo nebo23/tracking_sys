@@ -11,7 +11,7 @@ import { FormDialog } from '@/components/FormDialog';
 import { ErrorNotice } from '@/components/Notice';
 
 import { connectionErrors } from './errors';
-import { isAppStore, isKeyStore, isStore } from './providers';
+import { appPlatformOf, isKeyStore, isStore } from './providers';
 
 interface DisconnectDialogProps {
   agencyId: string;
@@ -27,7 +27,8 @@ interface DisconnectDialogProps {
  * it is asked twice: the dialog says what happens, and the person ticks that they understand. A
  * store's disconnect also erases its sales and refunds and recalculates attribution (D-118 A4). A
  * WooCommerce store keeps the read key it gave Connect until someone revokes it in WooCommerce
- * (021-B1.2), so its dialog says where.
+ * (021-B1.2), and a Salla or Zid store keeps Connect's app until someone removes it there (021-B2.1,
+ * 021-B2.2), so their dialogs say where.
  */
 export function DisconnectDialog({ agencyId, clientId, connection, name, onClose }: DisconnectDialogProps) {
   const queryClient = useQueryClient();
@@ -35,6 +36,7 @@ export function DisconnectDialog({ agencyId, clientId, connection, name, onClose
   const [missing, setMissing] = useState(false);
   const [problem, setProblem] = useState<ErrorMessage | null>(null);
   const boxRef = useRef<HTMLInputElement>(null);
+  const platform = appPlatformOf(connection.provider);
 
   const request = useMutation({
     mutationFn: () => disconnect(agencyId, clientId, connection.id),
@@ -78,9 +80,9 @@ export function DisconnectDialog({ agencyId, clientId, connection, name, onClose
           <FormattedMessage id="connections.disconnect.storeKey" />
         </p>
       ) : null}
-      {isAppStore(connection.provider) ? (
+      {platform ? (
         <p>
-          <FormattedMessage id="connections.disconnect.storeApp" />
+          <FormattedMessage id="connections.disconnect.storeApp" values={{ platform: <FormattedMessage id={platform} /> }} />
         </p>
       ) : null}
       <ErrorNotice message={problem} />

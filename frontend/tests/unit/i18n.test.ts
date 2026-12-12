@@ -37,6 +37,7 @@ const sample = {
   from: '1 March 2026',
   of: 100,
   provider: 'Instagram',
+  platform: 'Salla',
   search: 'olive',
   shown: 2,
   through: '30 March 2026',

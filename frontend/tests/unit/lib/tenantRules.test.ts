@@ -239,7 +239,7 @@ describe('the providers a person can choose', () => {
     const catalog = providerCatalog({ youtube: { availability: 'not_enabled', reason: 'switched_off' } }, [
       standInEntry('synthetic_youtube', 'social', 'authorized', { approval: 'dev-agent-approval-1' }),
     ]);
-    expect(accountOffers(catalog).map((item) => item.id)).toEqual(['instagram', 'meta_ads', 'shopify', 'woocommerce', 'salla', 'youtube']);
+    expect(accountOffers(catalog).map((item) => item.id)).toEqual(['instagram', 'meta_ads', 'shopify', 'woocommerce', 'salla', 'zid', 'youtube']);
     expect(offer('youtube', catalog)?.connectable).toBe(false);
     expect(offers(catalog).some((item) => item.synthetic)).toBe(false);
     // A provider open to its test accounts can still be chosen; a full plan cannot.
