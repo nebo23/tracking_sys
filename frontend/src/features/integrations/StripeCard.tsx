@@ -43,6 +43,7 @@ const stripeErrors = {
   provider_unavailable: 'integrations.stripe.error.provider',
   rate_limited: 'integrations.stripe.error.often',
   source_inactive: 'integrations.stripe.error.inactive',
+  source_changed: 'integrations.stripe.error.changed',
 } as const;
 
 const asksOverlap = (failure: unknown): boolean => isApiError(failure) && failure.code === 'overlap_confirmation_required';
