@@ -101,6 +101,27 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     expect(await page.content()).not.toContain(hmac);
   });
 
+  await test.step('a Paymob read key is kept nowhere, and lookups stay off in this stack (021-A6.4)', async () => {
+    const readKey = `synthetic-read-${randomBytes(16).toString('hex')}`;
+    const card = page.getByRole('article', { name: 'Online shop' });
+    await expect(card.getByText('Not saved; lookups are off for this source.')).toBeVisible();
+    await card.getByRole('button', { name: 'Actions for Online shop' }).click();
+    await page.getByRole('menuitem', { name: 'Save read key' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Read key for Online shop' });
+    await dialog.getByLabel('Read key').fill(readKey);
+    await dialog.getByRole('button', { name: 'Save secret' }).click();
+    await expect(card.getByText("Saved; lookups can read this merchant's transactions.")).toBeVisible();
+    await card.getByRole('button', { name: 'Actions for Online shop' }).click();
+    await page.getByRole('menuitem', { name: 'Look up a payment' }).click();
+    const lookup = page.getByRole('dialog', { name: 'Look up a payment of Online shop' });
+    await lookup.getByRole('textbox', { name: 'Transaction ID' }).fill('700000001');
+    await lookup.getByRole('button', { name: 'Look up', exact: true }).click();
+    // The stack keeps lookups switched off: the API refuses before any call to Paymob.
+    await expect(lookup.getByText('Paymob lookups are not available on this workspace.')).toBeVisible();
+    await lookup.getByRole('button', { name: 'Cancel' }).click();
+    expect(await page.content()).not.toContain(readKey);
+  });
+
   await test.step('a Stripe source keeps both keys sealed and accepts only signed events (021-A6.1)', async () => {
     const signing = `whsec_synthetic-${randomBytes(12).toString('hex')}`;
     const restricted = `rk_test_${randomBytes(8).toString('hex')}`;
@@ -301,6 +322,8 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     await answerAtProvider(page, { provider: 'synthetic_calendly', account, label: 'Olive calls' });
     await page.getByRole('region', { name: 'Calendly bookings' }).getByRole('button', { name: 'Connect Calendly' }).click();
     const connect = page.getByRole('dialog', { name: 'Connect an account' });
+    // The dialog lists the providers first; continuing before the list arrives sends nothing.
+    await expect(connect.getByRole('radio', { name: /^Sample Calendly/ })).toBeChecked();
     await connect.getByRole('button', { name: 'Continue to the provider' }).click();
     await expect(page).toHaveURL(/\/integrations\?tab=bookings/);
     await page.getByRole('region', { name: 'Calendly bookings' }).getByRole('button', { name: 'Receive Calendly bookings' }).click();
@@ -352,6 +375,8 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     const typeformCard = page.getByRole('region', { name: 'Typeform forms' });
     await typeformCard.getByRole('button', { name: 'Connect Typeform' }).click();
     const connect = page.getByRole('dialog', { name: 'Connect an account' });
+    // The dialog lists the providers first; continuing before the list arrives sends nothing.
+    await expect(connect.getByRole('radio', { name: /^Sample Typeform/ })).toBeChecked();
     await connect.getByRole('button', { name: 'Continue to the provider' }).click();
     await expect(page).toHaveURL(/\/integrations\?tab=forms/);
     await page.getByRole('region', { name: 'Typeform forms' }).getByRole('button', { name: 'Add a Typeform form' }).click();
@@ -416,6 +441,8 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     await answerAtProvider(page, { provider: 'synthetic_gohighlevel', account: location, label: 'Olive sales' });
     await page.getByRole('region', { name: 'HighLevel CRM' }).getByRole('button', { name: 'Connect HighLevel' }).click();
     const connect = page.getByRole('dialog', { name: 'Connect an account' });
+    // The dialog lists the providers first; continuing before the list arrives sends nothing.
+    await expect(connect.getByRole('radio', { name: /^Sample HighLevel/ })).toBeChecked();
     await connect.getByRole('button', { name: 'Continue to the provider' }).click();
     await expect(page).toHaveURL(/\/integrations\?tab=bookings/);
     await page.getByRole('region', { name: 'HighLevel CRM' }).getByRole('button', { name: 'Receive HighLevel events' }).click();
@@ -492,6 +519,26 @@ test('an owner sets up payments, bookings, a CRM, WhatsApp and a Meta dataset', 
     await rowWith(page, 'Orders line').getByRole('button', { name: 'Actions for Orders line' }).click();
     await expect(page.getByRole('menuitem')).toHaveText(['Rename']);
     await page.keyboard.press('Escape');
+  });
+
+  await test.step('ManyChat stays closed while its provider rule is stale, even switched on (021-A5)', async () => {
+    await page.getByRole('tab', { name: 'ManyChat' }).click();
+    await expect(page.getByRole('region', { name: 'Referrals from ManyChat flows' }).getByText('No ManyChat flow sent a referral in these days.')).toBeVisible();
+    await page.getByRole('region', { name: 'ManyChat flows' }).getByRole('button', { name: 'Add a ManyChat source' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add a ManyChat source' });
+    await dialog.getByLabel('Name').fill('Instagram DMs');
+    await dialog.getByRole('button', { name: 'Add source' }).click();
+    await expect(dialog.getByText('ManyChat sources are not available on this workspace.')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('heading', { name: 'No ManyChat source yet' })).toBeVisible();
+    // The callback answers 503 before it looks up any source.
+    const callback = await fetch(`${stack.apiOrigin}/integrations/manychat/isk_${'M'.repeat(43)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Connect-Key': `mck_${'k'.repeat(43)}` },
+      body: JSON.stringify({ event_key: 'journey-1' }),
+    });
+    expect(callback.status).toBe(503);
+    expect(await axe(page, 'owner, Integrations, ManyChat')).toEqual([]);
   });
 
   await test.step('a Meta dataset is connected, and its destination starts off', async () => {

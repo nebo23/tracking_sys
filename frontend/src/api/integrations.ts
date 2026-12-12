@@ -14,6 +14,7 @@ export type StageRule = components['schemas']['RuleView'];
 export type DealReport = components['schemas']['DealReport'];
 export type WhatsappNumber = components['schemas']['NumberView'];
 export type ReferralReport = components['schemas']['ReferralReport'];
+export type ManychatReferralReport = components['schemas']['ManychatReferralReport'];
 export type ConversionDestination = components['schemas']['DestinationResponse'];
 export type ConversionDelivery = components['schemas']['DeliveryResponse'];
 
@@ -58,6 +59,30 @@ export function replacePaymentSecret(agencyId: string, clientId: string, sourceI
     api.PUT('/agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}/secret', {
       params: { path: { ...scope(agencyId, clientId), source_id: sourceId } },
       body: { hmac_secret: hmacSecret },
+    }),
+  );
+}
+
+// 021-A6.4 (D-138 (3), D-143): a Paymob source's read key and its lookups by transaction or order ID.
+export type PaymobLookupResult = components['schemas']['PaymobLookupResult'];
+export type PaymobLookupIds = { transaction_id: string } | { order_id: string };
+
+/** Saves or replaces the read key (the merchant's API key), sealed apart from the HMAC secret. A replaced key stops at once. */
+export function replacePaymobReadKey(agencyId: string, clientId: string, sourceId: string, apiKey: string) {
+  return call(
+    api.PUT('/agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}/paymob-read-key', {
+      params: { path: { ...scope(agencyId, clientId), source_id: sourceId } },
+      body: { api_key: apiKey },
+    }),
+  );
+}
+
+/** Looks up one transaction by its ID, or an order's last transaction, and records it as its callback would be. */
+export function lookupPaymob(agencyId: string, clientId: string, sourceId: string, ids: PaymobLookupIds) {
+  return call(
+    api.POST('/agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}/paymob-lookup', {
+      params: { path: { ...scope(agencyId, clientId), source_id: sourceId } },
+      body: ids,
     }),
   );
 }
@@ -275,6 +300,13 @@ export const referralsQuery = (agencyId: string, clientId: string) =>
   queryOptions({
     queryKey: integrationsKey(agencyId, clientId, 'referrals'),
     queryFn: () => call(api.GET('/agencies/{agency_id}/clients/{client_id}/whatsapp/referrals', { params: { path: scope(agencyId, clientId) } })),
+  });
+
+/** The referrals that ManyChat flows sent over the last 30 UTC days, grouped by their labels (021-A5), for every reader. A referral never names a person. */
+export const manychatReferralsQuery = (agencyId: string, clientId: string) =>
+  queryOptions({
+    queryKey: integrationsKey(agencyId, clientId, 'manychat-referrals'),
+    queryFn: () => call(api.GET('/agencies/{agency_id}/clients/{client_id}/manychat/referrals', { params: { path: scope(agencyId, clientId) } })),
   });
 
 // -------------------------------------------------------- Meta conversions --

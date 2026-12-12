@@ -584,6 +584,17 @@ CLASSES: dict[str, DataClass] = {
             "015",
         ),
         DataClass(
+            "manychat.referral",
+            "One referral of a ManyChat flow: a keyed digest of the flow's event reference, the "
+            "receipt time and only the flow, campaign, content and ad ID the flow sent; no "
+            "subscriber, contact field, message or token, and never a person (D-068).",
+            Sensitivity.LOW,
+            Personal.PSEUDONYMOUS,
+            Provenance.OBSERVED,
+            "Deleted 395 days after receipt (WA-12, D-138 (3)).",
+            "021",
+        ),
+        DataClass(
             "identity.pseudonym",
             "Keyed identifier of one verified email address, phone number or client account "
             "reference (HMAC under a per-client key), with kind, normalizer, status and "
@@ -2497,6 +2508,28 @@ TABLES: dict[str, TablePolicy] = {
             ),
         },
         (_row(APPROVED, "D-068", "Deleted by tracking_lifecycle 395 days after receipt (E9)."),),
+    ),
+    "manychat_referrals": TablePolicy(
+        {
+            **_same("tenancy.configuration", "id", "agency_id", "client_id", "source_id"),
+            **_same(
+                "manychat.referral",
+                "event_digest",
+                "received_at",
+                "flow",
+                "campaign",
+                "content",
+                "ad_id",
+            ),
+        },
+        (
+            _row(
+                APPROVED,
+                "D-138",
+                "Deleted by tracking_lifecycle 395 days after receipt (WA-12, approved in "
+                "advance by D-138 (3) and resumed by D-143).",
+            ),
+        ),
     ),
     "identity_key_secrets": TablePolicy(
         {

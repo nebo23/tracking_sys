@@ -39,6 +39,7 @@ const paymob = {
   status: 'active',
   callback_path: `/payments/paymob/callback/ppk_${'P'.repeat(43)}`,
   live_integration_ids: [4567890, 4567891],
+  read_key_saved: false,
   ...stamp,
 };
 const calcom = { id: 'a2222222-2222-4222-8222-222222222222', kind: 'cal_com', name: 'Bookings', status: 'active', callback_path: `/integrations/cal-com/isk_${'C'.repeat(43)}`, ...stamp };
@@ -100,6 +101,7 @@ const serving = (more: Routes = {}): Routes => ({
     unknown: 8,
     sources: [{ source_type: 'ad', source_id: '120210000000001', messages: 22, with_click_id: 20 }],
   }),
+  [`GET ${base}/manychat/referrals`]: json(200, { since: '2026-10-28', until: '2026-11-27', total: 0, groups: [], truncated: false }),
   [`GET ${base}/conversion-destinations`]: json(200, [destination]),
   [`GET ${base}/conversion-deliveries`]: json(200, [delivery()]),
   ...more,
@@ -122,11 +124,11 @@ const cached = (queryClient: ReturnType<typeof openApp>['queryClient']) =>
   JSON.stringify(queryClient.getMutationCache().getAll().map((mutation) => [mutation.state.data, mutation.state.variables]));
 
 describe('the integrations of a client', () => {
-  it('give a manager the payments, bookings and CRM, WhatsApp and Meta conversions', async () => {
+  it('give a manager the payments, bookings and CRM, forms, WhatsApp, ManyChat and Meta conversions', async () => {
     fakeApi(serving());
     openApp(page);
     const tabs = within(await screen.findByRole('tablist', { name: 'Integrations' }));
-    expect(tabs.getAllByRole('tab').map((item) => item.textContent)).toEqual(['Payments', 'Bookings and CRM', 'Forms', 'WhatsApp', 'Meta conversions']);
+    expect(tabs.getAllByRole('tab').map((item) => item.textContent)).toEqual(['Payments', 'Bookings and CRM', 'Forms', 'WhatsApp', 'ManyChat', 'Meta conversions']);
     expect(await card('Paymob payments')).toBeTruthy();
   });
 
@@ -136,7 +138,7 @@ describe('the integrations of a client', () => {
     openApp(page);
 
     const tabs = within(await screen.findByRole('tablist', { name: 'Integrations' }));
-    expect(tabs.getAllByRole('tab').map((item) => item.textContent)).toEqual(['Bookings and CRM', 'WhatsApp', 'Meta conversions']);
+    expect(tabs.getAllByRole('tab').map((item) => item.textContent)).toEqual(['Bookings and CRM', 'WhatsApp', 'ManyChat', 'Meta conversions']);
     const bookings = await card('Bookings');
     expect(within(bookings.getByText('Completed').closest('div') as HTMLElement).getByText('9')).toBeInTheDocument();
     expect(within((await card('CRM stages')).getByText('Won and paid').closest('div') as HTMLElement).getByText('3')).toBeInTheDocument();
@@ -256,6 +258,134 @@ describe('a Paymob source', () => {
     await waitFor(() => expect(server.sent(route)).toHaveLength(2));
     expect(server.sent(route)[1]?.body).toEqual({ status: 'active', confirm_no_overlap: true });
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+  });
+});
+
+// 021-A6.4 (D-138 (3), D-143): a Paymob source's read key, kept apart from its HMAC secret, and
+// lookups by transaction or order ID that record a payment as its callback would.
+describe('a Paymob lookup (021-A6.4)', () => {
+  const readKey = 'synthetic-paymob-read-key-0123456789';
+  const lookup = `POST ${base}/payment-sources/${paymob.id}/paymob-lookup`;
+  const withKey = { ...paymob, read_key_saved: true };
+  const sourceCard = async () => within((await screen.findByRole('heading', { name: 'Online shop', level: 3 })).closest('article') as HTMLElement);
+  const lookUp = async (user: UserEvent, source: ReturnType<typeof within>, value: string) => {
+    await user.click((await menuOf(user, source, 'Online shop')).getByRole('menuitem', { name: 'Look up a payment' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Look up a payment of Online shop' }));
+    await enter(user, dialog.getByRole('textbox', { name: 'Transaction ID' }), value);
+    await user.click(dialog.getByRole('button', { name: 'Look up' }));
+    return dialog;
+  };
+
+  it('saves a read key that is kept nowhere, and only then offers a lookup', async () => {
+    let saved = false;
+    const route = `PUT ${base}/payment-sources/${paymob.id}/paymob-read-key`;
+    const server = fakeApi(
+      serving({
+        [`GET ${base}/payment-sources`]: () => json(200, [{ ...paymob, read_key_saved: saved }]),
+        [route]: () => {
+          saved = true;
+          return json(200, withKey);
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = openApp(page);
+    const source = await sourceCard();
+    expect(source.getByText('Not saved; lookups are off for this source.')).toBeInTheDocument();
+    const menu = await menuOf(user, source, 'Online shop');
+    expect(menu.queryByRole('menuitem', { name: 'Look up a payment' })).not.toBeInTheDocument();
+    await user.click(menu.getByRole('menuitem', { name: 'Save read key' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Read key for Online shop' }));
+    await enter(user, dialog.getByLabelText('Read key'), 'short key');
+    await user.click(dialog.getByRole('button', { name: 'Save secret' }));
+    expect(await dialog.findByText('Paste the whole API key: 16 to 2,048 characters without spaces.')).toBeInTheDocument();
+    expect(server.sent(route)).toHaveLength(0);
+    await user.clear(dialog.getByLabelText('Read key'));
+    await enter(user, dialog.getByLabelText('Read key'), readKey);
+    await user.click(dialog.getByRole('button', { name: 'Save secret' }));
+    await waitFor(() => expect(server.sent(route)[0]?.body).toEqual({ api_key: readKey }));
+    expect(await source.findByText("Saved; lookups can read this merchant's transactions.")).toBeInTheDocument();
+    const after = await menuOf(user, source, 'Online shop');
+    expect(after.getByRole('menuitem', { name: 'Look up a payment' })).toBeInTheDocument();
+    expect(after.getByRole('menuitem', { name: 'Replace read key' })).toBeInTheDocument();
+    expect(cached(queryClient)).not.toContain(readKey);
+  });
+
+  it('looks up a transaction and says what became of it, never an amount', async () => {
+    const answers = [
+      { found: true, kind: 'sale', outcome: 'stored', reason: null, deferred: true },
+      { found: true, kind: 'refund', outcome: 'duplicate', reason: null, deferred: false },
+    ];
+    const server = fakeApi(serving({ [`GET ${base}/payment-sources`]: json(200, [withKey]), [lookup]: () => json(200, answers.shift()) }));
+    const user = userEvent.setup();
+    openApp(page);
+    const source = await sourceCard();
+    const dialog = await lookUp(user, source, '012');
+    expect(await dialog.findByText('A Paymob ID is 1 to 19 digits and does not start with 0.')).toBeInTheDocument();
+    expect(server.sent(lookup)).toHaveLength(0);
+    await user.clear(dialog.getByRole('textbox', { name: 'Transaction ID' }));
+    await enter(user, dialog.getByRole('textbox', { name: 'Transaction ID' }), '700000001');
+    await user.click(dialog.getByRole('button', { name: 'Look up' }));
+    await waitFor(() => expect(server.sent(lookup)[0]?.body).toEqual({ transaction_id: '700000001' }));
+    expect(await source.findByText('Recorded')).toBeInTheDocument();
+    expect(source.getByText(/The sale was recorded\. If it disagrees with what Connect already had/)).toBeInTheDocument();
+    expect(source.getByText(/Revenue figures update in a moment\./)).toBeInTheDocument();
+    // By order: the order's latest transaction, already recorded.
+    await user.click((await menuOf(user, source, 'Online shop')).getByRole('menuitem', { name: 'Look up a payment' }));
+    const second = within(await screen.findByRole('dialog', { name: 'Look up a payment of Online shop' }));
+    await user.click(second.getByRole('button', { name: /Look up by/ }));
+    await user.click(await screen.findByRole('option', { name: /Order ID/ }));
+    await enter(user, second.getByRole('textbox', { name: 'Order ID' }), '810000001');
+    await user.click(second.getByRole('button', { name: 'Look up' }));
+    await waitFor(() => expect(server.sent(lookup)[1]?.body).toEqual({ order_id: '810000001' }));
+    expect(await source.findByText('Already recorded')).toBeInTheDocument();
+    expect(source.getByText('This refund was already recorded; nothing changed.')).toBeInTheDocument();
+  });
+
+  it('says when Paymob found nothing, answered for another payment, or the payment is not counted', async () => {
+    const answers = [
+      { found: false, kind: null, outcome: null, reason: null, deferred: false },
+      { found: true, kind: null, outcome: 'unmapped', reason: 'account_mismatch', deferred: false },
+      { found: true, kind: null, outcome: 'test_mode', reason: 'undeclared_integration', deferred: false },
+      { found: true, kind: null, outcome: 'test_mode', reason: null, deferred: false },
+    ];
+    fakeApi(serving({ [`GET ${base}/payment-sources`]: json(200, [withKey]), [lookup]: () => json(200, answers.shift()) }));
+    const user = userEvent.setup();
+    openApp(page);
+    const source = await sourceCard();
+    await lookUp(user, source, '700000001');
+    expect(await source.findByText('Paymob has no transaction with that ID for this merchant.')).toBeInTheDocument();
+    await lookUp(user, source, '700000002');
+    expect(await source.findByText(/Paymob answered for another transaction or order; nothing was recorded\./)).toBeInTheDocument();
+    await lookUp(user, source, '700000003');
+    expect(await source.findByText('Integration IDs this source does not declare live')).toBeInTheDocument();
+    expect(source.getByText('Not counted')).toBeInTheDocument();
+    await lookUp(user, source, '700000004');
+    expect(await source.findByText('A test-mode payment; it is not counted.')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['read_key_rejected', 409, "Paymob refused the read key. Replace it with the API key of this merchant's dashboard."],
+    ['provider_unavailable', 503, 'Paymob did not answer. Try again in a few minutes; nothing was recorded.'],
+    ['payments_unavailable', 503, 'Paymob lookups are not available on this workspace.'],
+    ['read_key_required', 409, 'Save a read key for this source first.'],
+    ['source_inactive', 409, 'Turn the source on before looking up a payment.'],
+    ['source_changed', 409, 'The source changed while Paymob was answering, so nothing was recorded. Look the payment up again.'],
+  ])('explains a refused lookup (%s) in the dialog', async (code, status, sentence) => {
+    fakeApi(serving({ [`GET ${base}/payment-sources`]: json(200, [withKey]), [lookup]: refused(status, code) }));
+    const user = userEvent.setup();
+    openApp(page);
+    const dialog = await lookUp(user, await sourceCard(), '700000001');
+    expect(await dialog.findByText(sentence)).toBeInTheDocument();
+  });
+
+  it('offers no lookup while the source is off', async () => {
+    fakeApi(serving({ [`GET ${base}/payment-sources`]: json(200, [{ ...withKey, status: 'disabled' }]) }));
+    const user = userEvent.setup();
+    openApp(page);
+    const menu = await menuOf(user, await sourceCard(), 'Online shop');
+    expect(menu.queryByRole('menuitem', { name: 'Look up a payment' })).not.toBeInTheDocument();
+    expect(menu.getByRole('menuitem', { name: 'Replace read key' })).toBeInTheDocument();
   });
 });
 
@@ -678,6 +808,161 @@ describe('a ClickFunnels source (021-A3.3)', () => {
     const bookings = await card('Booking and CRM sources');
     expect(await bookings.findByText('Bookings')).toBeInTheDocument();
     expect(bookings.queryByText('Webinar opt-in')).not.toBeInTheDocument();
+  });
+});
+
+describe('ManyChat referrals (021-A5)', () => {
+  const manychat = {
+    id: 'a9999999-9999-4999-8999-999999999995',
+    kind: 'manychat',
+    name: 'Instagram DMs',
+    status: 'active',
+    form_id: null,
+    funnel_id: null,
+    connection_id: null,
+    callback_path: `/integrations/manychat/isk_${'M'.repeat(43)}`,
+    ...stamp,
+  };
+  const issued = `mck_${'k'.repeat(43)}`;
+  const report = {
+    since: '2026-10-27',
+    until: '2026-11-27',
+    total: 7,
+    groups: [
+      { flow: 'Welcome', campaign: 'Ramadan', content: 'Reel 3', ad_id: '1234567890123456', referrals: 5 },
+      { flow: null, campaign: null, content: null, ad_id: null, referrals: 2 },
+    ],
+    truncated: true,
+  };
+  const withManychat = (more: Routes = {}): Routes =>
+    serving({
+      [`GET ${base}/integration-sources`]: json(200, [calcom, manychat]),
+      [`GET ${base}/integration-sources/${manychat.id}/delivery-counts`]: json(200, {
+        days: 30,
+        outcomes: { applied: 2, ignored: 0, invalid: 1 },
+        reasons: [{ outcome: 'invalid', reason: 'invalid_submission', count: 1 }],
+      }),
+      [`GET ${base}/manychat/referrals`]: json(200, report),
+      ...more,
+    });
+
+  it('adds a source whose issued key is shown once with the request to set in the flow, and kept nowhere', async () => {
+    const server = fakeApi(serving({ [`POST ${base}/integration-sources`]: json(201, { source: manychat, signing_secret: issued }) }));
+    const user = userEvent.setup();
+    const { queryClient } = openApp(`${page}?tab=manychat`);
+
+    await user.click(await (await card('ManyChat flows')).findByRole('button', { name: 'Add a ManyChat source' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add a ManyChat source' }));
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    expect(server.sent(`POST ${base}/integration-sources`)).toHaveLength(0);
+    await enter(user, dialog.getByLabelText('Name'), 'Instagram DMs');
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    await waitFor(() => expect(server.sent(`POST ${base}/integration-sources`)[0]?.body).toEqual({ kind: 'manychat', name: 'Instagram DMs' }));
+
+    const shown = within(await screen.findByRole('dialog', { name: 'Key of Instagram DMs' }));
+    expect(shown.getByRole('textbox', { name: 'Key' })).toHaveValue(issued);
+    expect(shown.getByRole('textbox', { name: 'Callback address' })).toHaveValue(`http://127.0.0.1:8000${manychat.callback_path}`);
+    const body = JSON.parse((shown.getByRole('textbox', { name: 'Request body' }) as HTMLTextAreaElement).value) as Record<string, string>;
+    expect(Object.keys(body)).toEqual(['event_key', 'flow', 'campaign', 'content', 'ad_id', 'ts_ref']);
+    expect(JSON.stringify(body)).not.toContain(issued);
+    expect(shown.getByText('X-Connect-Key').closest('li')).toHaveTextContent(/use Replace key in this source's menu\.$/);
+    expect(shown.getByText('event_key').closest('li')).toHaveTextContent(/the same value on every retry of one referral/);
+    // D-129: ts_ref carries only the tracker's one-time reference, never a token.
+    expect(shown.getByText('continuityReference("manychat")').closest('li')).toHaveTextContent(/never a visitor's tracking token\./);
+    await user.click(shown.getByRole('button', { name: 'I have copied it' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(document.body.textContent).not.toContain(issued);
+    expect(cached(queryClient)).not.toContain(issued);
+  });
+
+  it('says when ManyChat sources are not available on this server', async () => {
+    fakeApi(serving({ [`POST ${base}/integration-sources`]: refused(503, 'integration_unavailable') }));
+    const user = userEvent.setup();
+    openApp(`${page}?tab=manychat`);
+
+    await user.click(await (await card('ManyChat flows')).findByRole('button', { name: 'Add a ManyChat source' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add a ManyChat source' }));
+    await enter(user, dialog.getByLabelText('Name'), 'Instagram DMs');
+    await user.click(dialog.getByRole('button', { name: 'Add source' }));
+    expect(await dialog.findByText('ManyChat sources are not available on this workspace.')).toBeInTheDocument();
+  });
+
+  it('lists the source as a custom sender in its own card, replaces its key after asking, and turns it off', async () => {
+    const replaced = `mck_${'r'.repeat(43)}`;
+    const server = fakeApi(
+      withManychat({
+        [`PUT ${base}/integration-sources/${manychat.id}/secret`]: json(200, { source: manychat, signing_secret: replaced }),
+        [`PATCH ${base}/integration-sources/${manychat.id}`]: json(200, { ...manychat, status: 'disabled' }),
+      }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = openApp(`${page}?tab=manychat`);
+
+    const sources = await card('ManyChat flows');
+    expect(await sources.findByText('Instagram DMs')).toBeInTheDocument();
+    expect(sources.queryByText('Bookings')).not.toBeInTheDocument();
+    const row = await rowOf('Instagram DMs');
+    expect(row.getByText('ManyChat, custom sender')).toBeInTheDocument();
+    const deliveries = await row.findByRole('group', { name: 'Deliveries in the last 30 days' });
+    expect([...deliveries.querySelectorAll('dt')].map((term) => [term.textContent, term.nextElementSibling?.textContent])).toEqual([
+      ['Counted', '2'],
+      ['Submissions Connect could not read', '1'],
+    ]);
+    expect(sources.getByText(/never that a referral came from an ad/)).toBeInTheDocument();
+
+    await user.click((await menuOf(user, row, 'Instagram DMs')).getByRole('menuitem', { name: 'Replace key' }));
+    const confirm = within(await screen.findByRole('alertdialog', { name: 'Replace the key of Instagram DMs?' }));
+    expect(server.sent(`PUT ${base}/integration-sources/${manychat.id}/secret`)).toHaveLength(0);
+    await user.click(confirm.getByRole('button', { name: 'Replace key' }));
+    await waitFor(() => expect(server.sent(`PUT ${base}/integration-sources/${manychat.id}/secret`)[0]?.body).toEqual({}));
+    const shown = within(await screen.findByRole('dialog', { name: 'New key of Instagram DMs' }));
+    expect(shown.getByRole('textbox', { name: 'Key' })).toHaveValue(replaced);
+    expect(shown.getByText(/The previous key keeps working for 24 hours/)).toBeInTheDocument();
+    await user.click(shown.getByRole('button', { name: 'I have copied it' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(cached(queryClient)).not.toContain(replaced);
+
+    await user.click((await menuOf(user, await rowOf('Instagram DMs'), 'Instagram DMs')).getByRole('menuitem', { name: 'Turn off' }));
+    const off = within(await screen.findByRole('alertdialog', { name: 'Turn Instagram DMs off?' }));
+    expect(off.getByText(/Referrals and leads already recorded stay\./)).toBeInTheDocument();
+    await user.click(off.getByRole('button', { name: 'Turn off' }));
+    await waitFor(() => expect(server.sent(`PATCH ${base}/integration-sources/${manychat.id}`)[0]?.body).toEqual({ status: 'disabled' }));
+
+    await tab(user, 'Bookings and CRM');
+    const bookings = await card('Booking and CRM sources');
+    expect(await bookings.findByText('Bookings')).toBeInTheDocument();
+    expect(bookings.queryByText('Instagram DMs')).not.toBeInTheDocument();
+  });
+
+  it('shows every reader the referrals by flow, campaign, content and ad ID, and never a source', async () => {
+    const server = fakeApi(asRole('analyst', withManychat()));
+    const user = userEvent.setup();
+    openApp(page);
+
+    await tab(user, 'ManyChat');
+    const referrals = await card('Referrals from ManyChat flows');
+    expect(await referrals.findByText('From Oct 27, 2026 through Nov 26, 2026, in UTC.')).toBeInTheDocument();
+    expect(within(referrals.getByText('Referrals', { selector: 'dt' }).closest('div') as HTMLElement).getByText('7')).toBeInTheDocument();
+    const labelled = within(referrals.getByText('Welcome').closest('tr') as HTMLElement);
+    expect(labelled.getByText('Ramadan')).toBeInTheDocument();
+    expect(labelled.getByText('Reel 3')).toBeInTheDocument();
+    expect(labelled.getByText('1234567890123456')).toBeInTheDocument();
+    expect(labelled.getByText('5')).toBeInTheDocument();
+    const unlabelled = referrals.getByText('2', { selector: '.u-num' }).closest('tr') as HTMLElement;
+    expect(within(unlabelled).getAllByText('—')).toHaveLength(4);
+    expect(referrals.getByText('Only the 500 largest groups are listed.')).toBeInTheDocument();
+    expect(referrals.getByText(/Subscriber IDs, names, phone numbers and messages are never stored\./)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'ManyChat flows' })).not.toBeInTheDocument();
+    expect(server.sent(`GET ${base}/integration-sources`)).toHaveLength(0);
+    expect(server.requests.filter((request) => request.path.endsWith('/delivery-counts'))).toHaveLength(0);
+  });
+
+  it('says when no flow sent a referral', async () => {
+    fakeApi(withManychat({ [`GET ${base}/manychat/referrals`]: json(200, { ...report, total: 0, groups: [], truncated: false }) }));
+    openApp(`${page}?tab=manychat`);
+    const referrals = await card('Referrals from ManyChat flows');
+    expect(await referrals.findByText('No ManyChat flow sent a referral in these days.')).toBeInTheDocument();
+    expect(referrals.queryByText('Only the 500 largest groups are listed.')).not.toBeInTheDocument();
   });
 });
 

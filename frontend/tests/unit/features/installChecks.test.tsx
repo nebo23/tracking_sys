@@ -51,7 +51,7 @@ const probe = (status: string, origin = 'https://shop.olive.example') => ({
   created_at: '2026-11-30T12:00:00Z',
   expires_at: '2026-11-30T12:05:00Z',
   consumed_at: status === 'received' ? '2026-11-30T12:01:00Z' : null,
-  reported_version: status === 'received' ? '0.9.0' : null,
+  reported_version: status === 'received' ? '0.10.0' : null,
 });
 
 type Routes = Parameters<typeof fakeApi>[0];
@@ -152,7 +152,7 @@ describe('the support summary', () => {
 describe('the probe command', () => {
   it('loads the installed tracker and sends only the capability', () => {
     const command = probeCommand('https://collect.example.test', publicKey, capability);
-    expect(command).toContain('await import("/assets/tracker-0.9.0/tracker.js")');
+    expect(command).toContain('await import("/assets/tracker-0.10.0/tracker.js")');
     expect(command).toContain(`installationProbe("${capability}")`);
     expect(command).not.toMatch(/\.(grant|resume|trackPageView|trackLinkClick|trackForm|flush)\(|sessionStorage|localStorage/);
   });

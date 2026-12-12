@@ -168,7 +168,7 @@ const everyRefusal: Record<IntegrationDeliveryReason, true> = Object.fromEntries
 const isRefusalReason = (value: string): value is IntegrationDeliveryReason => Object.hasOwn(everyRefusal, value);
 
 /** The sentence of a payment code, or null for a code without one yet. */
-const paymentSentence = (reason: string): MessageId | null => (isPaymentReason(reason) ? `integrations.read.reason.${reason}` : null);
+export const paymentSentence = (reason: string): MessageId | null => (isPaymentReason(reason) ? `integrations.read.reason.${reason}` : null);
 
 /** The sentence of an integration refusal, or null for a code without one yet. */
 const refusalSentence = (reason: string): MessageId | null => (isRefusalReason(reason) ? `integrations.received.reason.${reason}` : null);

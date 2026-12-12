@@ -286,6 +286,11 @@ class Settings(DatabaseSettings):
     # the API and sealed under the token keyring; none belongs in .env. Spec 015 makes no call
     # to Paymob.
     payments_paymob_enabled: bool = False
+    # Paymob lookups (specification 021-A6.4, D-143): off unless enabled, and usable only while
+    # Paymob sources are on and the paymob.reads rule is current. A lookup reads one transaction
+    # of the merchant with the source's API key, entered through the API and sealed under the
+    # token keyring; none belongs in .env.
+    payments_paymob_reads_enabled: bool = False
     # Stripe payments (specification 021-A6.1, D-122 WA-7): off unless enabled, and usable only
     # while the payments.processor_records and stripe.payments rules are current. Each source's
     # endpoint signing secret and read-only restricted key are entered through the API and
@@ -319,6 +324,11 @@ class Settings(DatabaseSettings):
     # only while the clickfunnels.webhooks rule is current. The endpoint's webhook secret is
     # entered through the API and sealed under the token keyring. Nothing calls ClickFunnels.
     integrations_clickfunnels_enabled: bool = False
+    # ManyChat External Requests (specification 021-A5, D-138 (3), D-143): off unless enabled,
+    # and usable only while the manychat.external_request rule is current. That rule stays
+    # stale until ManyChat's External Request article is read, so the intake stays closed even
+    # with this switch on. Connect issues each source's key; nothing calls ManyChat.
+    integrations_manychat_enabled: bool = False
     # WhatsApp Cloud API referrals (specification 015-E, D-068 E7 and E11). The intake stays off
     # unless enabled with the Meta app secret (signatures) and a verify token (the handshake)
     # from ignored .env, and it is usable only while the whatsapp.cloud_api rule is current.
@@ -800,6 +810,8 @@ class LifecycleSettings(DatabaseSettings):
     deal_retention_days: int = Field(default=395, ge=0, le=395)
     # 015-E (D-068 E9): WhatsApp referral messages 395 days after receipt.
     whatsapp_message_retention_days: int = Field(default=395, ge=0, le=395)
+    # 021-A5 (WA-12, D-138 (3)): ManyChat referrals 395 days after receipt.
+    manychat_referral_retention_days: int = Field(default=395, ge=0, le=395)
     # 021-B1.1 (D-118, provisional development values under Q-012): store transaction facts
     # 395 days after their last read, and compliance request receipts 395 days after receipt.
     commerce_fact_retention_days: int = Field(default=395, ge=0, le=395)

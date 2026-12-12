@@ -38,7 +38,8 @@ class SecretStatus(StrEnum):
 # the ingestion source ID and kind is "webhook_signing". For a 014-B conversion payload
 # (D-064 D9), connector_id holds the destination ID, secret_id the delivery ID and kind is
 # "conversion_payload". For a 015-B Paymob merchant HMAC secret (D-067 D3), connector_id holds
-# the payment source ID and kind is "paymob_hmac". For a 015-D integration signing secret
+# the payment source ID and kind is "paymob_hmac"; for the merchant's API key of a 021-A6.4
+# lookup it is "paymob_read_key". For a 015-D integration signing secret
 # (D-068), connector_id holds the integration source ID and kind is "integration_signing".
 # For the 006 per-client identity matching key (D-075), connector_id holds the client ID,
 # secret_id the identity_key_secrets row ID and kind is "identity_matching_key". For a 016-C
@@ -59,6 +60,7 @@ class SecretContext:
         "webhook_signing",
         "conversion_payload",
         "paymob_hmac",
+        "paymob_read_key",
         "stripe_signing",
         "stripe_read_key",
         "whop_signing",

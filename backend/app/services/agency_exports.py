@@ -605,6 +605,21 @@ CATALOG: tuple[tuple[str, tuple[str, ...]], ...] = (
             "click_id_present",
         ),
     ),
+    # 021-A5 (D-138 (3)): ManyChat referrals, without the keyed digest of the event reference.
+    (
+        "manychat_referrals",
+        (
+            "id",
+            "agency_id",
+            "client_id",
+            "source_id",
+            "received_at",
+            "flow",
+            "campaign",
+            "content",
+            "ad_id",
+        ),
+    ),
     (
         "attribution_model_versions",
         (
@@ -788,6 +803,7 @@ EXCLUDED_COLUMNS: dict[str, tuple[str, ...]] = {
     "payment_sources": ("public_key",),
     "integration_sources": ("public_key",),
     "whatsapp_messages": ("message_digest",),
+    "manychat_referrals": ("event_digest",),
     # W4 (D-138 4.9): a keyed digest of the deal ID; a keyed deal exports an empty deal_ref.
     "crm_deals": ("deal_key",),
     "attribution_conversions": (

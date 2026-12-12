@@ -72,7 +72,8 @@ def calendly_reference(uri: object) -> str | None:
 
 
 # Form references (021-A3.0, D-129): Connect issues the value, the tool's hidden field carries it.
-FORM_DESTINATIONS = ("tally", "typeform", "cal_com", "clickfunnels")
+# 021-A5: a ManyChat flow carries the reference in its External Request's ts_ref.
+FORM_DESTINATIONS = ("tally", "typeform", "cal_com", "clickfunnels", "manychat")
 REFERENCE_FIELD = "ts_ref"
 REFERENCE_LIFETIME = timedelta(minutes=60)
 # Open references per subject and destination; issuing one more deletes the oldest open one.

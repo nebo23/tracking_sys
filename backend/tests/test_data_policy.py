@@ -53,8 +53,8 @@ def test_every_mapped_column_is_classified_with_a_row_rule():
     # at 0032_report_delivery (016-C), three more at 0033_agency_offboarding (017-B), eight
     # more at 0034_saas_billing (017-C), three more at 0035_shopify_commerce (021-B1.1), four
     # more at 0036_public_profiles (021-IG-P), two more at 0037_installation_continuity
-    # (021-A2), plus alembic_version.
-    assert len(SCHEMA) == 116
+    # (021-A2), one more at 0051_manychat_referrals (021-A5), plus alembic_version.
+    assert len(SCHEMA) == 117
 
 
 def test_synthetic_unclassified_column_and_table_are_reported():
@@ -233,6 +233,8 @@ def test_only_recorded_decisions_are_presented_as_approved():
         # D-122 (021-A2, H-01 and GP-03): probes and handoffs end within 24 hours.
         ("installation_probes", "row", "D-122"),
         ("continuity_handoffs", "row", "D-122"),
+        # D-138 (3) with WA-12 (021-A5, resumed by D-143): ManyChat referrals after 395 days.
+        ("manychat_referrals", "row", "D-138"),
     } | {(table, "row", "D-098") for table in PURGED}
     # Security events stay unapproved; the audit log and invitations of an agency leave only
     # with its purge (D-098 D8), while their retention stays pending (Q-012).
@@ -247,10 +249,10 @@ def test_only_recorded_decisions_are_presented_as_approved():
 
 
 def test_every_scoped_table_except_the_kept_record_has_the_purge_rule():
-    # 017-B (D-098 D7, D8), 017-C (D-103 D10), 021-B1.1 (D-118), 021-IG-P and 021-A2 (D-122):
-    # 94 tables lose their rows with a closed agency; the plan history, the purge record and
-    # the billing records stay with the agency.
-    assert len(PURGED) == 94
+    # 017-B (D-098 D7, D8), 017-C (D-103 D10), 021-B1.1 (D-118), 021-IG-P and 021-A2 (D-122)
+    # and 021-A5 (D-138 (3)): 95 tables lose their rows with a closed agency; the plan history,
+    # the purge record and the billing records stay with the agency.
+    assert len(PURGED) == 95
     assert KEPT.isdisjoint(PURGED)
     for table in PURGED:
         assert any(

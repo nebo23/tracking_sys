@@ -247,7 +247,7 @@ def test_branded_link_to_erasure_journey(
     assert report["probe"] == {"status": "received"}
     assert report["probeReplay"] == {"status": "used"}
     read = admin.get(f"{path}/installation-probes/{probe['probe']['id']}").json()
-    assert read["status"] == "received" and read["reported_version"] == "0.9.0"
+    assert read["status"] == "received" and read["reported_version"] == "0.10.0"
 
     # Stored events before erasure were checked through the replay outcomes below; verify the
     # erasure removed every row and left tombstones, then the counters for the replays.

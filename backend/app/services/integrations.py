@@ -99,9 +99,18 @@ CALLBACKS = {
     # 021-A4.2: HighLevel configures one webhook URL per app, so every HighLevel source shares
     # this app-level route; an event reaches a source by its locationId.
     "gohighlevel": "/integrations/gohighlevel/webhook",
+    # 021-A5: a ManyChat flow's External Request, with the source's key in X-Connect-Key.
+    "manychat": "/integrations/manychat/{key}",
 }
 Kind = Literal[
-    "cal_com", "signed_webhook", "tally", "typeform", "clickfunnels", "calendly", "gohighlevel"
+    "cal_com",
+    "signed_webhook",
+    "tally",
+    "typeform",
+    "clickfunnels",
+    "calendly",
+    "gohighlevel",
+    "manychat",
 ]
 # 021-A4.2: the kinds that belong to an intake connection of the connector runtime.
 CONNECTED_KINDS = frozenset({"typeform", "calendly", "gohighlevel"})
@@ -158,6 +167,14 @@ def kind_allowed(settings: Settings, kind: str, today: date) -> bool:
     # 021-A4.2: HighLevel sources come from a CRM connection, live or the stand-in.
     if kind == "gohighlevel":
         return settings.connector_synthetic_state is not None or gohighlevel_live(settings, today)
+    # 021-A5: ManyChat External Requests, keyed by a key Connect issues; nothing calls
+    # ManyChat. The rule stays stale until ManyChat's article is read (fact sheet section 2),
+    # and the synthetic stand-in does not open it.
+    if kind == "manychat":
+        return (
+            settings.integrations_manychat_enabled
+            and feature_allowed(rule("manychat.external_request"), today).allowed
+        )
     return False
 
 
@@ -213,6 +230,12 @@ def _client_secret(kind: str, value: str | None) -> str | None:
     if value is not None:
         raise ValueError("This source receives a secret issued by the platform.")
     return None
+
+
+# The secret Connect issues for a source that takes none from the client: a ManyChat source's
+# key (021-A5), sent by the flow in X-Connect-Key, or a signing secret otherwise.
+def _issued_secret(kind: str) -> str:
+    return ("mck_" if kind == "manychat" else "whsec_") + new_token()
 
 
 # Owner/Admin administration of integration sources (E10); audited in the caller's transaction.
@@ -316,7 +339,7 @@ class IntegrationAdmin(TenancyService):
         # 021-A4.2: HighLevel signs with its own published key, so its source holds no secret.
         if kind != "gohighlevel":
             if raw is None:
-                raw = issued = "whsec_" + new_token()
+                raw = issued = _issued_secret(kind)
             _store_secret(self.session, keyring, source, raw, 1)
         self._audit(agency_id, "integration.created", "integration_source", source.id, client_id)
         # 021-A3.2: Connect registers the webhook itself with its own secret, which it never
@@ -453,7 +476,7 @@ class IntegrationAdmin(TenancyService):
                 item.retires_at = now + SECRET_OVERLAP
         issued = None
         if raw is None:
-            raw = issued = "whsec_" + new_token()
+            raw = issued = _issued_secret(source.kind)
         _store_secret(
             self.session, keyring, source, raw, max((v.version for v in versions), default=0) + 1
         )

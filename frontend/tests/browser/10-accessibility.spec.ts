@@ -486,7 +486,16 @@ for (const look of looks) {
       await expect(dialog(page).locator('.c-field__error').first()).toBeVisible();
       found.push(...(await findings(page, 'number dialog with errors')));
       await leave();
+      // 021-A5: the ManyChat tab, with no source and no referral, and its add dialog with errors.
       await tab(4).click();
+      await expect(page.locator('main .a-figures').first()).toBeVisible();
+      found.push(...(await findings(page, 'ManyChat')));
+      await cardAction.first().click();
+      await dialogSubmit(page).click();
+      await expect(dialog(page).locator('.c-field__error').first()).toBeVisible();
+      found.push(...(await findings(page, 'ManyChat dialog with errors')));
+      await leave();
+      await tab(5).click();
       await expect(page.locator('main table tbody tr').first()).toBeVisible();
       found.push(...(await findings(page, 'Meta conversions')));
       await page.locator('main .c-card__header .c-btn--ghost').first().click();

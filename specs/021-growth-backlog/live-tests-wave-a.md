@@ -75,6 +75,17 @@ Each unit adds its entry when its pull request opens. An entry lists what to cre
 - **Expected:** one deal whose stage becomes `won` and counts as Won, payment not matched; one booking that follows the appointment; no contact, note or amount stored; after the uninstall the source is off and the connection asks to be connected again. Record the install link's parameters, the granted scopes and which signature basis matched.
 - **Remove:** uninstall the app from the sub-account and disconnect HighLevel in Connect.
 
+## A5: ManyChat referrals
+
+- **Needs:**
+  - first, a reviewed change that marks the `manychat.external_request` rule current after the owner reads ManyChat's External request article in a real browser (the rule is stale on main, so the source cannot be created);
+  - a ManyChat plan that includes External Request (reported to be paid: spending, asked separately) and a test flow;
+  - the owner's HTTPS tunnel;
+  - in `.env`: `TRACKING_INTEGRATIONS_MANYCHAT_ENABLED=true` (the key is issued by Connect and sealed).
+- **Steps:** follow [the ManyChat live-check guide](../../docs/engineering/live-checks/manychat.md): add the source, set the External Request with the header `X-Connect-Key` and the body, trigger the flow, then send the same `event_key` again.
+- **Expected:** 200 for each request, one referral in the summary, the repeat a `duplicate`, 401 with a wrong key or a disabled source, and no subscriber data stored. Record whether the header was accepted and which variables built `event_key` and the labels.
+- **Remove:** remove the action from the flow and turn the source off.
+
 ## A6.1: Stripe payments
 
 - **Needs:** the owner's Stripe account in a **sandbox** (test keys only, no spending); a webhook endpoint pinned to `2026-11-18.endive` with seven events; a restricted key with Read on Charges, Refunds and Disputes; the owner's HTTPS tunnel. `.env`: `TRACKING_PAYMENTS_STRIPE_ENABLED=true` (the keys are entered in Connect and sealed).
@@ -98,4 +109,11 @@ Each unit adds its entry when its pull request opens. An entry lists what to cre
   - no buyer, email, membership or product is stored.
   - Record the envelope's account field (`account_id` or `company_id`) and the shapes of the payment, refund and dispute.
 - **Remove:** delete the webhook and the API key in Whop and turn the source off.
+
+## A6.4: Paymob lookups
+
+- **Needs:** the owner's Paymob merchant account in **test mode** (test cards only, no spending), its API key, and one test transaction with its transaction and order IDs. No public address: a lookup is an outbound read. `.env`: `TRACKING_PAYMENTS_PAYMOB_ENABLED=true` and `TRACKING_PAYMENTS_PAYMOB_READS_ENABLED=true` (the key is entered in Connect and sealed).
+- **Steps:** follow [the Paymob lookups live-check guide](../../docs/engineering/live-checks/paymob-reads.md): save the read key, look up the test transaction by its ID and then by its order ID, an unknown ID, and once with a wrong key.
+- **Expected:** both lookups find the test transaction and do not count it (test mode posts nothing), the unknown ID answers not found, the wrong key answers that Paymob refused it, the card's deliveries do not change, and no card or customer detail is stored. Record the facts the guide lists, without any key, token or card value.
+- **Remove:** regenerate the API key in the Paymob dashboard, or turn the source off in Connect.
 
