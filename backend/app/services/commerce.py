@@ -233,7 +233,7 @@ def store_summary(
     provider = registry.get(connection.provider)
     capability = provider.capability if provider is not None else None
     limited = capability.history_limited(connection.granted_scopes) if capability else False
-    # 021-B2.1: a store bound by its ID (Salla) is named by that ID, never by a domain.
+    # 021-B2.1: a store bound by its ID (Salla, Zid) is named by that ID, never by a domain.
     bound = profile_of(connection.provider).bound_account
     limit = (
         capability.history_limit("orders", connection.granted_scopes)

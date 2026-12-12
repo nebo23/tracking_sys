@@ -396,8 +396,8 @@ elif provider == "synthetic_woocommerce":
     with urllib.request.urlopen(delivery, timeout=30) as answer:
         assert json.loads(answer.read()) == {"result": "accepted"}, "The key delivery was not accepted."
     print(granted.return_url)
-elif provider == "synthetic_salla":
-    # The store was made up with its orders before; Salla returns the code, the scopes and the state (021-B2.1).
+elif provider in ("synthetic_salla", "synthetic_zid"):
+    # The store was made up with its orders before; Salla returns the code, the scopes and the state (021-B2.1), Zid the code and the state (021-B2.2).
     import json
     print(json.dumps(stand_in.approve(url, store=account)))
 else:
@@ -414,6 +414,7 @@ export interface StandInAccount {
     | 'synthetic_shopify'
     | 'synthetic_woocommerce'
     | 'synthetic_salla'
+    | 'synthetic_zid'
     | 'synthetic_instagram_public'
     | 'synthetic_typeform'
     | 'synthetic_calendly'
@@ -435,9 +436,9 @@ export function approveAtProvider(python: string, backendEnvironment: BackendEnv
   if (account.provider === 'synthetic_woocommerce') return code.split(/\r?\n/).at(-1) ?? '';
   const asked = new URL(authorizationUrl).searchParams;
   const back = new URL(asked.get('redirect_uri') ?? '');
-  if (account.provider === 'synthetic_shopify' || account.provider === 'synthetic_salla') {
+  if (account.provider === 'synthetic_shopify' || account.provider === 'synthetic_salla' || account.provider === 'synthetic_zid') {
     // Shopify's callback carries the code, the store, a time stamp and the state, all signed;
-    // Salla's carries the code, the granted scopes and the state.
+    // Salla's carries the code, the granted scopes and the state, and Zid's the code and the state.
     for (const [name, value] of JSON.parse(code.split(/\r?\n/).at(-1) ?? '[]') as Array<[string, string]>) back.searchParams.set(name, value);
     return back.toString();
   }
@@ -694,6 +695,34 @@ export interface StandInSallaOrder {
 
 export function defineSallaStore(python: string, backendEnvironment: BackendEnvironment, storeId: string, label: string, kind: string, orders: StandInSallaOrder[]): void {
   run(python, ['-c', sallaStore, storeId, label, kind, JSON.stringify(orders)], { cwd: backendRoot, env: { ...neutralEnvironment(), ...backendEnvironment } }, 'The Salla store');
+}
+
+// Makes up a store at the stand-in Zid (021-B2.2), in Riyadh time, with its orders, each created
+// and last changed the given hours ago.
+const zidStore = `
+import json, sys
+from datetime import datetime, timedelta, timezone
+from app.config import Settings
+from app.services.connectors import build_providers
+store_id, label, orders = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
+stand_in = build_providers(Settings())["synthetic_zid"]
+now = datetime.now(timezone.utc)
+stand_in.define_store(store_id, title=label)
+for order in orders:
+    at = now - timedelta(hours=order.get("hours", 1))
+    stand_in.add_order(store_id, order["id"], created_at=at, updated_at=at, status=order.get("status", "paid"), method=order.get("method", "zidpay"))
+print("defined")
+`;
+
+export interface StandInZidOrder {
+  id: number;
+  status?: string;
+  method?: string;
+  hours?: number;
+}
+
+export function defineZidStore(python: string, backendEnvironment: BackendEnvironment, storeId: string, label: string, orders: StandInZidOrder[]): void {
+  run(python, ['-c', zidStore, storeId, label, JSON.stringify(orders)], { cwd: backendRoot, env: { ...neutralEnvironment(), ...backendEnvironment } }, 'The stand-in Zid store');
 }
 
 // Makes up an ad account at the stand-in Meta ads provider, in Cairo time and Egyptian pounds,

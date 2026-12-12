@@ -51,6 +51,8 @@ INTAKES = (
     # 021-B2.1: accepted so that the Salla gate can open without another migration; nothing
     # carries it while posting is gated (D-141 (4)).
     "salla",
+    # 021-B2.2: the same for Zid (D-145).
+    "zid",
 )
 # The evidence classes 007-A allows for each operation kind (app.ledger.calculation).
 ALLOWED_CLASSES = (

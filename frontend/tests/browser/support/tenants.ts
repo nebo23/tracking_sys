@@ -12,6 +12,7 @@ import {
   defineSallaStore,
   defineStore,
   defineWooStore,
+  defineZidStore,
   putHighLevelOpportunity,
   runAttributionWorker,
   runConnectorWorker,
@@ -24,6 +25,7 @@ import {
   type StandInSallaOrder,
   type StandInStoreOrder,
   type StandInWooOrder,
+  type StandInZidOrder,
   defineTypeformForm,
   typeformWebhooks,
 } from './stack.ts';
@@ -126,6 +128,19 @@ export const standInSallaStore = (label: string): StandInAccount => ({
 export function defineStandInSallaStore(account: StandInAccount, kind: 'demo' | 'development' | 'live', orders: StandInSallaOrder[]): void {
   const { python, backend } = runningStack();
   defineSallaStore(python, backend, account.account, account.label, kind, orders);
+}
+
+/** A made-up store at the stand-in Zid: its numeric ID, unique to this run, and its name (021-B2.2). */
+export const standInZidStore = (label: string): StandInAccount => ({
+  provider: 'synthetic_zid',
+  account: `2${String(Date.now()).slice(-9)}`,
+  label,
+});
+
+/** Makes up the store at the stand-in Zid with its orders, before it is connected. */
+export function defineStandInZidStore(account: StandInAccount, orders: StandInZidOrder[]): void {
+  const { python, backend } = runningStack();
+  defineZidStore(python, backend, account.account, account.label, orders);
 }
 
 /** Changes an order at the stand-in WooCommerce, as the store's owner would. */

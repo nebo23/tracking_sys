@@ -1,4 +1,4 @@
-"""The store providers of the commerce boundary (specifications 021-B1.1, 021-B1.2, 021-B2.1).
+"""The store providers of the commerce boundary (specifications 021-B1.1 to 021-B2.2).
 
 One profile per store provider. It gives:
 - the revenue evidence intake that a store's postings carry, which disconnect erasure also uses;
@@ -63,6 +63,18 @@ SALLA = Profile(
     bound_account=True,
     kind_attribute="store_type",
 )
+# 021-B2.2: the store key is Zid's numeric store ID, which is also the connection's account ID;
+# posting is gated until the owner approves a mapping from the development-store check. Zid
+# states no store type, so no account attribute carries one.
+ZID = Profile(
+    "zid",
+    "zid",
+    re.compile(r"zid:order:[1-9][0-9]{0,19}"),
+    "store_id",
+    re.compile(r"[1-9][0-9]{0,19}"),
+    gated=True,
+    bound_account=True,
+)
 PROFILES = {
     "synthetic_shopify": SHOPIFY,
     "shopify": SHOPIFY,
@@ -70,6 +82,8 @@ PROFILES = {
     "woocommerce": WOOCOMMERCE,
     "synthetic_salla": SALLA,
     "salla": SALLA,
+    "synthetic_zid": ZID,
+    "zid": ZID,
 }
 INTAKES = tuple(sorted({profile.intake for profile in PROFILES.values()}))
 
@@ -81,4 +95,13 @@ def profile_of(provider: str) -> Profile:
     return profile
 
 
-__all__ = ["INTAKES", "PROFILES", "SALLA", "SHOPIFY", "WOOCOMMERCE", "Profile", "profile_of"]
+__all__ = [
+    "INTAKES",
+    "PROFILES",
+    "SALLA",
+    "SHOPIFY",
+    "WOOCOMMERCE",
+    "ZID",
+    "Profile",
+    "profile_of",
+]

@@ -21,9 +21,9 @@ the 007-A evidence terms. The rules apply in order (B1.1 entry review section 5.
    value with more decimals than its currency or another code posts nothing. A zero amount
    moves no money.
 
-A gated store (021-B2.1, D-141 (4): Salla) is never decided here: gated() records each of its
-facts without posting anything, until a reviewed pull request opens the gate with the mapping
-the owner approves from the demo-store experiment.
+A gated store (021-B2.1, D-141 (4): Salla; 021-B2.2, D-145: Zid) is never decided here: gated()
+records each of its facts without posting anything, until a reviewed pull request opens the gate
+with the mapping the owner approves from the test-store check.
 
 Nothing here touches the database; app.commerce.store applies the decisions.
 """
@@ -66,7 +66,8 @@ class Fact:
     parent_ref: str | None
     processed_at: datetime
     truncated: bool
-    # 021-B2.1: the provider's own status of the order (Salla's slug), kept for the experiment.
+    # 021-B2.1: the provider's own status of the order (Salla's slug, Zid's payment status), kept
+    # for the check that opens the gate.
     source_status: str | None = None
 
 

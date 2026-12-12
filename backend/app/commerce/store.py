@@ -28,7 +28,8 @@ sale that names its order's current refunds marks a stored refund of that order 
 longer named. The ledger is unchanged; a marked fact is no longer selected for release, and a
 fact read again (a restored order) is unmarked.
 
-021-B2.1 (fact sheet sections 4 and 7, D-141 (4)): a gated store (Salla) posts nothing. Its facts
+021-B2.1 (fact sheet sections 4 and 7, D-141 (4)) and 021-B2.2 (D-145): a gated store (Salla,
+Zid) posts nothing. Its facts
 are stored with the outcome of app.commerce.mapping.gated, it gets no gateway authority rows,
 nothing of it is held or released, and _Page refuses to append its evidence. A backfill page
 carries the creation-time span of its orders: a stored sale created strictly inside that span

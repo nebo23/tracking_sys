@@ -62,6 +62,7 @@ def live(authenticated_world, api, tmp_path, monkeypatch):
         "synthetic_shopify",
         "synthetic_woocommerce",
         "synthetic_salla",
+        "synthetic_zid",
         "synthetic_instagram_public",
         "synthetic_typeform",
         "synthetic_calendly",

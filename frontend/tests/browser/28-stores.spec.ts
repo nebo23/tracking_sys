@@ -8,10 +8,12 @@ import {
   defineStandInSallaStore,
   defineStandInStore,
   defineStandInWooStore,
+  defineStandInZidStore,
   standInSallaStore,
   standInStore,
   standInWooStore,
   standInWooWebhook,
+  standInZidStore,
   withClient,
   withPaymobSource,
   workerPass,
@@ -25,7 +27,8 @@ import {
 // (021-B1.2, D-127 WB-1 and WB-2), counts cash on delivery once paid (D-141 (3)) and uses the
 // optional order webhook. A third connects a stand-in Salla store, which needs no address, and
 // reads that its orders are recorded without counting while posting is gated (021-B2.1,
-// D-141 (4)). The stand-in stores contact nobody, and every value is synthetic.
+// D-141 (4)). A fourth does the same with a stand-in Zid store, whose type Zid does not state
+// (021-B2.2, D-145). The stand-in stores contact nobody, and every value is synthetic.
 
 const rules = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
@@ -393,6 +396,79 @@ test('an owner connects a Salla store, whose orders are recorded and not counted
     await card.getByRole('button', { name: 'Disconnect' }).click();
     const dialog = page.getByRole('alertdialog', { name: 'Disconnect Sample Salla store (Olive & Thyme Salla)?' });
     await expect(dialog.getByText("Connect's app stays installed in the store. Remove it in Salla to end its access.")).toBeVisible();
+    await dialog.getByRole('checkbox', { name: 'I understand that this cannot be undone' }).check();
+    await dialog.getByRole('button', { name: 'Disconnect' }).click();
+    await expect(card.getByText('Disconnecting', { exact: true })).toBeVisible();
+    expect(workerPass().teardown).toMatchObject({ disconnected: 1 });
+  });
+});
+
+test('an owner connects a Zid store, whose orders are recorded and not counted, and disconnects it', async ({ page }, testInfo) => {
+  test.setTimeout(240_000);
+  const owner = await registered(newPerson(testInfo));
+  const agencyId = await withAgency(owner, 'Lumen Studio');
+  const session = await signedIn(owner);
+  const clientId = await withClient(session, agencyId, 'Olive & Thyme');
+  const store = standInZidStore('Olive & Thyme Zid');
+  defineStandInZidStore(store, [
+    { id: 201, hours: 20 },
+    { id: 202, hours: 12, method: 'zid_cod', status: 'pending' },
+    { id: 203, hours: 6, method: 'a_new_gateway' },
+  ]);
+  await signedInBrowser(page.context(), owner);
+  const client = `/agencies/${agencyId}/clients/${clientId}`;
+  const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Sample Zid store' }) });
+  const payments = card.getByRole('region', { name: 'Payments' });
+  const term = (name: string) => payments.getByText(name, { exact: true }).locator('xpath=following-sibling::dd[1]');
+
+  await test.step('the store needs no address, and the browser comes back connected', async () => {
+    await page.goto(`${client}/connections`);
+    await answerAtProvider(page, store);
+    await page.getByRole('button', { name: 'Connect account' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Connect an account' });
+    await dialog.getByRole('radio', { name: /^Sample Zid store/ }).check();
+    await expect(dialog.getByRole('textbox')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Continue to the provider' }).click();
+    await expect(page.getByText('The account is connected.')).toBeVisible({ timeout: 30_000 });
+    await expect(card.getByText('Olive & Thyme Zid')).toBeVisible();
+  });
+
+  await test.step('the orders are recorded without counting, and the type is not stated', async () => {
+    drainWorker();
+    await page.reload();
+    await expect(payments.getByText("This store's orders are not counted yet")).toBeVisible({ timeout: 20_000 });
+    await expect(term('Store ID')).toHaveText(store.account);
+    await expect(term('Store type')).toHaveText('Not stated');
+    await expect(term('Orders recorded while counting is on hold')).toHaveText('2');
+    await expect(term('Not supported yet')).toHaveText('1');
+    await expect(payments.getByRole('table')).toHaveCount(0);
+    await expect(payments.getByText('Counted sales')).toHaveCount(0);
+  });
+
+  await test.step('the store card has no accessibility finding, in light and in Arabic dark', async () => {
+    await expect(card.getByText('Fresh', { exact: true })).toBeVisible({ timeout: 20_000 });
+    const found: string[] = [...(await axe(page))];
+    await page.evaluate(() => {
+      window.localStorage.setItem('connect.language', 'ar');
+      window.localStorage.setItem('connect.theme', 'dark');
+    });
+    await page.reload();
+    await expect(page.getByText('طلبات هذا المتجر لا تُحتسب بعد')).toBeVisible({ timeout: 20_000 });
+    found.push(...(await axe(page)));
+    await page.evaluate(() => {
+      window.localStorage.setItem('connect.language', 'en');
+      window.localStorage.setItem('connect.theme', 'light');
+    });
+    await page.reload();
+    expect(found).toEqual([]);
+  });
+
+  await test.step('disconnecting says to remove the app in Zid, and erases the store', async () => {
+    await expect(term('Store type')).toHaveText('Not stated', { timeout: 20_000 });
+    await expect(card.getByText('Fresh', { exact: true })).toBeVisible();
+    await card.getByRole('button', { name: 'Disconnect' }).click();
+    const dialog = page.getByRole('alertdialog', { name: 'Disconnect Sample Zid store (Olive & Thyme Zid)?' });
+    await expect(dialog.getByText("Connect's app stays installed in the store. Remove it in Zid to end its access.")).toBeVisible();
     await dialog.getByRole('checkbox', { name: 'I understand that this cannot be undone' }).check();
     await dialog.getByRole('button', { name: 'Disconnect' }).click();
     await expect(card.getByText('Disconnecting', { exact: true })).toBeVisible();

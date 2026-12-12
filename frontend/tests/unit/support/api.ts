@@ -272,6 +272,8 @@ export const providerCatalog = (given: Record<string, Partial<CatalogItem>> = {}
     catalogEntry('woocommerce', 'commerce', 'guided', { account: 'store_url' }),
     // 021-B2.1: Salla connects the owner's own store only, so it is never open to customer accounts.
     { ...catalogEntry('salla', 'commerce', 'authorized'), availability: 'test_accounts_only' as const },
+    // 021-B2.2: the same for Zid.
+    { ...catalogEntry('zid', 'commerce', 'authorized'), availability: 'test_accounts_only' as const },
     ...extra,
   ].map((item) => ({ ...item, ...given[item.provider] }));
 

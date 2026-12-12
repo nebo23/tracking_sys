@@ -47,8 +47,9 @@ CUSTOMER_ACCESS_PROVIDERS = (
 )
 # Live providers that connect the owner's own accounts only and that
 # TRACKING_CONNECTOR_CUSTOMER_ACCESS may never name: Salla's Custom Mode is for the owner's
-# demo store until Easy Mode is decided with Spec 020 (021-B2.1, D-141 (4)).
-OWNER_ONLY_PROVIDERS = ("salla",)
+# demo store until Easy Mode is decided with Spec 020 (021-B2.1, D-141 (4)), and Zid's unpublished
+# app for the owner's development store until the Zid-started activation is (021-B2.2, D-145).
+OWNER_ONLY_PROVIDERS = ("salla", "zid")
 
 
 # Read and validate database connection settings shared by the API, worker, and migrations.
@@ -280,6 +281,13 @@ class Settings(DatabaseSettings):
     salla_client_id: str = ""
     salla_client_secret: SecretStr = SecretStr("")
     salla_webhook_secret: SecretStr = SecretStr("")
+    # Zid stores (specification 021-B2.2, D-145): the owner's development store only, off by
+    # default, registered only while switched on and the zid.merchant_api rule is current. The
+    # app's client ID and client secret stay in ignored .env. There is no webhook. Posting is
+    # gated: every order is recorded as unconfirmed, and nothing posts.
+    connector_zid_enabled: bool = False
+    zid_client_id: str = ""
+    zid_client_secret: SecretStr = SecretStr("")
     # Paymob payments (specification 015-B, D-067 decision D12). The Paymob source type stays
     # off unless explicitly enabled, and it is usable only while the payments.processor_records
     # and paymob.accept provider rules are current. Merchant HMAC secrets are entered through
@@ -635,6 +643,20 @@ class Settings(DatabaseSettings):
                     "The Salla connector requires the app's client ID, client secret and "
                     "webhook secret."
                 )
+        if self.connector_zid_enabled:
+            client = self.zid_client_id
+            secret = self.zid_client_secret.get_secret_value()
+            if not (
+                client.isascii()
+                and client.isprintable()
+                and client.strip() == client
+                and 1 <= len(client) <= 128
+                and secret.isascii()
+                and secret.isprintable()
+                and secret.strip() == secret
+                and 8 <= len(secret) <= 256
+            ):
+                raise ValueError("The Zid connector requires the app's client ID and secret.")
         if self.whatsapp_enabled:
             secrets = (
                 self.whatsapp_app_secret.get_secret_value(),
