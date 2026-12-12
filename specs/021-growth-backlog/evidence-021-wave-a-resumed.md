@@ -1,6 +1,6 @@
 # Spec 021 Wave A resumed: evidence (D-143)
 
-This branch is `codex/spec-021a-wave-a-resumed`, started from `main` at `644d9c3` (migration head `0050_salla_commerce`). Its draft [PR 55](https://github.com/nebo23/tracking_sys/pull/55) carries the whole batch: A5 ManyChat, A6.4 Paymob reads and the check of the Kashier gate (W7). Under D-143 (3) the owner reviews the pull request once. Nobody merges it, enables auto-merge or puts it in a merge queue.
+This branch is `codex/spec-021a-wave-a-resumed`, started from `main` at `644d9c3` (migration head `0050_salla_commerce`). Its [PR 55](https://github.com/nebo23/tracking_sys/pull/55) carries the whole batch: A5 ManyChat, A6.4 Paymob reads and the check of the Kashier gate (W7). Under D-143 (3) the owner reviewed it once, and the owner merged it at `550ec1d` on 2026-12-12 (D-145). The merge's tree equals the tree of the pull request's head `29d599e`; section 7 records the full verification of that tree.
 
 Everything ran on this workstation on 2026-12-11 and 2026-12-12 against synthetic providers:
 
@@ -195,3 +195,32 @@ This reading missed one defect, which the review of `910f2e8` found: the lookup 
 - The other journeys and the tracker suites: this correction changes no screen they visit and no tracker code.
 
 **Same pattern elsewhere, not changed.** The merged `PaymentReconciler.run` (the Stripe and Whop read-backs of PR 38 and PR 41) also takes the agency lock before reading the provider, although its comment says "The reads happen before any lock". It is outside this pull request's units and is reported for a separate decision.
+
+This correction followed in its own pull request under D-145: see [its evidence](evidence-021-a6-reconciler-lock.md).
+
+## 7. Complete checks of the merged tree (D-145 (6), 2026-12-12)
+
+Section 6 lists what was not rerun after the D-144 correction. The owner asked for the complete run, and it was made on `29d599e`, the head of this pull request. Its tree is the tree of the merge `550ec1d` (`f88aa9e`), so the results describe `main`.
+
+| Check | Result |
+|---|---|
+| Full integration suite, 17 sequential batches on the disposable PostgreSQL 18 | 1,119 passed, 10 skipped, 0 failed. The tracker's browser cases are among the passed ones |
+| Backend unit suite, including the OpenAPI snapshot | 1,752 passed |
+| `ruff check`, `ruff format --check` | Passed |
+| Frontend unit (`vitest run`) | 45 files, 967 passed |
+| `typecheck`, `lint`, `api:check` | Passed; passed; match |
+| `build`, `build:check` | Passed; 164 files checked, no secret found |
+| Tracker package | 79 unit cases and 50 browser cases (Chromium and Firefox) passed |
+| Frontend journeys 01 to 31, Chromium | Running when this section was written; the next commit of this branch records the result |
+| Frontend journeys 01 to 31, Firefox | Running when this section was written; the next commit of this branch records the result |
+
+**Skipped (10).** Every skipped case records a measurement and runs only when its flag is set; none is a functional check:
+
+| Cases | Flag |
+|---|---|
+| `test_attribution_report_bounds.py` (3), `test_crm_refusals.py` (1), `test_payment_delivery_counts.py` (1) | `TRACKING_REPORT_MEASURE` |
+| `test_attribution_store.py` (3) | `TRACKING_ATTRIBUTION_MEASURE` |
+| `test_commerce_scale.py` (1) | `TRACKING_COMMERCE_MEASURE` |
+| `test_review_006_007.py` (1) | `TRACKING_REVIEW_MEASURE` |
+
+The repository has no CI workflow, so GitHub ran no check.
