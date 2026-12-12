@@ -2,11 +2,9 @@
 
 Research date: 2026-12-09, Africa/Cairo. Prepared under D-120, D-136 and D-141 (2) on `codex/spec-021b22-zid`, from `main` at `323a904`, for the unit approved by D-127 (GP-04, WB-4, WB-9 and WB-10; [Wave B preparation](wave-b-preparation.md), sections 3, 11 to 13). This is the eight-point fact sheet that the [provider readiness register](provider-readiness.md#required-provider-fact-sheet-before-coding-a-new-adapter) requires before any code.
 
-**Status:** prepared, waiting for two things. No application code is written before both:
-- the owner's answer to ZD-1, ZD-2 and ZD-3 (section 8). Each changes or narrows the approved Zid proposal of the Wave B preparation;
-- the merge of B2.1 (section "Base").
+**Status (2026-12-12):** implemented for the parts that approved decisions settle (D-145; section 8), with migration `0052_zid_commerce`. The checks are in the [evidence](evidence-021-b2-2-zid.md). One question stays with the owner: the fallback route of ZD-1, which is not built.
 
-**Base.** B2.1 Salla is [PR 54](https://github.com/nebo23/tracking_sys/pull/54) (head `0ff1fd1`, migration `0050_salla_commerce`), under Claude's review (D-131). On the owner's instruction of 2026-12-09, B2.2's code is based on `main` after PR 54 merges, not stacked on `0ff1fd1`. Zid then starts from the reader as the review corrects it (R054-01), and its migration `0051_zid_commerce` follows `0050` on `main`. The branch takes `main` by a merge, never a rebase. Section 7 names B2.1's modules as they stand at `0ff1fd1`; section 9 records any difference that the merged review brings.
+**Base.** The branch took `main` at `550ec1d` by a merge, after B2.1 ([PR 54](https://github.com/nebo23/tracking_sys/pull/54), merged at `644d9c3` with the R054-01 correction) and PR 55, whose migration `0051_manychat_referrals` took the number this sheet first planned. Sections 1 to 6 state the facts and the design as read on 2026-12-09; section 9 lists what the implementation changed.
 
 **R054-01, applied from the start.** The review of PR 54 found that an unusual Salla answer ended the connector worker's whole pass. It now fails only its own run. The Zid adapter follows that rule from its first line:
 - Every value Connect reads from a Zid answer is parsed by a function that either returns a checked value or raises the run's own provider error. This covers headers (`Retry-After`), dates, numbers, identifiers, currency codes, zone names and the body's shape.
@@ -18,6 +16,7 @@ Research date: 2026-12-09, Africa/Cairo. Prepared under D-120, D-136 and D-141 (
 - Several Markdown sources carry editorial comments that compare their text with "the live page", for example "CHANGED: the live page labels `expires_in` ...". The published HTML of [auth], [oauth-req] and [oauth-err] was fetched on 2026-12-09, and the phrases this sheet relies on were found in it, with the same comments. The facts below are therefore those of the published text; the comments describe an earlier version.
 - Where two Zid pages disagree, both are cited and the stricter reading is used.
 - No Zid partner account, app, store, token, webhook or live call was used. "Not stated" means the pages read do not state the fact.
+- [auth], [oauth-err], [orders] and [store] were read again on 2026-12-12, before the code. Nothing this sheet relies on had changed; section 9 lists what the second reading added.
 
 **Sources** (all read 2026-12-09):
 - [auth]: [Authorization](https://docs.zid.sa/authorization.md)
@@ -118,22 +117,22 @@ Research date: 2026-12-09, Africa/Cairo. Prepared under D-120, D-136 and D-141 (
   - The window's two bounds are each widened by one second, because their inclusiveness is not stated. An order read twice is absorbed by its stable key.
   - A window is complete when its first page is short: fewer than 100 orders. A window answered with 100 orders is split into two halves, and the earlier half is read first.
   - The two counts decide nothing, because their scope is not stated (section 2). A count smaller than the number of orders on the page contradicts the page, and the run fails (`invalid_answer`). The live-check guide records both counts' scope and that `per_page=100` is honoured; until then a page shortened by a lower limit than asked would look complete, which the guide checks before the adapter is turned on.
-  - Windows are read oldest first. The cursor holds the pass's end and the instant up to which every window is complete, so a run cut short (a `Retry-After`, the run's bound or a failure) resumes at the first window not yet complete. A pass never has to start again, and no backlog makes it fail for good.
+  - Windows are read oldest first in an hourly pass, and newest first in a backfill (section 9). The cursor holds the pass's end and the instant up to which every window is complete, so a run cut short (a `Retry-After`, the run's bound or a failure) resumes at the first window not yet complete. A pass never has to start again, and no backlog makes it fail for good.
   - **The smallest window** is one second. If one second still holds 100 orders or more (a merchant's bulk update can do this), Connect reads that window page by page until a short page, then reads it once more. It is complete when both readings list the same orders. An order updated again leaves the past window and shifts the pages, so the two readings then differ. The window is read again, at most twice, then the run fails (`pagination_unstable`) and the next run resumes at that window. Such a window is rare, so the second reading costs little.
   - **The answer's own check.** Every order listed must lie inside its window by one of its two readings (section 5), within the one-second margin. An order that lies outside by both readings fails the run (`unsupported_filter`). This is how a filter that honours only the date, or a zone other than UTC and the store's, is caught on the first read instead of being trusted. The live-check guide verifies the filter before the adapter is turned on.
 - **Hourly pass.** The window runs from the watermark minus 30 minutes (the overlap) to the pass's start. The pass's first window is the whole span, split as needed.
   - A complete pass makes its start time the new watermark. An order updated during the pass moves to a later update time, inside the next pass.
   - The first pass of a connection starts 24 hours before the connection (`covered_from`); a backfill reaches further.
-  - A run reads at most 50 windows or pages. A pass that needs more continues in the next run, from its cursor.
+  - A run reads at most 50 windows or pages. A pass that needs more continues in the next run, from the last window it completed (section 9).
 - **Payment changes.** Whether a change of `payment_status` moves `updated_at` is not stated. If it does not, the hourly pass would miss the moment an order becomes paid, on which D-141 (3) depends for cash on delivery. The owner's check tests it (ZD-2). If it does not move `updated_at`, the fallback is a second hourly read of the open orders: those listed with `payment_status=pending` and created within the store's retention, by the same windows over `created_at`. It is proposed to the owner with the experiment's evidence, not built now.
-- **Backfill.** A1's backfill gives a window by creation time, which Connect reads with `date_attribute=created_at` by the same windows, oldest first. It keeps every order that one of its readings puts inside the requested window, and records the listed `updated_at` as the order's update time. Its bounds and resumption are those of the hourly pass. Coverage advances only over complete windows.
+- **Backfill.** A1's backfill gives a window by creation time, which Connect reads with `date_attribute=created_at` by the same windows, newest first. It keeps every order that one of its readings puts inside the requested window, and records the listed `updated_at` as the order's update time. Its bounds and resumption are those of the hourly pass. Coverage advances only over complete windows.
 - **Deletion.** Zid documents none (section 2), so the reader infers none: no backfill marks an order `source_deleted_at`. If the owner's check finds that a dashboard can delete an order, that comes back as a follow-up.
 - **Duplicates.** The stable key absorbs every order read twice, by the overlap, the widened bounds, a split or a resumed run.
 - **Revoked access** [oauth-err]:
   - Uninstall events reach only a public address, so before Spec 020 Connect learns of an uninstall from the next read. An uninstalled app and an expired session give the same `401 ERROR_SESSION_INVALID`, and only a refresh tells them apart.
-  - **A 401 is refreshed at most once per token.** If the call answers 401 again with the new tokens and a null `message.code`, the scope is missing ("A missing scope returns 401, not 403"). The run fails (`scopes_missing`, the code the connect probe also gives) and the connection asks for reconnection. If it answers `401 ERROR_SESSION_INVALID` again, or the refresh itself is refused, the app was uninstalled or the token expired, and the connection asks for reconnection (`credential_expired`).
+  - **A 401 is refreshed at most once per token.** If the call answers 401 again with the new tokens, either the scope is missing (a null `message.code`: "A missing scope returns 401, not 403") or the app was uninstalled, and the connection asks for reconnection (`provider_revoked`). If the refresh itself is refused, it asks for reconnection with `credential_expired`. Both are existing reasons of the runtime; only the connect probe answers `scopes_missing`.
   - A refresh is refused in two shapes: the Zid envelope with `code: null` and the reason only in the description, and an RFC 6749 body with a top-level `error`. Connect treats every refusal with a 4xx status at the token endpoint as needing reconnection, and a 5xx as retryable. It never reads the description.
-  - `403 APP_PERMISSIONS_PENDING_APPROVAL` or `APP_PERMISSION_REMOVED`: the merchant must deactivate and reactivate the app. "Never auto-retry a consent 403 on a timer", so the connection asks for reconnection instead of retrying.
+  - `403 APP_PERMISSIONS_PENDING_APPROVAL` or `APP_PERMISSION_REMOVED`: the merchant must deactivate and reactivate the app. "Never auto-retry a consent 403 on a timer", so the connection asks for reconnection instead of retrying (after the runtime's one refresh, which the same rule allows).
   - Other 403 codes are the merchant's account state ("Subscription is not active", "Store readiness isn't completed" and others). The run fails as retryable with the runtime's backoff.
   - `404 ERROR_SESSION_INVALID` ("Store not found") fails the run (`store_not_found`) and asks for reconnection.
   - **Refresh schedule.** Connect refreshes when the refresh token is 300 days old, or when the authorization's expiry (`now + expires_in`) is within 30 days, whichever comes first. A refresh runs under the connection's claim in the 009 runtime, as for Salla's single-use refresh tokens. As for Salla, a stop between Zid's answer and Connect's commit loses the new tokens, and the connection asks for reconnection. A connection not read for a year loses its refresh token the same way.
@@ -195,8 +194,8 @@ Connect's bounds per run:
 - the 009 runtime's turn and per-connection daily allocation.
 
 **Synthetic estimate (measured in the fixture load test):**
-- An hourly run reads at most 50 windows of 100 orders, up to 5,000 changed orders, in at least 60 seconds.
-- A larger backlog continues in the next run from the cursor. Nothing is skipped or lost, so a backlog only delays the pass.
+- An hourly run makes at most 50 list reads, in at least 60 seconds. A full page is read again in halves, so the orders a run completes depend on how they are spread; section 9 gives the measured figure.
+- A larger backlog continues in the next run from the last window completed. Nothing is skipped or lost, so a backlog only delays the pass.
 
 **Cost.** The pages read state no price for the API, the partner account or the development store. Any cost is a separate decision.
 
@@ -214,7 +213,7 @@ For ZD-1 to ZD-3's recommendations. The alternatives change only the parts named
 - **Webhooks.** None in this unit (ZD-3).
 - **Recovery.** A1's per-stream actions (incremental and backfill) apply unchanged.
 
-**Migration `0051_zid_commerce`** (disposable PostgreSQL only), after B2.1's `0050`. The number is final only when `main` holds `0050`. It adds:
+**Migration `0052_zid_commerce`** (disposable PostgreSQL only), after `0051_manychat_referrals`. The number is final only when the pull request merges. It adds:
 1. `zid` and `synthetic_zid` to the provider checks of the connector tables;
 2. the reference pattern `^zid:order:[1-9][0-9]{0,19}$`, one family per row;
 3. Zid's payment statuses (`pending`, `paid`, `refunded`, `voided`) to the check of `source_status`. `0050` added the column and the outcome `unconfirmed`;
@@ -268,9 +267,19 @@ For ZD-1 to ZD-3's recommendations. The alternatives change only the parts named
 - **Erasure, export and tenant isolation.**
 - **The frontend:** unit tests, and the stores journey (28) in Chromium and Firefox with a Zid step.
 
-**No new dependency.** The adapter uses the standard library: `urllib.request`, `json`, `decimal` and `zoneinfo`, with the `tzdata` package already pinned for Windows.
+**No new dependency.** The adapter uses the standard library, with the `tzdata` package already pinned for Windows, and sends its requests through B2.1's `SallaClient` (`http.client` with the deadline of R053-01), limited to Zid's two hosts.
 
 ## 8. Status and the owner's decisions
+
+**How the approved decisions settle ZD-1 to ZD-3 (D-145, 2026-12-12).** The owner asked for the three rows to be matched with the approved decisions and for the settled parts to be built:
+
+| Row | Settled by | Built | Left with the owner |
+|---|---|---|---|
+| ZD-1 | D-120 (4): live checks with the owner's own accounts only. D-141 (4), the same binding for Salla | Flow C: the connect starts in Connect, which binds the store to its client by a one-time state, for the owner's development store only | The fallback route `GET /connectors/zid/start`, which no approved decision covers. It is not built, and it is needed only if Zid refuses to start from Connect. The activation that starts in Zid is decided with Spec 020 |
+| ZD-2 | D-145: the proof rule of Kashier (D-138) and Salla (D-141 (4)) applies to Zid | Posting gated: every order is `unconfirmed` and posts nothing | The mapping, after the development store's experiment |
+| ZD-3 | D-120 (4): no write to a provider without the owner's approval of that check. WB-4: a webhook is only a hint | No webhook, no webhook scope and no route; hourly reads | The hint webhooks, with Spec 020 |
+
+The rows below are kept as they were written on 2026-12-09.
 
 **ZD-1, binding a store to a client.** The Wave B preparation names the provider only. The pages read add three facts (section 1):
 - A published standard app must start OAuth from Zid's Activate button, with no gate before it.
@@ -314,12 +323,12 @@ The options:
 - **Recommendation.** No webhook in B2.2: no registration, no webhook scope and no route. The hourly read is the baseline, as for WooCommerce and Salla before 020. With 020, a follow-up registers the three order events with Basic credentials that Connect issues per store, as hints that bring the next read forward (WB-4).
 - **Alternative.** Build the hint route and the registration now, off by default, and never turn them on before 020.
 
-| Status | State on 2026-12-09 |
+| Status | State on 2026-12-12 |
 |---|---|
 | Public documentation | Read and recorded above, with gaps marked "not stated". |
-| Decisions | GP-04, WB-9 (as D-141 (3) amends it) and WB-10 are approved (D-127), and these facts do not change them.<br><br>ZD-1, ZD-2 and ZD-3 go to the owner. |
-| Base | Code waits for PR 54's merge; then `main` is merged into this branch. |
-| Local fixtures | Not built. They come with the implementation. |
+| Decisions | GP-04, WB-9 (as D-141 (3) amends it) and WB-10 are approved (D-127), and these facts do not change them.<br><br>ZD-1 to ZD-3 are settled as the table above says; ZD-1's fallback route stays open. |
+| Base | `main` at `550ec1d`, merged into this branch. |
+| Local fixtures | Built: the synthetic twin, the contract and integration cases and journey 28 ([evidence](evidence-021-b2-2-zid.md)). |
 | Owner smoke check | Not performed. It needs:<br>• a Zid partner account, an app with the two read scopes, and its development store;<br>• flow C with the redirect through the local relay (D-121). Whether Zid accepts `https://localhost` as a redirection URL is not stated;<br>• the experiment of ZD-2. |
 | Customer access | Not approved. It needs the Zid-started activation and its binding (ZD-1), public HTTPS hosting (020), the app's review and the legal texts. |
 | Production | Not verified (020, 019). |
@@ -339,4 +348,20 @@ Facts of the Wave B preparation (section 3, read 2026-11-30) that the pages read
 | List order and pages [orders] | `page` and `per_page` (at most 100) | Also a sort by creation time only, filters by creation or update time, and no stated zone on dates. The reader reads time windows (section 4). |
 | Order statuses | `new` to `canceled` and the reverse statuses | Spelled differently on two pages (`indelivery` and `inDelivery`, `canceled` and `cancelled`), with custom sub-statuses. Connect keys nothing on the order status. |
 
-Differences that the merged review of PR 54 brings to section 7 are recorded here when `main` is merged in.
+**Changed by the implementation (2026-12-12).** None of these changes an approved decision:
+
+| Point | As prepared | As built, and why |
+|---|---|---|
+| Where a bounded run resumes (section 4) | From its cursor | The 009 runtime resumes a cursor only inside the same run. A run that reaches its bound therefore ends successfully and covers the windows it completed, and the next run starts from that watermark |
+| The bound and the overlap (section 4) | Not considered | A run never stops inside the overlap below its watermark, even at its bound. Otherwise a very busy half hour would be read again for ever |
+| Backfill order (section 4) | Oldest first | Newest first. The runtime holds one span of coverage, so what a bounded backfill covers must join what was read before it |
+| Window sizes (section 4) | The whole span, halved when full | The same, and a window that held fewer than 50 orders doubles the next one, so one busy minute does not keep the rest of the pass in small windows |
+| A failed one-second window (section 4) | "The next run resumes at that window" | A failed run's cursor is dropped, so the next run starts at the watermark again |
+| Reasons for a reconnect (section 4) | `scopes_missing` for a scope lost after the connect | The existing reason `provider_revoked`. The runtime's closed list of reasons is unchanged |
+| A missing currency (section 5) | Fails the run | [orders] types `currency_code` as nullable (second reading), so an order without one is recorded as `unsupported_currency` |
+| `payment.method` (section 5) | An object with `code` | The page types it so, but its examples show a bare code. Both are read; any other shape fails the run |
+| The order's store (section 5) | Not checked | An order whose `store_id` is not the connection's store fails the run (`store_mismatch`) |
+| HTTP client (section 7) | `urllib.request` | B2.1's bounded client, for the one deadline of R053-01 |
+| Migration (section 7) | `0051` | `0052`, because `0051` merged with PR 55 |
+
+**Measured with the synthetic store.** Evenly spread orders, 100 a page: a first pass over 450 orders takes 11 list reads; 730 orders in six hours take 12; a backlog of 9,000 orders in one day takes four runs and 170 reads, with none missing. A bulk change of 250 orders in one second is read whole. `tests/test_zid_contract.py` asserts the completeness and the bounds of these cases.
