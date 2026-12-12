@@ -1,10 +1,10 @@
-# Stores and commerce payments (specifications 021-B1.1, 021-B1.2 and 021-B2.1)
+# Stores and commerce payments (specifications 021-B1.1, 021-B1.2, 021-B2.1 and 021-B2.2)
 
 Shopify is the first store connection of the growth program (D-117, D-118). A store connects through the [connector runtime](connectors.md) of specification 009 and posts the payments of its orders into the [revenue evidence store and ledger](payments.md) of specification 015, without a parallel ledger, tracker or runtime. The decisions and their reasons are in the [B1.1 entry review](../../specs/021-growth-backlog/entry-review-021-b1-1-shopify.md); the provider facts and their access dates are in the [fact sheet](../../specs/021-growth-backlog/fact-sheet-021-b1-1-shopify.md); the checks are in the [evidence](../../specs/021-growth-backlog/evidence-021-b1-1-shopify.md).
 
-WooCommerce is the second store (021-B1.2); [WooCommerce stores](#woocommerce-stores-021-b12) names what differs, and everything else applies to both stores unless it names Shopify. Salla is the third (021-B2.1): its orders are recorded but never posted while posting is gated (D-141 (4)); [Salla stores](#salla-stores-021-b21) names what differs.
+WooCommerce is the second store (021-B1.2); [WooCommerce stores](#woocommerce-stores-021-b12) names what differs, and everything else applies to both stores unless it names Shopify. Salla is the third (021-B2.1): its orders are recorded but never posted while posting is gated (D-141 (4)); [Salla stores](#salla-stores-021-b21) names what differs. Zid is the fourth (021-B2.2), gated the same way (D-145); [Zid stores](#zid-stores-021-b22) names what differs.
 
-Everything in this guide runs against the synthetic stores (`synthetic_shopify`, `synthetic_woocommerce`, `synthetic_salla`) and fixtures. The live adapters (`shopify`, `woocommerce`, `salla`) are off by default; a Shopify app, a live call, the owner smoke check, real store data, the native `tracking_sys` migration and deployment remain separate owner decisions.
+Everything in this guide runs against the synthetic stores (`synthetic_shopify`, `synthetic_woocommerce`, `synthetic_salla`, `synthetic_zid`) and fixtures. The live adapters (`shopify`, `woocommerce`, `salla`, `zid`) are off by default; a Shopify app, a live call, the owner smoke check, real store data, the native `tracking_sys` migration and deployment remain separate owner decisions.
 
 ## Providers
 
@@ -265,6 +265,53 @@ Facts follow the retention above (WB-10: at most 395 days after the last read, w
 
 The connect dialog offers Salla, and its stand-in in development builds, without an address field; the live provider is marked "Test accounts only", because only the owner's own store may connect. A Salla store's Payments panel says that its orders are not counted yet and why, shows the store's ID and type, says that a demo or development store's orders are test orders, and lists what was kept without counting, including "Orders recorded while counting is on hold". It has no payment methods to choose. The disconnect confirmation also says that Connect's app stays installed until it is removed in Salla.
 
+## Zid stores (021-B2.2)
+
+Zid is the fourth store connection (D-127 WB-4, WB-9 and WB-10; D-145). Like Salla, it is **gated** (ZD-2): Zid's pages do not state the zone of its dates, which amount and currency is the sale, or how a refund is read, so every order is recorded and nothing reaches the ledger until the owner approves a mapping from a check in the development store, and the gate opens only through one reviewed pull request. While the gate holds, a Zid store has no payment methods, and GP-04's authority does not apply. The provider facts are in the [fact sheet](../../specs/021-growth-backlog/fact-sheet-021-b2-2-zid.md); the checks are in the [evidence](../../specs/021-growth-backlog/evidence-021-b2-2-zid.md); the owner's steps are in the [live-check guide](live-checks/zid.md).
+
+| Provider | Module | Purpose |
+|---|---|---|
+| `synthetic_zid` | `app.connectors.synthetic_zid` | The development stand-in. It keeps made-up stores (ID, title and time zone) and orders in the synthetic state file with the suffix `-zid`, answers in the shapes of the Merchant API and the token endpoint with Arabic error descriptions, ends the old refresh token at each refresh, and contacts nobody. What Zid's pages leave open can be turned either way: dates written in UTC or in the store's zone, and a filter that honours only the day. Its consent page lives under `https://synthetic-zid.invalid/oauth/authorize`. |
+| `zid` | `app.connectors.zid` | The live adapter: the Merchant API `https://api.zid.sa/v1` and tokens from `https://oauth.zid.sa/oauth/token`, registered only while `TRACKING_CONNECTOR_ZID_ENABLED` is true with the app's client ID and client secret and while the provider rule `zid.merchant_api` is current (read 2026-12-09 and 2026-12-12, reviewed by 2027-06-09). It connects the owner's own development store only (ZD-1). |
+
+Both read through `app.commerce.zid_api.read_page`, which also holds the parsing of every answer and the mapping of Zid's errors to the runtime's error kinds. An unusual answer fails only its own run (R054-01).
+
+### Connecting a store
+
+An Owner or Admin connects a store without naming it: `POST /agencies/{a}/clients/{c}/connections` with `{"provider": "zid"}`. The browser goes to Zid's authorization with Connect's one-time `state`. After the code exchange, Connect reads the store's ID, title and time zone and asks for one order, which proves the two scopes; a refused read answers `scopes_missing`. A store user who declines stays on Zid's dashboard, and the unused `state` expires. One store is held by at most one connection that is not disconnected, and a reconnect that returns another store answers `account_mismatch`. The [connector guide](connectors.md#zid-stores-021-b22) describes the tokens and the request bounds.
+
+### Reading orders
+
+Zid's list sorts by creation time only and filters by creation or update time, so Connect never trusts a page number of a list that can change. It reads time windows whose bounds are its own:
+- An hourly pass covers the updates from 30 minutes below the stream's watermark (or the last 24 hours for a connection's first pass) up to its start. It asks for the first 100 orders of a window; a short page completes the window, and a full one is read again as its lower half. After a short page the next window grows.
+- A one-second window that is still full is read page by page until two readings name the same orders; a fourth reading that still differs fails the run with `pagination_unstable`.
+- Each request is one second wider on both sides than the window it serves, since whether the bounds are inclusive is not stated. Orders read twice are stored once.
+- A pass stops after 50 reads and ends successfully with the windows it completed; the next one goes on from there. It never stops inside the overlap below its watermark, so it always moves on.
+- A run that is cut short resumes at its first incomplete window.
+- A backfill reads by creation time from the newest order down, so that what it covers always joins what was read before. It has the same bounds.
+
+An order that no reading of its date puts inside its window means that the filter is not what the pages describe, and the run fails with `unsupported_filter`. An order whose store is not the connection's fails the run with `store_mismatch`.
+
+**Dates.** Zid's dates carry no zone. Each is read both as UTC and as the store's own time, and a time of an hour that the store's clocks repeat names two instants (D-142). An order belongs to a window if any of its instants does, and a fact keeps the earliest. Coverage follows the bounds of the windows, never a date of an answer.
+
+Each order gives one fact of kind `sale` (`zid:order:<id>`) with its payment status (`source_status`: `pending`, `paid`, `refunded` or `voided`; any other is stored as null), its payment method, its currency and its creation time. No amount is kept while the gate holds. A fact never keeps the customer, addresses, items, notes, a transaction reference, a visit's source or the store's contact details.
+
+### The gate (ZD-2)
+
+| Order | Outcome |
+|---|---|
+| A payment status outside the four documented ones, or a payment method outside the 44 documented ones | `unsupported` |
+| A currency outside the allowlist, or none stated | `unsupported_currency` |
+| Any other order | `unconfirmed` |
+
+Zid states no store type, so a development store's orders cannot be told apart and the summary's `store.kind` is null. Zid documents no deletion of an order, so `deleted_at_source` stays 0. Cash on delivery will follow D-141 (3).
+
+### Retention, settings and interface
+
+Facts follow the retention above (WB-10). The settings are `TRACKING_CONNECTOR_ZID_ENABLED` (default `false`), `TRACKING_ZID_CLIENT_ID` and `TRACKING_ZID_CLIENT_SECRET`. `TRACKING_CONNECTOR_CUSTOMER_ACCESS` may never name `zid`. There is no webhook (ZD-3).
+
+The connect dialog and the store card are Salla's, with the store type **Not stated**. The disconnect confirmation says that Connect's app stays installed until it is removed in Zid.
+
 ## Before any live use
 
 - The owner's Shopify app in the Dev Dashboard, with the redirect URL and the webhook subscriptions of the fact sheet on an HTTPS origin (020), and Shopify's review of the protected customer data request (Level 1) and, for older history, of `read_all_orders`.
@@ -273,4 +320,5 @@ The connect dialog offers Salla, and its stand-in in development builds, without
 - The two scale follow-ups of [Scale](#scale): a per-run turn in the connector runtime and a bulk path for the ledger projection.
 - For WooCommerce: a WordPress site with WooCommerce at a public HTTPS address and Connect's key and webhook routes reachable from it (a public tunnel and a relay follow-up, or 020), with synthetic orders only; the owner check confirms cash on delivery's payment time, the trash read and the date filters under High-Performance Order Storage ([live-check guide](live-checks/woocommerce.md)).
 - For Salla: the owner's app in the Salla Partners portal in Custom Mode with read-only order scopes and a demo store; the owner check confirms the token answer's fields, the store's type and a reconnect ([live-check guide](live-checks/salla.md)). Nothing posts until the SA-2 experiment's mapping is approved and one reviewed pull request opens the gate. Easy Mode, which every customer store needs, is decided with Spec 020 (SA-1).
-- The native `tracking_sys` migrations of `0035_shopify_commerce`, `0049_woocommerce_commerce` and `0050_salla_commerce` and deployment, which remain separate owner decisions.
+- For Zid: the owner's app in the Partner Dashboard with the two read scopes and its development store; the owner check confirms the redirect, the token answer and the date filter ([live-check guide](live-checks/zid.md)). Nothing posts until the ZD-2 experiment's mapping is approved and one reviewed pull request opens the gate. The activation that starts in Zid, which every published app needs, is decided with Spec 020 (ZD-1).
+- The native `tracking_sys` migrations of `0035_shopify_commerce`, `0049_woocommerce_commerce`, `0050_salla_commerce` and `0052_zid_commerce` and deployment, which remain separate owner decisions.
