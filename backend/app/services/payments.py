@@ -39,7 +39,7 @@ verified callback of the same transaction: one mapping, one evidence key, the D-
 """
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Literal
@@ -997,41 +997,90 @@ def receive_stripe(session: Session, source: PaymentSource, event: stripe.Stripe
     return _receive(session, source, stripe.map_event(event), event.delivery_digest)
 
 
-# 021-A6.2 (WA-8, D-135): record one verified Whop event of a source, mapped with the source's
-# business and environment (app.payments.whop), with one diagnostic row keyed by the webhook-id.
-# A live event that would post is first confirmed by Whop's production API with the source's key,
-# before the revenue lock is taken; a sandbox event never calls it. A 404 or another business's
-# copy is a final outcome that posts nothing (account_mismatch). A failure of the API or a refused
-# key answers 503 and stores nothing, so that Whop delivers the event again and the retry posts
-# once.
+@dataclass(frozen=True)
+class _Confirmation:
+    """The live Whop event to confirm, and the source state its confirmation was read with."""
+
+    event: whop.WhopEvent
+    target: str
+    business: str
+    environment: str
+    read_key_id: UUID
+    key: str = field(repr=False)
+
+
+# 021-A6.2 (WA-8, D-135): verify and record one Whop event of the source behind a public key,
+# mapped with the source's business and environment (app.payments.whop), with one diagnostic row
+# keyed by the webhook-id. Returns the source. An unknown or inactive source and an invalid
+# signature answer 401 and store nothing.
+#
+# A live event that would post is first confirmed by Whop's production API with the source's key;
+# a sandbox event never calls it. No transaction is open while Whop answers (D-145): the event is
+# verified in a first transaction, which ends; the confirmation is read; a second transaction
+# reads the source again and records. A source turned off meanwhile answers 401, as its next
+# delivery will; a read key replaced meanwhile answers 503. A 404 or another business's copy is a
+# final outcome that posts nothing (account_mismatch). A failure of the API or a refused key
+# answers 503 and stores nothing, so that Whop delivers the event again and the retry posts once.
 def receive_whop(
-    session: Session,
-    source: PaymentSource,
-    event: whop.WhopEvent,
+    engine: Engine,
     settings: Settings,
+    public_key: str,
+    body: bytes,
+    headers: Mapping[str, str | None],
     now: datetime,
     transport: stripe.Transport | None = None,
-) -> Mapped:
-    business, environment = source.account_ref or "", source.environment or ""
-    target = whop.confirmation_target(event, business, environment)
-    if target is None:
-        return _receive(
-            session, source, whop.map_event(event, business, environment), event.delivery_digest
-        )
-    keys = live_secrets(session, settings, source, now, "read")
-    if not keys:
-        raise PaymentError("read_key_rejected", 503)
+) -> PaymentSource:
+    with Session(engine, expire_on_commit=False) as session, session.begin():
+        source, pending = _verify_whop(session, settings, public_key, body, headers, now)
+    if pending is None:
+        return source
     reader = whop.WhopReader(
-        keys[0], environment, transport=transport, timeout=whop.CONFIRM_TIMEOUT
+        pending.key, pending.environment, transport=transport, timeout=whop.CONFIRM_TIMEOUT
     )
     try:
-        found = reader.payment(target)
+        found = reader.payment(pending.target)
     except stripe.ReadRefused:
         raise PaymentError("read_key_rejected", 503) from None
     except stripe.ReadUnavailable:
         raise PaymentError("provider_unavailable", 503) from None
-    mapped = whop.confirm(event, business, environment, found)
-    return _receive(session, source, mapped, event.delivery_digest)
+    mapped = whop.confirm(pending.event, pending.business, pending.environment, found)
+    with Session(engine, expire_on_commit=False) as session, session.begin():
+        current = live_source(session, public_key, "whop")
+        if current is None:
+            raise PaymentError("invalid_signature", 401)
+        key = _read_key(session, settings, current, now, open_key=False)
+        if key is None or key[0] != pending.read_key_id:
+            raise PaymentError("source_changed", 503)
+        _receive(session, current, mapped, pending.event.delivery_digest)
+    return source
+
+
+# The first transaction of a Whop delivery: an event that needs no confirmation is recorded here.
+def _verify_whop(
+    session: Session,
+    settings: Settings,
+    public_key: str,
+    body: bytes,
+    headers: Mapping[str, str | None],
+    now: datetime,
+) -> tuple[PaymentSource, _Confirmation | None]:
+    source = live_source(session, public_key, "whop")
+    if source is None:
+        raise PaymentError("invalid_signature", 401)
+    try:
+        event = whop.verify(body, headers, live_secrets(session, settings, source, now), now)
+    except whop.Unverifiable as error:
+        raise PaymentError("invalid_signature", 401) from error
+    business, environment = source.account_ref or "", source.environment or ""
+    target = whop.confirmation_target(event, business, environment)
+    if target is None:
+        mapped = whop.map_event(event, business, environment)
+        _receive(session, source, mapped, event.delivery_digest)
+        return source, None
+    key = _read_key(session, settings, source, now, open_key=True)
+    if key is None:
+        raise PaymentError("read_key_rejected", 503)
+    return source, _Confirmation(event, target, business, environment, key[0], key[1])
 
 
 # 021-A6.3 (WA-9, D-136): record one verified Kashier event of a source, decided from its signed
@@ -1062,181 +1111,6 @@ def _receive(session: Session, source: PaymentSource, mapped: Mapped, digest: st
     return mapped
 
 
-@dataclass(frozen=True)
-class Reconciled:
-    charges: int
-    refunds: int
-    disputes: int
-    counts: dict[str, int]
-    truncated: bool
-    deferred: bool
-    # 021-A6.2: the payments a Whop source read back; None for a Stripe source.
-    payments: int | None = None
-    # O-4 of the A6.2 review (D-136): (outcome, reason, count) for every object that was not
-    # counted and carries a closed reason code, sorted by outcome, then reason.
-    reasons: tuple[tuple[str, str, int], ...] = ()
-
-
-# 021-A6.1 (WA-7): read back the charges, refunds and disputes created in the last `days` days
-# with a Stripe source's sealed restricted key and map each exactly as its event; 021-A6.2 (WA-8):
-# read back a Whop source's payments with its sealed API key and map each as payment.succeeded.
-# The reads happen before any lock; then every posting is appended under the client's revenue
-# lock. A large read leaves the ledger projection to catch up after the commit, as a CSV import
-# does.
-class PaymentReconciler(TenancyService):
-    def __init__(
-        self,
-        session: Session,
-        actor_user_id: UUID,
-        settings: Settings,
-        security_engine: Engine,
-        transport: stripe.Transport | None = None,
-        whop_transport: stripe.Transport | None = None,
-    ) -> None:
-        super().__init__(session, actor_user_id)
-        self.settings, self.security_engine, self.transport = settings, security_engine, transport
-        self.whop_transport = whop_transport
-
-    def run(self, agency_id: UUID, client_id: UUID, source_id: UUID, days: int) -> Reconciled:
-        self._manager(agency_id, write=True)
-        self.get_client(agency_id, client_id)
-        if not 1 <= days <= RECONCILE_DAYS:
-            raise ValueError("Read 1 to 30 days.")
-        source = self.session.scalar(
-            select(PaymentSource).where(
-                PaymentSource.agency_id == agency_id,
-                PaymentSource.client_id == client_id,
-                PaymentSource.id == source_id,
-            )
-        )
-        if source is None:
-            raise AccessDenied()
-        if source.provider not in ("stripe", "whop"):
-            raise PaymentError("provider_mismatch", 409)
-        if source.status != "active":
-            raise PaymentError("source_inactive", 409)
-        now = self.session.scalar(select(func.clock_timestamp()))
-        require_provider(self.settings, source.provider, now.date())
-        keys = live_secrets(self.session, self.settings, source, now, "read")
-        if not keys:
-            raise PaymentError("read_key_rejected", 409)
-        self._limit(source)
-        if source.provider == "whop":
-            return self._whop(agency_id, client_id, source, keys[0], now - timedelta(days=days))
-        return self._stripe(agency_id, client_id, source, keys[0], now - timedelta(days=days))
-
-    # Once per source every RECONCILE_EVERY_SECONDS, whatever the provider.
-    def _limit(self, source: PaymentSource) -> None:
-        from app.services.auth import enforce_rate_limit
-
-        enforce_rate_limit(
-            self.security_engine,
-            self.settings,
-            f"{source.provider}-reconcile",
-            str(source.id),
-            limit=1,
-            period=RECONCILE_EVERY_SECONDS,
-        )
-
-    def _stripe(
-        self, agency_id: UUID, client_id: UUID, source: PaymentSource, key: str, since: datetime
-    ) -> Reconciled:
-        live = key.startswith("rk_live_")
-        reader = stripe.StripeReader(key, transport=self.transport)
-        pages: dict[str, stripe.Page] = {}
-        try:
-            for resource, page in stripe.objects(reader, since):
-                pages[resource] = page
-        except stripe.ReadRefused:
-            raise PaymentError("read_key_rejected", 409) from None
-        except stripe.ReadUnavailable:
-            raise PaymentError("provider_unavailable", 503) from None
-        mapped = [
-            stripe.MAPPERS[resource]({**item, "livemode": live})  # type: ignore[index]
-            for resource, page in pages.items()
-            for item in page.items
-        ]
-        counts, reasons, project = self._append(agency_id, client_id, source, mapped)
-        return Reconciled(
-            len(pages["charges"].items),
-            len(pages["refunds"].items),
-            len(pages["disputes"].items),
-            counts,
-            any(page.truncated for page in pages.values()),
-            not project,
-            reasons=reasons,
-        )
-
-    # 021-A6.2 (WA-8): the payments created in the window, on the source's environment's host;
-    # refunds and disputes come from the webhook only.
-    def _whop(
-        self, agency_id: UUID, client_id: UUID, source: PaymentSource, key: str, since: datetime
-    ) -> Reconciled:
-        business, environment = source.account_ref or "", source.environment or ""
-        reader = whop.WhopReader(key, environment, transport=self.whop_transport)
-        try:
-            page = reader.payments(since)
-        except stripe.ReadRefused:
-            raise PaymentError("read_key_rejected", 409) from None
-        except stripe.ReadUnavailable:
-            raise PaymentError("provider_unavailable", 503) from None
-        mapped = [whop.map_read(item, business, environment) for item in page.items]
-        counts, reasons, project = self._append(agency_id, client_id, source, mapped)
-        return Reconciled(0, 0, 0, counts, page.truncated, not project, len(page.items), reasons)
-
-    # Append every mapped object under the client's revenue lock and audit the read. Each
-    # object that is not counted keeps the closed reason its mapper gave (O-4, D-136).
-    def _append(
-        self, agency_id: UUID, client_id: UUID, source: PaymentSource, mapped: list[Mapped]
-    ) -> tuple[dict[str, int], tuple[tuple[str, str, int], ...], bool]:
-        from app.services.declarations import INLINE_RECEIPT_WORK
-
-        received = lock_revenue(self.session, client_id)
-        history = self.session.scalar(
-            select(func.count())
-            .select_from(RevenueEvidence)
-            .where(RevenueEvidence.client_id == client_id)
-        )
-        postings = sum(item.posting is not None for item in mapped)
-        project = postings * ((history or 0) + postings) <= INLINE_RECEIPT_WORK
-        counts = dict.fromkeys(("stored", "duplicate", "not_posted", "unmapped", "test_mode"), 0)
-        reasons: dict[tuple[str, str], int] = {}
-        for item in mapped:
-            result = _post(self.session, source, item, received, project)
-            counts[result.outcome] += 1
-            if result.reason is not None:
-                key = (result.outcome, result.reason)
-                reasons[key] = reasons.get(key, 0) + 1
-        self._audit(agency_id, "payment_source.reconciled", "payment_source", source.id, client_id)
-        self.session.flush()
-        named = tuple((outcome, reason, n) for (outcome, reason), n in sorted(reasons.items()))
-        return counts, named, project
-
-
-@dataclass(frozen=True)
-class LookedUp:
-    # Whether Paymob found the transaction (or the order's last transaction).
-    found: bool
-    # sale or refund for a mapped posting; None otherwise.
-    kind: str | None
-    # The closed outcome and reason of the found transaction; None when nothing was found.
-    outcome: str | None
-    reason: str | None
-
-
-@dataclass(frozen=True)
-class _LookupPlan:
-    """What a lookup was authorized against in its first transaction. The second transaction
-    compares it with the current state before anything is recorded."""
-
-    user_id: UUID
-    membership_id: UUID
-    region: str
-    live_integration_ids: tuple[int, ...]
-    read_key_id: UUID
-    key: str = field(repr=False)
-
-
 # The current read key of a source: its secret row ID and, with `open_key`, the key itself.
 # A replaced read key retires at once, so at most one is live.
 def _read_key(
@@ -1261,6 +1135,294 @@ def _read_key(
     return row.id, open_secret(
         require_token_keys(settings), sealed, _context(source, row.id, row.version, "read")
     )
+
+
+# A client's payment source as it is now, not as this session may have loaded it before.
+def _current_source(
+    session: Session, agency_id: UUID, client_id: UUID, source_id: UUID
+) -> PaymentSource:
+    source = session.scalar(
+        select(PaymentSource)
+        .where(
+            PaymentSource.agency_id == agency_id,
+            PaymentSource.client_id == client_id,
+            PaymentSource.id == source_id,
+        )
+        .execution_options(populate_existing=True)
+    )
+    if source is None:
+        raise AccessDenied()
+    return source
+
+
+# The second transaction of a provider read: authenticate the browser session again and take the
+# agency lock, for the same user with the same membership, still an Owner or Admin.
+def _same_manager(
+    session: Session,
+    settings: Settings,
+    session_token: str,
+    agency_id: UUID,
+    user_id: UUID,
+    membership_id: UUID,
+) -> TenancyService:
+    from app.services.auth import AuthService
+
+    user, _ = AuthService(session, settings).authenticate(session_token)
+    if user.id != user_id:
+        raise AccessDenied()
+    tenancy = TenancyService(session, user.id)
+    if tenancy._manager(agency_id, write=True).id != membership_id:
+        raise AccessDenied()
+    return tenancy
+
+
+@dataclass(frozen=True)
+class Reconciled:
+    charges: int
+    refunds: int
+    disputes: int
+    counts: dict[str, int]
+    truncated: bool
+    deferred: bool
+    # 021-A6.2: the payments a Whop source read back; None for a Stripe source.
+    payments: int | None = None
+    # O-4 of the A6.2 review (D-136): (outcome, reason, count) for every object that was not
+    # counted and carries a closed reason code, sorted by outcome, then reason.
+    reasons: tuple[tuple[str, str, int], ...] = ()
+
+
+@dataclass(frozen=True)
+class _ReadBackPlan:
+    """What a read-back was authorized against in its first transaction. The second transaction
+    compares it with the current state before anything is recorded."""
+
+    user_id: UUID
+    membership_id: UUID
+    provider: str
+    account_ref: str | None
+    environment: str | None
+    read_key_id: UUID
+    since: datetime
+    key: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class _ReadBack:
+    """What the provider answered, mapped, before anything is recorded."""
+
+    mapped: list[Mapped]
+    charges: int = 0
+    refunds: int = 0
+    disputes: int = 0
+    payments: int | None = None
+    truncated: bool = False
+
+
+# 021-A6.1 (WA-7): read back the charges, refunds and disputes created in the last `days` days
+# with a Stripe source's sealed restricted key and map each exactly as its event; 021-A6.2 (WA-8):
+# read back a Whop source's payments with its sealed API key and map each as payment.succeeded.
+# Every posting is appended under the client's revenue lock. A large read leaves the ledger
+# projection to catch up after the commit, as a CSV import does.
+#
+# No transaction is open and no lock is held while the provider answers (D-145), as for
+# PaymobLookup (D-144): the browser session and the read are authorized in a first transaction,
+# which commits; the provider is read and its answer mapped outside any transaction; a second
+# transaction authenticates the session again, takes the agency lock that every change of a
+# membership, client, source or key takes, and requires the same actor and membership with the
+# Owner or Admin role, the active client and source, and the same read key and binding. Otherwise
+# the answer is discarded: a lost permission answers 403, a disabled source 409 source_inactive
+# and any other change 409 source_changed, and nothing is recorded or audited. A read counts
+# against the source's limit when it starts, whatever its end.
+class PaymentReconciler:
+    def __init__(
+        self,
+        engine: Engine,
+        settings: Settings,
+        security_engine: Engine,
+        transport: stripe.Transport | None = None,
+        whop_transport: stripe.Transport | None = None,
+    ) -> None:
+        self.engine, self.settings, self.security_engine = engine, settings, security_engine
+        self.transport, self.whop_transport = transport, whop_transport
+
+    def run(
+        self, session_token: str, agency_id: UUID, client_id: UUID, source_id: UUID, days: int
+    ) -> Reconciled:
+        with Session(self.engine, expire_on_commit=False) as session, session.begin():
+            plan = self._authorize(session, session_token, agency_id, client_id, source_id, days)
+        try:
+            read = self._whop(plan) if plan.provider == "whop" else self._stripe(plan)
+        except stripe.ReadRefused:
+            raise PaymentError("read_key_rejected", 409) from None
+        except stripe.ReadUnavailable:
+            raise PaymentError("provider_unavailable", 503) from None
+        with Session(self.engine, expire_on_commit=False) as session, session.begin():
+            return self._record(session, session_token, plan, agency_id, client_id, source_id, read)
+
+    # The first transaction: every refusal that needs no call to the provider, in the documented
+    # order, and the rate limit (once per source every RECONCILE_EVERY_SECONDS, whatever the
+    # provider). It takes no agency, source or revenue lock and writes nothing.
+    def _authorize(
+        self,
+        session: Session,
+        session_token: str,
+        agency_id: UUID,
+        client_id: UUID,
+        source_id: UUID,
+        days: int,
+    ) -> _ReadBackPlan:
+        from app.services.auth import AuthService, enforce_rate_limit
+
+        user, _ = AuthService(session, self.settings).authenticate(session_token)
+        tenancy = TenancyService(session, user.id)
+        member = tenancy._manager(agency_id)
+        tenancy.get_client(agency_id, client_id)
+        if not 1 <= days <= RECONCILE_DAYS:
+            raise ValueError("Read 1 to 30 days.")
+        source = _current_source(session, agency_id, client_id, source_id)
+        if source.provider not in ("stripe", "whop"):
+            raise PaymentError("provider_mismatch", 409)
+        if source.status != "active":
+            raise PaymentError("source_inactive", 409)
+        now = session.scalar(select(func.clock_timestamp()))
+        require_provider(self.settings, source.provider, now.date())
+        key = _read_key(session, self.settings, source, now, open_key=True)
+        if key is None:
+            raise PaymentError("read_key_rejected", 409)
+        enforce_rate_limit(
+            self.security_engine,
+            self.settings,
+            f"{source.provider}-reconcile",
+            str(source.id),
+            limit=1,
+            period=RECONCILE_EVERY_SECONDS,
+        )
+        return _ReadBackPlan(
+            user.id,
+            member.id,
+            source.provider,
+            source.account_ref,
+            source.environment,
+            key[0],
+            now - timedelta(days=days),
+            key[1],
+        )
+
+    # The charges, refunds and disputes created in the window; a test key's are test mode.
+    def _stripe(self, plan: _ReadBackPlan) -> _ReadBack:
+        live = plan.key.startswith("rk_live_")
+        reader = stripe.StripeReader(plan.key, transport=self.transport)
+        pages: dict[str, stripe.Page] = {}
+        for resource, page in stripe.objects(reader, plan.since):
+            pages[resource] = page
+        mapped = [
+            stripe.MAPPERS[resource]({**item, "livemode": live})  # type: ignore[index]
+            for resource, page in pages.items()
+            for item in page.items
+        ]
+        return _ReadBack(
+            mapped,
+            len(pages["charges"].items),
+            len(pages["refunds"].items),
+            len(pages["disputes"].items),
+            truncated=any(page.truncated for page in pages.values()),
+        )
+
+    # 021-A6.2 (WA-8): the payments created in the window, on the source's environment's host;
+    # refunds and disputes come from the webhook only.
+    def _whop(self, plan: _ReadBackPlan) -> _ReadBack:
+        business, environment = plan.account_ref or "", plan.environment or ""
+        reader = whop.WhopReader(plan.key, environment, transport=self.whop_transport)
+        page = reader.payments(plan.since)
+        mapped = [whop.map_read(item, business, environment) for item in page.items]
+        return _ReadBack(mapped, payments=len(page.items), truncated=page.truncated)
+
+    # The second transaction: the rechecks under the agency lock, then every mapped object under
+    # the client's revenue lock (agency before revenue, the order every other path takes) and the
+    # audit. Each object that is not counted keeps the closed reason its mapper gave (O-4, D-136).
+    def _record(
+        self,
+        session: Session,
+        session_token: str,
+        plan: _ReadBackPlan,
+        agency_id: UUID,
+        client_id: UUID,
+        source_id: UUID,
+        read: _ReadBack,
+    ) -> Reconciled:
+        from app.services.declarations import INLINE_RECEIPT_WORK
+
+        tenancy = _same_manager(
+            session, self.settings, session_token, agency_id, plan.user_id, plan.membership_id
+        )
+        tenancy.get_client(agency_id, client_id)
+        source = _current_source(session, agency_id, client_id, source_id)
+        if source.status != "active":
+            raise PaymentError("source_inactive", 409)
+        now = session.scalar(select(func.clock_timestamp()))
+        require_provider(self.settings, plan.provider, now.date())
+        key = _read_key(session, self.settings, source, now, open_key=False)
+        bound = (source.provider, source.account_ref, source.environment)
+        if (
+            key is None
+            or key[0] != plan.read_key_id
+            or bound != (plan.provider, plan.account_ref, plan.environment)
+        ):
+            raise PaymentError("source_changed", 409)
+        received = lock_revenue(session, client_id)
+        history = session.scalar(
+            select(func.count())
+            .select_from(RevenueEvidence)
+            .where(RevenueEvidence.client_id == client_id)
+        )
+        postings = sum(item.posting is not None for item in read.mapped)
+        project = postings * ((history or 0) + postings) <= INLINE_RECEIPT_WORK
+        counts = dict.fromkeys(("stored", "duplicate", "not_posted", "unmapped", "test_mode"), 0)
+        reasons: dict[tuple[str, str], int] = {}
+        for item in read.mapped:
+            result = _post(session, source, item, received, project)
+            counts[result.outcome] += 1
+            if result.reason is not None:
+                pair = (result.outcome, result.reason)
+                reasons[pair] = reasons.get(pair, 0) + 1
+        tenancy._audit(
+            agency_id, "payment_source.reconciled", "payment_source", source.id, client_id
+        )
+        session.flush()
+        return Reconciled(
+            read.charges,
+            read.refunds,
+            read.disputes,
+            counts,
+            read.truncated,
+            not project,
+            read.payments,
+            tuple((outcome, reason, n) for (outcome, reason), n in sorted(reasons.items())),
+        )
+
+
+@dataclass(frozen=True)
+class LookedUp:
+    # Whether Paymob found the transaction (or the order's last transaction).
+    found: bool
+    # sale or refund for a mapped posting; None otherwise.
+    kind: str | None
+    # The closed outcome and reason of the found transaction; None when nothing was found.
+    outcome: str | None
+    reason: str | None
+
+
+@dataclass(frozen=True)
+class _LookupPlan:
+    """What a lookup was authorized against in its first transaction. The second transaction
+    compares it with the current state before anything is recorded."""
+
+    user_id: UUID
+    membership_id: UUID
+    region: str
+    live_integration_ids: tuple[int, ...]
+    read_key_id: UUID
+    key: str = field(repr=False)
 
 
 # 021-A6.4 (D-138 (3), D-143): look up one Paymob transaction, by its ID or as an order's last
@@ -1340,7 +1502,7 @@ class PaymobLookup:
             for value in (transaction_id, order_id)
         ):
             raise ValueError("A Paymob ID is 1 to 19 digits.")
-        source = self._source(session, agency_id, client_id, source_id)
+        source = _current_source(session, agency_id, client_id, source_id)
         if source.provider != "paymob":
             raise PaymentError("provider_mismatch", 409)
         if source.status != "active":
@@ -1379,17 +1541,11 @@ class PaymobLookup:
         source_id: UUID,
         found: paymob_reads.Lookup,
     ) -> LookedUp:
-        from app.services.auth import AuthService
-
-        user, _ = AuthService(session, self.settings).authenticate(session_token)
-        if user.id != plan.user_id:
-            raise AccessDenied()
-        tenancy = TenancyService(session, user.id)
-        member = tenancy._manager(agency_id, write=True)
-        if member.id != plan.membership_id:
-            raise AccessDenied()
+        tenancy = _same_manager(
+            session, self.settings, session_token, agency_id, plan.user_id, plan.membership_id
+        )
         tenancy.get_client(agency_id, client_id)
-        source = self._source(session, agency_id, client_id, source_id)
+        source = _current_source(session, agency_id, client_id, source_id)
         if source.status != "active":
             raise PaymentError("source_inactive", 409)
         now = session.scalar(select(func.clock_timestamp()))
@@ -1420,20 +1576,3 @@ class PaymobLookup:
         )
         session.flush()
         return result
-
-    @staticmethod
-    def _source(
-        session: Session, agency_id: UUID, client_id: UUID, source_id: UUID
-    ) -> PaymentSource:
-        source = session.scalar(
-            select(PaymentSource)
-            .where(
-                PaymentSource.agency_id == agency_id,
-                PaymentSource.client_id == client_id,
-                PaymentSource.id == source_id,
-            )
-            .execution_options(populate_existing=True)
-        )
-        if source is None:
-            raise AccessDenied()
-        return source

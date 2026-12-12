@@ -4,7 +4,7 @@ Prepared: 2026-12-08 under D-141 (1) on `codex/spec-021a-wave-a-closure`, from `
 
 Wave A closes when this pull request merges. It merged as PR 52 under D-131 after its [merge review](merge-review-021-wave-a-closure.md), so Wave A is closed. "Merged" means merged on `main` through its pull request. It says nothing of a provider account check, the native `tracking_sys` migration or production.
 
-**Addendum (D-143, 2026-12-11).** After this closure, the owner resumed A5 ManyChat and A6.4 Paymob reads. They are built in the draft [PR 55](https://github.com/nebo23/tracking_sys/pull/55) on `codex/spec-021a-wave-a-resumed`, which the owner reviews once and which is not merged under D-131. The Kashier gate W7 stays deferred because the owner's test-mode values have not arrived. The table below is the record of 2026-12-08; the current state of each row is in the [execution tracker](execution-tracker.md) and the review table of PR 55.
+**Addendum (D-143, 2026-12-11).** After this closure, the owner resumed A5 ManyChat and A6.4 Paymob reads. They are built in the draft [PR 55](https://github.com/nebo23/tracking_sys/pull/55) on `codex/spec-021a-wave-a-resumed`, which the owner reviews once and which is not merged under D-131. The Kashier gate W7 stays deferred because the owner's test-mode values have not arrived. The table below is the record of 2026-12-08; the current state of each row is in the [execution tracker](execution-tracker.md) and the review table of PR 55. On 2026-12-12 the owner merged PR 55 at `550ec1d` (D-145), so only the Kashier gate W7 stays deferred.
 
 ## 1. Every Wave A row
 

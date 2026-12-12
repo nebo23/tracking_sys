@@ -28654,7 +28654,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Not an active Stripe or Whop source, or key refused. */
+            /** @description provider_mismatch (not a Stripe or Whop source), source_inactive, read_key_rejected or source_changed (the source's read key changed while the provider answered; nothing was recorded). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -28997,7 +28997,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Whop sources are not enabled, or Whop's production API could not confirm a live payment (Whop delivers the event again). */
+            /** @description Whop sources are not enabled, or Whop's production API could not confirm a live payment, or the source's API key was replaced meanwhile (Whop delivers the event again). */
             503: {
                 headers: {
                     [name: string]: unknown;

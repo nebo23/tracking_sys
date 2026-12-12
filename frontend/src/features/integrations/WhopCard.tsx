@@ -52,6 +52,7 @@ const whopErrors = {
   provider_unavailable: 'integrations.whop.error.provider',
   rate_limited: 'integrations.whop.error.often',
   source_inactive: 'integrations.whop.error.inactive',
+  source_changed: 'integrations.whop.error.changed',
   webhook_secret_required: 'integrations.whop.error.secretRequired',
 } as const;
 
