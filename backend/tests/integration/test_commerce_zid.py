@@ -395,8 +395,9 @@ def test_b22_05_a_refresh_runs_ahead_and_a_refused_one_asks_to_reconnect(lab):
     with w.db.migration.begin() as db:
         db.execute(
             text(
-                "UPDATE connector_token_secrets SET created_at = created_at - interval '301 days' "
-                "WHERE connection_id = :id"
+                "UPDATE connector_token_secrets "
+                "SET last_refreshed_at = last_refreshed_at - interval '301 days' "
+                "WHERE connection_id = :id AND status = 'active'"
             ),
             {"id": connection},
         )
@@ -475,9 +476,22 @@ def test_b22_09_full_windows_split_and_a_cut_run_resumes(lab):
     )
     connection = lab.connect("owner_a", lab.w.a, lab.w.a1)
     # The third list read is throttled: the run waits and resumes at its first incomplete window.
-    lab.store.set_behavior("fetch_script", "ok,ok,ok,rate_limited:0")
+    lab.store.set_behavior("fetch_script", "ok,ok,rate_limited:90")
     lab.drain()
-    assert lab.runs(connection)[-1] == ("incremental", "succeeded", None)
+    assert lab.runs(connection)[-1] == ("incremental", "queued", "rate_limited")
+    before = len(lists(lab))
+    lab.drain()
+    assert len(lists(lab)) == before
+    with lab.w.db.migration.begin() as db:
+        db.execute(
+            text(
+                "UPDATE connector_sync_runs SET not_before = now() "
+                "WHERE connection_id = :id AND status = 'queued'"
+            ),
+            {"id": connection},
+        )
+    lab.drain()
+    assert lab.runs(connection)[-1][:2] == ("incremental", "succeeded")
     assert set(lab.facts(connection)) == {str(number) for number in range(1001, 1451)}
     assert {query["page"] for query in lists(lab)} == {"1"}
     reads = len(lists(lab))
