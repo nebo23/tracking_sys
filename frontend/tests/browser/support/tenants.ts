@@ -9,6 +9,7 @@ import {
   changeWooOrder,
   defineAdAccount,
   definePublicProfile,
+  defineSallaStore,
   defineStore,
   defineWooStore,
   putHighLevelOpportunity,
@@ -20,6 +21,7 @@ import {
   type StandInAccount,
   type StandInAdObject,
   type StandInPublicProfile,
+  type StandInSallaOrder,
   type StandInStoreOrder,
   type StandInWooOrder,
   defineTypeformForm,
@@ -111,6 +113,19 @@ export const standInWooStore = (label: string): StandInAccount => ({
 export function defineStandInWooStore(account: StandInAccount, orders: StandInWooOrder[]): void {
   const { python, backend } = runningStack();
   defineWooStore(python, backend, account.account, account.label, orders);
+}
+
+/** A made-up store at the stand-in Salla: its numeric ID, unique to this run, and its name (021-B2.1). */
+export const standInSallaStore = (label: string): StandInAccount => ({
+  provider: 'synthetic_salla',
+  account: `1${String(Date.now()).slice(-9)}`,
+  label,
+});
+
+/** Makes up the store at the stand-in Salla, of the given type, with its orders, before it is connected. */
+export function defineStandInSallaStore(account: StandInAccount, kind: 'demo' | 'development' | 'live', orders: StandInSallaOrder[]): void {
+  const { python, backend } = runningStack();
+  defineSallaStore(python, backend, account.account, account.label, kind, orders);
 }
 
 /** Changes an order at the stand-in WooCommerce, as the store's owner would. */

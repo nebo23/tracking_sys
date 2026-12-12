@@ -100,7 +100,7 @@ DIGEST = re.compile(r"digest|sha256|fingerprint|secret|token|key_bytes|ciphertex
 
 def test_every_scoped_table_is_exported_or_excluded():
     exported = [table for table, _ in agency_exports.CATALOG]
-    assert len(exported) == len(set(exported)) == 36
+    assert len(exported) == len(set(exported)) == 37
     assert set(exported) | EXCLUDED_TABLES == SCOPED
     assert set(exported).isdisjoint(EXCLUDED_TABLES)
     assert exported[0] == "client_workspaces"

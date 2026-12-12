@@ -93,6 +93,7 @@ from app.models.integrations import (
     IntegrationDelivery,
     IntegrationSource,
     IntegrationSourceSecret,
+    ManychatReferral,
 )
 from app.models.ledger import (
     LedgerMovement,
@@ -202,6 +203,7 @@ __all__ = [
     "IntegrationDelivery",
     "IntegrationSource",
     "IntegrationSourceSecret",
+    "ManychatReferral",
     "WhatsappMessage",
     "WhatsappNumber",
     "IdentityAssertion",

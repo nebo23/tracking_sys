@@ -9,7 +9,9 @@ posted, if any. Each payment gateway seen on a store has one authority row: unas
 the store (Shopify posts it) or another connected source (Shopify posts nothing); the first
 posting locks it (GP-04). Compliance requests keep the store, the request time and, for a data
 request, the listed order IDs until the operator completes it; no customer field. Disconnect
-erases a store's facts and authorities with its evidence (SH-7). Reference queries below are
+erases a store's facts and authorities with its evidence (SH-7). 021-B2.1 adds Salla orders,
+which are recorded with their Salla status (source_status) and the outcome unconfirmed while
+posting is gated (D-141 (4)). Reference queries below are
 manual read-only diagnostics for an authorized operator; replace the synthetic literals before
 use.
 """
@@ -74,6 +76,8 @@ OUTCOMES = (
     "unsupported_currency",
     "unsupported",
     "transactions_truncated",
+    # 021-B2.1 (D-141 (4)): a fact of a gated store that may be money; nothing posts.
+    "unconfirmed",
 )
 AUTHORITIES = ("unassigned", "store", "other_source")
 TOPICS = ("customers_data_request", "customers_redact", "shop_redact")
@@ -82,6 +86,23 @@ REFERENCE = "^gid://shopify/[A-Za-z]+/[1-9][0-9]{0,19}$"
 # 021-B1.2: a WooCommerce order (sale) and refund (fact sheet section 5).
 WOO_ORDER = "^woocommerce:order:[1-9][0-9]{0,19}$"
 WOO_FACT = "^woocommerce:(order|refund):[1-9][0-9]{0,19}$"
+# 021-B2.1: a Salla order (fact sheet section 7) and the twelve documented status slugs
+# (section 2); a merchant's custom status is stored as null, never as its free text.
+SALLA_ORDER = "^salla:order:[1-9][0-9]{0,19}$"
+SALLA_STATUSES = (
+    "payment_pending",
+    "waiting_for_payment_confirmation",
+    "payment_failed",
+    "in_progress",
+    "under_review",
+    "completed",
+    "delivering",
+    "delivered",
+    "shipped",
+    "canceled",
+    "restored",
+    "restoring",
+)
 
 
 def _values(items: tuple[str, ...]) -> str:
@@ -114,8 +135,14 @@ class CommerceTransaction(Base):
             f"(order_ref ~ '{REFERENCE}' AND transaction_ref ~ '{REFERENCE}' "
             f"AND (parent_ref IS NULL OR parent_ref ~ '{REFERENCE}')) "
             f"OR (order_ref ~ '{WOO_ORDER}' AND transaction_ref ~ '{WOO_FACT}' "
-            f"AND (parent_ref IS NULL OR parent_ref ~ '{WOO_ORDER}'))",
+            f"AND (parent_ref IS NULL OR parent_ref ~ '{WOO_ORDER}')) "
+            f"OR (order_ref ~ '{SALLA_ORDER}' AND transaction_ref ~ '{SALLA_ORDER}' "
+            f"AND (parent_ref IS NULL OR parent_ref ~ '{SALLA_ORDER}'))",
             name="valid_references",
+        ),
+        CheckConstraint(
+            f"source_status IS NULL OR source_status IN ({_values(SALLA_STATUSES)})",
+            name="valid_source_status",
         ),
         CheckConstraint("length(gateway) BETWEEN 1 AND 64", name="valid_gateway"),
         CheckConstraint(
@@ -157,6 +184,8 @@ class CommerceTransaction(Base):
     # 021-B1.2: when the store deleted the fact (a deleted refund, a trashed order) after
     # Connect read it. Its evidence, if any, stays (D-138 4.3); it never posts afterwards.
     source_deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 021-B2.1: the Salla status slug of the order, one of the twelve documented ones, or null.
+    source_status: Mapped[str | None] = mapped_column(String(40))
 
 
 # One payment gateway of one store connection and its financial authority (GP-04, D-118 A1).

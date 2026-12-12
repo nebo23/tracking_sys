@@ -41,7 +41,8 @@ def test_migrated_schema_matches_registry(db):
     # (0034), none of which references a user; 021-B1.1 the three commerce tables (0035),
     # none of which references a user; 021-IG-P the four public profile tables (0036), which
     # name the adding membership, not a user; 021-A2 the probe and continuity tables
-    # (0037), none of which references a user.
-    assert len(schema) == 116
+    # (0037), none of which references a user; 021-A5 manychat_referrals (0051), which
+    # references no user.
+    assert len(schema) == 117
     assert len(references) == 11
     assert registry_problems(schema, [tuple(row) for row in references]) == []

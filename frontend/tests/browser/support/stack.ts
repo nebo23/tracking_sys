@@ -139,6 +139,9 @@ function newBackendEnvironment(options: StackOptions): BackendEnvironment {
     // The integrations are switched on so their screens can be used. Nothing here calls Paymob,
     // Cal.com or Meta: the journeys sign their own synthetic callbacks with secrets of this run.
     TRACKING_PAYMENTS_PAYMOB_ENABLED: 'true',
+    // 021-A6.4: Paymob lookups stay off, so no journey can reach Paymob; a lookup answers
+    // payments_unavailable before any outbound call.
+    TRACKING_PAYMENTS_PAYMOB_READS_ENABLED: 'false',
     TRACKING_PAYMENTS_STRIPE_ENABLED: 'true',
     TRACKING_PAYMENTS_WHOP_ENABLED: 'true',
     TRACKING_PAYMENTS_KASHIER_ENABLED: 'true',
@@ -146,6 +149,9 @@ function newBackendEnvironment(options: StackOptions): BackendEnvironment {
     TRACKING_INTEGRATIONS_WEBHOOK_ENABLED: 'true',
     TRACKING_INTEGRATIONS_TALLY_ENABLED: 'true',
     TRACKING_INTEGRATIONS_CLICKFUNNELS_ENABLED: 'true',
+    // 021-A5: switched on, yet ManyChat stays closed while its provider rule is stale; journey
+    // 19 shows that refusal.
+    TRACKING_INTEGRATIONS_MANYCHAT_ENABLED: 'true',
     // 021-A3.2: the stand-in Typeform registers its webhooks at this API's own address.
     TRACKING_INTEGRATIONS_PUBLIC_ORIGIN: stack.apiOrigin,
     TRACKING_WHATSAPP_ENABLED: 'true',
@@ -390,6 +396,10 @@ elif provider == "synthetic_woocommerce":
     with urllib.request.urlopen(delivery, timeout=30) as answer:
         assert json.loads(answer.read()) == {"result": "accepted"}, "The key delivery was not accepted."
     print(granted.return_url)
+elif provider == "synthetic_salla":
+    # The store was made up with its orders before; Salla returns the code, the scopes and the state (021-B2.1).
+    import json
+    print(json.dumps(stand_in.approve(url, store=account)))
 else:
     print(stand_in.approve(url, account, label))
 `;
@@ -403,6 +413,7 @@ export interface StandInAccount {
     | 'synthetic_meta_ads'
     | 'synthetic_shopify'
     | 'synthetic_woocommerce'
+    | 'synthetic_salla'
     | 'synthetic_instagram_public'
     | 'synthetic_typeform'
     | 'synthetic_calendly'
@@ -424,8 +435,9 @@ export function approveAtProvider(python: string, backendEnvironment: BackendEnv
   if (account.provider === 'synthetic_woocommerce') return code.split(/\r?\n/).at(-1) ?? '';
   const asked = new URL(authorizationUrl).searchParams;
   const back = new URL(asked.get('redirect_uri') ?? '');
-  if (account.provider === 'synthetic_shopify') {
-    // Shopify's callback carries the code, the store, a time stamp and the state, all signed.
+  if (account.provider === 'synthetic_shopify' || account.provider === 'synthetic_salla') {
+    // Shopify's callback carries the code, the store, a time stamp and the state, all signed;
+    // Salla's carries the code, the granted scopes and the state.
     for (const [name, value] of JSON.parse(code.split(/\r?\n/).at(-1) ?? '[]') as Array<[string, string]>) back.searchParams.set(name, value);
     return back.toString();
   }
@@ -654,6 +666,34 @@ export function changeWooOrder(python: string, backendEnvironment: BackendEnviro
 export function sendWooWebhook(python: string, backendEnvironment: BackendEnvironment, url: string, address: string, topic: string, order: number, secret: string): number {
   const env = { ...neutralEnvironment(), ...backendEnvironment, CONNECT_E2E_WEBHOOK_SECRET: secret };
   return Number(run(python, ['-c', wooWebhook, url, address, topic, String(order)], { cwd: backendRoot, env }, 'The WooCommerce webhook').trim().split(/\r?\n/).at(-1));
+}
+
+// Makes up a store at the stand-in Salla (021-B2.1) of the given type, with its orders, each
+// created and last changed the given hours ago.
+const sallaStore = `
+import json, sys
+from datetime import datetime, timedelta, timezone
+from app.config import Settings
+from app.services.connectors import build_providers
+store_id, label, kind, orders = sys.argv[1], sys.argv[2], sys.argv[3], json.loads(sys.argv[4])
+stand_in = build_providers(Settings())["synthetic_salla"]
+now = datetime.now(timezone.utc)
+stand_in.define_store(store_id, name=label, kind=kind or None)
+for order in orders:
+    at = now - timedelta(hours=order.get("hours", 1))
+    stand_in.add_order(store_id, order["id"], created_at=at, updated_at=at, slug=order.get("slug", "completed"), method=order.get("method", "credit_card"))
+print("defined")
+`;
+
+export interface StandInSallaOrder {
+  id: number;
+  slug?: string;
+  method?: string;
+  hours?: number;
+}
+
+export function defineSallaStore(python: string, backendEnvironment: BackendEnvironment, storeId: string, label: string, kind: string, orders: StandInSallaOrder[]): void {
+  run(python, ['-c', sallaStore, storeId, label, kind, JSON.stringify(orders)], { cwd: backendRoot, env: { ...neutralEnvironment(), ...backendEnvironment } }, 'The Salla store');
 }
 
 // Makes up an ad account at the stand-in Meta ads provider, in Cairo time and Egyptian pounds,

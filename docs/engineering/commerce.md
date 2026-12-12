@@ -1,10 +1,10 @@
-# Stores and commerce payments (specifications 021-B1.1 and 021-B1.2)
+# Stores and commerce payments (specifications 021-B1.1, 021-B1.2 and 021-B2.1)
 
 Shopify is the first store connection of the growth program (D-117, D-118). A store connects through the [connector runtime](connectors.md) of specification 009 and posts the payments of its orders into the [revenue evidence store and ledger](payments.md) of specification 015, without a parallel ledger, tracker or runtime. The decisions and their reasons are in the [B1.1 entry review](../../specs/021-growth-backlog/entry-review-021-b1-1-shopify.md); the provider facts and their access dates are in the [fact sheet](../../specs/021-growth-backlog/fact-sheet-021-b1-1-shopify.md); the checks are in the [evidence](../../specs/021-growth-backlog/evidence-021-b1-1-shopify.md).
 
-WooCommerce is the second store (021-B1.2); [WooCommerce stores](#woocommerce-stores-021-b12) names what differs, and everything else applies to both stores unless it names Shopify.
+WooCommerce is the second store (021-B1.2); [WooCommerce stores](#woocommerce-stores-021-b12) names what differs, and everything else applies to both stores unless it names Shopify. Salla is the third (021-B2.1): its orders are recorded but never posted while posting is gated (D-141 (4)); [Salla stores](#salla-stores-021-b21) names what differs.
 
-Everything in this guide runs against the synthetic stores (`synthetic_shopify`, `synthetic_woocommerce`) and fixtures. The live adapters (`shopify`, `woocommerce`) are off by default; a Shopify app, a live call, the owner smoke check, real store data, the native `tracking_sys` migration and deployment remain separate owner decisions.
+Everything in this guide runs against the synthetic stores (`synthetic_shopify`, `synthetic_woocommerce`, `synthetic_salla`) and fixtures. The live adapters (`shopify`, `woocommerce`, `salla`) are off by default; a Shopify app, a live call, the owner smoke check, real store data, the native `tracking_sys` migration and deployment remain separate owner decisions.
 
 ## Providers
 
@@ -204,6 +204,67 @@ Facts and evidence follow the retention above (WB-10: at most 395 days after the
 
 The connect dialog offers WooCommerce, and its stand-in in development builds, with a "Store address" field and its hint. The store card reuses the Shopify card and adds the webhook steps (Set up the webhook, Issue a new secret, Turn off the webhook) that show the secret once with the delivery address and the four topics, a line under cash on delivery that says when it counts, bank transfers and cheques named as declared, the count of facts deleted in the store, and a disconnect confirmation that also asks the person to revoke the key in WooCommerce.
 
+## Salla stores (021-B2.1)
+
+Salla is the third store connection (D-127 WB-3, WB-9 and WB-10; D-141 (4)). It reuses the commerce facts, the store summary, the deletion marks and the disconnect erasure, with one difference that changes everything else: **posting is gated** (SA-2). Salla documents no payment status, no refund key and no unit for its amounts, so every order is recorded and nothing reaches the ledger until the owner approves a mapping from a demo-store experiment, and the gate opens only through one reviewed pull request. While the gate holds, a Salla store has no payment methods, and GP-04's authority does not apply. The provider facts and their access dates are in the [fact sheet](../../specs/021-growth-backlog/fact-sheet-021-b2-1-salla.md); the checks are in the [evidence](../../specs/021-growth-backlog/evidence-021-b2-1-salla.md); the owner's steps are in the [live-check guide](live-checks/salla.md).
+
+| Provider | Module | Purpose |
+|---|---|---|
+| `synthetic_salla` | `app.connectors.synthetic_salla` | The development stand-in. It keeps made-up stores (ID, name and type) and orders in the synthetic state file with the suffix `-salla`, answers in the shapes of the Merchant API (`/store/info`, `/orders`, `/orders/{id}?format=light`) and the token endpoint, signs its webhooks with its own secret, revokes a grant whose refresh token is used twice, and contacts nobody. Its consent page lives under `https://synthetic-salla.invalid/oauth2/auth`. |
+| `salla` | `app.connectors.salla` | The live adapter: the Merchant API `https://api.salla.dev/admin/v2` and tokens from `https://accounts.salla.sa/oauth2/token`, Custom Mode only (SA-1), registered only while `TRACKING_CONNECTOR_SALLA_ENABLED` is true with the app's client ID, client secret and webhook secret and while the provider rules `salla.merchant_api` and `salla.webhooks` are current (read 2026-12-06 and 2026-12-08, reviewed by 2027-06-06). It connects the owner's own demo store only. |
+
+Both read through `app.commerce.salla_api.read_page`, which also holds the parsing of every answer, the webhook signature and the mapping of Salla's errors to the runtime's error kinds.
+
+### Connecting a store
+
+An Owner or Admin connects a store without naming it: `POST /agencies/{a}/clients/{c}/connections` with `{"provider": "salla"}`. The browser goes to Salla's Custom Mode authorization with Connect's one-time `state`, where a store user approves the owner's app. The granted scopes must include `orders.read` and `offline_access`, or the connect answers `scopes_missing`; an app set up to write orders (`orders.read_write`) is refused the same way. A refusal answers `connection_cancelled`.
+
+After the code exchange, `GET /store/info` names the store: its ID becomes the connection's account, and its name and type are kept. One store is held by at most one connection that is not disconnected (`account_already_connected`), and a reconnect that returns another store answers `account_mismatch`. The [connector guide](connectors.md#salla-stores-021-b21) describes the tokens, the single-use refresh and the request bounds.
+
+### Reading orders
+
+Salla's list of orders carries no update time and must be read page by page in sequence within 15 minutes. An hourly pass therefore lists the orders by `updated_at-desc` in pages of 30 and reads the details of each page's last order (`format=light`), the page's probe, to learn where the page ends; every order of the page records the probe's time as its update time. The pass stops at the list's last page or at the first page whose probe is older than its floor: the stream's watermark minus 30 minutes, or 60 days before the start of a connection's first pass. The first page of a pass also reads the store's information, so the store's type is read again at each pass.
+
+The reader's bounds and failures:
+- A pass reads at most 50 pages. A connection's first pass ends complete at its bound and covers the orders updated since its deepest probe; a backfill reaches further. A later pass that cannot reach its floor within its bound fails with `backlog_too_large` and moves nothing; disconnecting and connecting the store again starts a new first pass.
+- A probe newer than the pass's start (the list may be Salla's cached copy) restarts the pass at page 1, and so do a run resumed more than 14 minutes after its pass started and a page that answers empty or with another page number before the list's end. A pass restarts at most twice; a third time fails the run with `pagination_expired`, and the next scheduled run starts afresh.
+- A probe whose earliest instant is later than the previous page's probe's latest instant fails the run with `unsupported_order` (see the repeated local hours below).
+
+A backfill reads a creation-date window: `from_date` and `to_date` one day wider on each side (their time zone is not stated), sorted by `created_at-desc`, keeping the orders that either instant of their creation time puts inside the window, each with its creation time as its update time. It has the same page bound and restarts, ends where it stopped when it reaches its bound, and fails with `backlog_too_large` when its bound is reached before any order of the window.
+
+**Repeated local hours (D-142).** Salla's dates are local times with a named zone. In a zone whose clocks go back, an hour of local times happens twice (in `Africa/Cairo`, 23:00 to 24:00 on 2026-10-29), so such a time names two instants. The reader reads both: the order check refuses an order only when its earliest instant is later than the previous one's latest; the floor, the coverage and the read position use the latest instant, and the restart rule the earliest; a fact keeps the earliest. A pass therefore reads more and claims less around that hour, whether Salla sorts its list by local time or by the true instant. Any other time names one instant, and a time that the zone skips when its clocks go forward is read as before.
+
+Each order gives one fact of kind `sale` (`salla:order:<id>`) with its status slug (`source_status`; a status outside the twelve documented slugs is stored as null), its payment method, its currency and its creation time. No amount is kept while the gate holds, because the unit of Salla's amounts is not documented. A fact never keeps the customer, addresses, items, notes, a transaction reference or the store owner's contact details. The `salla_admin` bucket allows each connection 10,000 requests per UTC day (development values, Q-004); a page costs at most three (the list, the probe and, on a pass's first page, the store's information).
+
+### The gate (SA-2)
+
+`app.commerce.mapping.gated` decides every fact of a gated store, and nothing posts:
+
+| Order | Outcome |
+|---|---|
+| Of a store whose type is `demo` or `development` | `test_mode` |
+| A status slug outside the twelve documented ones, an installment method (`tamara_installment`, `tabby_installment`) or no payment method | `unsupported` |
+| A currency outside the allowlist | `unsupported_currency` |
+| Any other order, of a `live` store or of a store whose type is not stated | `unconfirmed` |
+
+No revenue evidence is written. The store summary says `gated: true`, names the store by `store.store_id` (its `domain` is null) and gives its type in `store.kind`. The approved mapping will replace the last row, decided by `app.commerce.mapping.decide` as for the other stores; cash on delivery will follow D-141 (3).
+
+### Deleted at the source
+
+Salla's list omits a deleted order, and `order.deleted` carries no payload. A backfill page lists every order created between its own newest and oldest orders, so a stored sale created strictly between those two that the page does not list is marked `source_deleted_at`; an order the page lists is never marked, and an order read again is unmarked. A page whose first or last kept order has a time in a repeated local hour marks nothing (D-142). The hourly pass does not detect deletions. The ledger is not changed (D-138 4.3).
+
+### Webhooks
+
+A store's webhooks reach Connect only at a public HTTPS address (020), so hourly reads are the baseline. A verified delivery of the Signature strategy, routed by its `merchant` to the connection bound to that store, only brings that store's next read forward; its body is never stored. The [connector guide](connectors.md#salla-stores-021-b21) gives the route and its refusals.
+
+### Retention and settings
+
+Facts follow the retention above (WB-10: at most 395 days after the last read, while the store is connected, provisional under Q-012); webhook receipts are deleted after 7 days. The settings are `TRACKING_CONNECTOR_SALLA_ENABLED` (default `false`), `TRACKING_SALLA_CLIENT_ID`, `TRACKING_SALLA_CLIENT_SECRET` and `TRACKING_SALLA_WEBHOOK_SECRET`. `TRACKING_CONNECTOR_CUSTOMER_ACCESS` may never name `salla`.
+
+### Interface
+
+The connect dialog offers Salla, and its stand-in in development builds, without an address field; the live provider is marked "Test accounts only", because only the owner's own store may connect. A Salla store's Payments panel says that its orders are not counted yet and why, shows the store's ID and type, says that a demo or development store's orders are test orders, and lists what was kept without counting, including "Orders recorded while counting is on hold". It has no payment methods to choose. The disconnect confirmation also says that Connect's app stays installed until it is removed in Salla.
+
 ## Before any live use
 
 - The owner's Shopify app in the Dev Dashboard, with the redirect URL and the webhook subscriptions of the fact sheet on an HTTPS origin (020), and Shopify's review of the protected customer data request (Level 1) and, for older history, of `read_all_orders`.
@@ -211,4 +272,5 @@ The connect dialog offers WooCommerce, and its stand-in in development builds, w
 - Q-015 for cash on delivery, and Q-012 for the retention periods.
 - The two scale follow-ups of [Scale](#scale): a per-run turn in the connector runtime and a bulk path for the ledger projection.
 - For WooCommerce: a WordPress site with WooCommerce at a public HTTPS address and Connect's key and webhook routes reachable from it (a public tunnel and a relay follow-up, or 020), with synthetic orders only; the owner check confirms cash on delivery's payment time, the trash read and the date filters under High-Performance Order Storage ([live-check guide](live-checks/woocommerce.md)).
-- The native `tracking_sys` migrations of `0035_shopify_commerce` and `0049_woocommerce_commerce` and deployment, which remain separate owner decisions.
+- For Salla: the owner's app in the Salla Partners portal in Custom Mode with read-only order scopes and a demo store; the owner check confirms the token answer's fields, the store's type and a reconnect ([live-check guide](live-checks/salla.md)). Nothing posts until the SA-2 experiment's mapping is approved and one reviewed pull request opens the gate. Easy Mode, which every customer store needs, is decided with Spec 020 (SA-1).
+- The native `tracking_sys` migrations of `0035_shopify_commerce`, `0049_woocommerce_commerce` and `0050_salla_commerce` and deployment, which remain separate owner decisions.

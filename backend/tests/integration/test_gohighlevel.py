@@ -305,11 +305,20 @@ def test_a42_05_an_opportunity_event_records_the_read_state_never_the_payload(gh
     view = ghl.browser().get(f"/agencies/{ghl.w.a}/clients/{ghl.w.a1}/crm/deals")
     assert view.status_code == 200, view.text
     assert view.json()["totals"] == {"open": 0, "won_verified": 0, "won_unverified": 1, "lost": 0}
-    # Nothing personal reached a stored row.
+    # Nothing personal reached a stored row. Identifiers, times and the keyed digest are left
+    # out of the dump: their digits can contain the event's value 900 by chance.
     with ghl.w.db.migration.connect() as db:
-        dump = json.dumps(
-            [list(map(str, row)) for row in db.execute(text("SELECT * FROM crm_deals")).all()]
-        )
+        rows = db.execute(text("SELECT * FROM crm_deals")).mappings().all()
+    dump = json.dumps(
+        [
+            [
+                str(value)
+                for name, value in row.items()
+                if name != "deal_key" and not isinstance(value, (UUID, datetime))
+            ]
+            for row in rows
+        ]
+    )
     for value in ("ContactSynthetic001", "Synthetic deal name", "UserSynthetic000001", "900"):
         assert value not in dump
 

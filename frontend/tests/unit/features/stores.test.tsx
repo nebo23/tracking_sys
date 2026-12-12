@@ -9,9 +9,10 @@ import { enter } from '../support/actions';
 import { agency, asRole, client, connection, connectionsPath, coverage, empty, fakeApi, json, refused, withClients } from '../support/api';
 import { forgetEverything, openApp } from '../support/app';
 
-// Stores (specification 021-B1.1, D-118; WooCommerce 021-B1.2, D-127 WB-1): the connect dialog, the
-// store card with its Payments panel, the disconnect wording, the overlap confirmations and the
-// optional order webhook. Every value is synthetic.
+// Stores (specification 021-B1.1, D-118; WooCommerce 021-B1.2, D-127 WB-1; Salla 021-B2.1,
+// D-141 (4)): the connect dialog, the store card with its Payments panel, the disconnect wording,
+// the overlap confirmations, the optional order webhook and the gated store. Every value is
+// synthetic.
 
 vi.mock('@/lib/browser', async (original) => ({ ...(await original<typeof import('@/lib/browser')>()), goTo: vi.fn() }));
 
@@ -487,5 +488,105 @@ describe('a WooCommerce store', () => {
     const dialog = within(await screen.findByRole('alertdialog', { name: 'Disconnect WooCommerce (Olive & Thyme Shop)?' }));
     expect(dialog.getByText(/erases the store's sales and refunds from Connect/)).toBeInTheDocument();
     expect(dialog.getByText(/Revoke it in WordPress under WooCommerce, Settings, Advanced, REST API/)).toBeInTheDocument();
+  });
+});
+
+// 021-B2.1 (D-141 (4)): a Salla store, named by its ID, whose orders are recorded while posting is gated.
+describe('a Salla store', () => {
+  const salla = connection({
+    id: 'e3333333-3333-4333-8333-333333333333',
+    provider: 'salla',
+    account: { external_account_id: '1305146709', label: 'Olive & Thyme Salla' },
+    granted_scopes: ['offline_access', 'orders.read'],
+  });
+  const sallaOne = `${base}/${salla.id}`;
+  const sallaSummary = (given: Record<string, unknown> = {}) =>
+    summary({
+      connection_id: salla.id,
+      provider: 'salla',
+      store: { domain: null, store_id: '1305146709', name: 'Olive & Thyme Salla', development: false, kind: 'live' },
+      history: { limited: false, limit_days: 60, reason: null },
+      outcomes: { unconfirmed: 4, unsupported: 1 },
+      amounts: [],
+      gateways: [],
+      active_payment_sources: 0,
+      deleted_at_source: 0,
+      webhook: null,
+      gated: true,
+      ...given,
+    });
+  const sallaServing = (more: Routes = {}, summaryAnswer: Routes[string] = json(200, sallaSummary())): Routes => ({
+    ...withClients([client], { [client.id]: [salla] }),
+    [`GET ${sallaOne}/coverage`]: json(200, coverage({ connection_id: salla.id, streams: [orders({ history_limit_days: 60, history_limited: false })] })),
+    [`GET ${sallaOne}/commerce`]: summaryAnswer,
+    [`GET ${sources}`]: json(200, []),
+    ...more,
+  });
+  const sallaCard = async () => within((await screen.findByRole('heading', { name: 'Salla', level: 2 })).closest('article') as HTMLElement);
+  const term = (payments: ReturnType<typeof within>, name: string) => payments.getByText(name, { selector: 'dt' }).nextElementSibling;
+
+  it('asks for no address, says it is for test accounts only, and sends the provider alone', async () => {
+    const authorize = 'https://accounts.salla.sa/oauth2/auth?client_id=sample&response_type=code&scope=offline_access&state=abc';
+    const server = fakeApi({ ...withClients([client], { [client.id]: [] }), [`POST ${base}`]: json(200, { authorization_url: authorize }) });
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    await user.click(await screen.findByRole('button', { name: 'Connect account' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Connect an account' }));
+    await user.click(dialog.getByRole('radio', { name: /^Salla/ }));
+    expect(dialog.getByText(/Nothing is counted while the store's payments are being confirmed/)).toBeInTheDocument();
+    expect(dialog.queryByLabelText('Store address')).not.toBeInTheDocument();
+    expect(dialog.queryByRole('textbox')).not.toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Continue to the provider' }));
+    await waitFor(() => expect(server.sent(`POST ${base}`)).toHaveLength(1));
+    expect(server.sent(`POST ${base}`)[0]?.body).toEqual({ provider: 'salla' });
+    expect(pendingConnection.get()).toEqual({ agencyId: agency.id, clientId: client.id, store: true });
+    expect(goTo).toHaveBeenCalledWith(authorize);
+  });
+
+  it('says that nothing is counted yet, names the store by its ID and type, and lists what was recorded', async () => {
+    fakeApi(sallaServing());
+    openApp(connectionsPath);
+    const payments = await panel();
+    expect(await payments.findByText("This store's orders are not counted yet")).toBeInTheDocument();
+    expect(payments.getByText(/until a check with a demo store confirms how the store reports payments and refunds/)).toBeInTheDocument();
+    expect(term(payments, 'Store ID')).toHaveTextContent('1305146709');
+    expect(term(payments, 'Store type')).toHaveTextContent('Live store');
+    expect(term(payments, 'Orders recorded while counting is on hold')).toHaveTextContent('4');
+    expect(term(payments, 'Not supported yet')).toHaveTextContent('1');
+    // No payment method to choose and no amount while posting is gated, and no test-store notice for a live store.
+    expect(payments.queryByRole('table')).not.toBeInTheDocument();
+    expect(payments.queryByText(/Who records each payment method/)).not.toBeInTheDocument();
+    expect(payments.queryByText(/This is a test store/)).not.toBeInTheDocument();
+    expect(payments.queryByRole('region', { name: 'Order webhook (optional)' })).not.toBeInTheDocument();
+  });
+
+  it('says that a demo store posts nothing, and shows its test orders', async () => {
+    fakeApi(sallaServing({}, json(200, sallaSummary({ store: { domain: null, store_id: '1305146709', name: 'Olive & Thyme Salla', development: false, kind: 'demo' }, outcomes: { test_mode: 3 } }))));
+    openApp(connectionsPath);
+    const payments = await panel();
+    expect(await payments.findByText('This is a test store. Its orders are test orders and are never counted.')).toBeInTheDocument();
+    expect(term(payments, 'Store type')).toHaveTextContent('Demo store');
+    expect(term(payments, 'Test payments')).toHaveTextContent('3');
+  });
+
+  it('says when no order was read yet and when Salla does not state the store type', async () => {
+    fakeApi(sallaServing({}, json(200, sallaSummary({ store: { domain: null, store_id: '1305146709', name: null, development: false, kind: null }, outcomes: {} }))));
+    openApp(connectionsPath);
+    const payments = await panel();
+    expect(await payments.findByText('No order has been read from this store yet.')).toBeInTheDocument();
+    expect(term(payments, 'Store type')).toHaveTextContent('Not stated');
+    expect(payments.queryByText('Kept without counting')).not.toBeInTheDocument();
+    expect(payments.queryByText(/This is a test store/)).not.toBeInTheDocument();
+  });
+
+  it('tells the person to remove the app in Salla when the store is disconnected', async () => {
+    fakeApi(sallaServing());
+    const user = userEvent.setup();
+    openApp(connectionsPath);
+    await user.click((await sallaCard()).getByRole('button', { name: 'Disconnect' }));
+    const dialog = within(await screen.findByRole('alertdialog', { name: 'Disconnect Salla (Olive & Thyme Salla)?' }));
+    expect(dialog.getByText(/erases the store's sales and refunds from Connect/)).toBeInTheDocument();
+    expect(dialog.getByText("Connect's app stays installed in the store. Remove it in Salla to end its access.")).toBeInTheDocument();
+    expect(dialog.queryByText(/Revoke it in WordPress/)).not.toBeInTheDocument();
   });
 });

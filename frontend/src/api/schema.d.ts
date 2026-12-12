@@ -2554,6 +2554,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}/paymob-read-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace Paymob Read Key */
+        put: operations["replace_paymob_read_key_agencies__agency_id__clients__client_id__payment_sources__source_id__paymob_read_key_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}/paymob-lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Paymob Lookup */
+        post: operations["paymob_lookup_agencies__agency_id__clients__client_id__payment_sources__source_id__paymob_lookup_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agencies/{agency_id}/clients/{client_id}/payment-sources/{source_id}/reconcile": {
         parameters: {
             query?: never;
@@ -2742,6 +2776,23 @@ export interface paths {
         patch: operations["update_integration_source_agencies__agency_id__clients__client_id__integration_sources__source_id__patch"];
         trace?: never;
     };
+    "/agencies/{agency_id}/clients/{client_id}/manychat/referrals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Manychat Referrals */
+        get: operations["read_manychat_referrals_agencies__agency_id__clients__client_id__manychat_referrals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agencies/{agency_id}/clients/{client_id}/bookings": {
         parameters: {
             query?: never;
@@ -2890,6 +2941,23 @@ export interface paths {
         put?: never;
         /** Clickfunnels Callback */
         post: operations["clickfunnels_callback_integrations_clickfunnels__public_key__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/manychat/{public_key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Manychat Callback */
+        post: operations["manychat_callback_integrations_manychat__public_key__post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6385,6 +6453,38 @@ export interface components {
             password: string;
             agreements?: components["schemas"]["AgreementAcceptance"] | null;
         };
+        /** ManychatReferralGroup */
+        ManychatReferralGroup: {
+            /** Flow */
+            flow: string | null;
+            /** Campaign */
+            campaign: string | null;
+            /** Content */
+            content: string | null;
+            /** Ad Id */
+            ad_id: string | null;
+            /** Referrals */
+            referrals: number;
+        };
+        /** ManychatReferralReport */
+        ManychatReferralReport: {
+            /**
+             * Since
+             * Format: date
+             */
+            since: string;
+            /**
+             * Until
+             * Format: date
+             */
+            until: string;
+            /** Total */
+            total: number;
+            /** Groups */
+            groups: components["schemas"]["ManychatReferralGroup"][];
+            /** Truncated */
+            truncated: boolean;
+        };
         /** MemberClientGrant */
         MemberClientGrant: {
             /**
@@ -6813,6 +6913,8 @@ export interface components {
             account_ref: string | null;
             /** Environment */
             environment: ("live" | "sandbox" | "test") | null;
+            /** Read Key Saved */
+            read_key_saved: boolean;
             /**
              * Created At
              * Format: date-time
@@ -6837,6 +6939,31 @@ export interface components {
              * @default false
              */
             confirm_no_overlap: boolean;
+        };
+        /** PaymobLookupInput */
+        PaymobLookupInput: {
+            /** Transaction Id */
+            transaction_id?: string | null;
+            /** Order Id */
+            order_id?: string | null;
+        };
+        /** PaymobLookupResult */
+        PaymobLookupResult: {
+            /** Found */
+            found: boolean;
+            /** Kind */
+            kind: ("sale" | "refund") | null;
+            /** Outcome */
+            outcome: ("stored" | "duplicate" | "not_posted" | "unmapped" | "test_mode") | null;
+            /** Reason */
+            reason: string | null;
+            /** Deferred */
+            deferred: boolean;
+        };
+        /** PaymobReadKeyInput */
+        PaymobReadKeyInput: {
+            /** Api Key */
+            api_key: string;
         };
         /** PendingAdjustment */
         PendingAdjustment: {
@@ -9067,10 +9194,14 @@ export interface components {
         StoreReference: {
             /** Domain */
             domain: string | null;
+            /** Store Id */
+            store_id: string | null;
             /** Name */
             name: string | null;
             /** Development */
             development: boolean;
+            /** Kind */
+            kind: string | null;
         };
         /** StoreSummary */
         StoreSummary: {
@@ -9098,6 +9229,8 @@ export interface components {
             /** Deleted At Source */
             deleted_at_source: number;
             webhook: components["schemas"]["StoreWebhook"] | null;
+            /** Gated */
+            gated: boolean;
         };
         /** StoreWebhook */
         StoreWebhook: {
@@ -9534,7 +9667,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "cal_com" | "signed_webhook" | "tally" | "typeform" | "clickfunnels" | "calendly" | "gohighlevel";
+            kind: "cal_com" | "signed_webhook" | "tally" | "typeform" | "clickfunnels" | "calendly" | "gohighlevel" | "manychat";
             /** Name */
             name: string;
             /** Secret */
@@ -18324,7 +18457,7 @@ export interface operations {
                      * Destination
                      * @enum {string}
                      */
-                    destination: "tally" | "typeform" | "cal_com" | "clickfunnels";
+                    destination: "tally" | "typeform" | "cal_com" | "clickfunnels" | "manychat";
                 };
                 "text/plain": {
                     /** Subject Token */
@@ -18333,7 +18466,7 @@ export interface operations {
                      * Destination
                      * @enum {string}
                      */
-                    destination: "tally" | "typeform" | "cal_com" | "clickfunnels";
+                    destination: "tally" | "typeform" | "cal_com" | "clickfunnels" | "manychat";
                 };
             };
         };
@@ -28253,6 +28386,216 @@ export interface operations {
             };
         };
     };
+    replace_paymob_read_key_agencies__agency_id__clients__client_id__payment_sources__source_id__paymob_read_key_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for mutations. */
+                Origin?: string | null;
+                /** @description Session-bound token from login or /auth/me; required for mutations. */
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                agency_id: string;
+                client_id: string;
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymobReadKeyInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentSourceResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description provider_mismatch: not a Paymob source. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Paymob sources are not enabled. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    paymob_lookup_agencies__agency_id__clients__client_id__payment_sources__source_id__paymob_lookup_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for mutations. */
+                Origin?: string | null;
+                /** @description Session-bound token from login or /auth/me; required for mutations. */
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                agency_id: string;
+                client_id: string;
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymobLookupInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymobLookupResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description provider_mismatch, source_inactive, read_key_required, read_key_rejected or source_changed (the source's read key, region or live integration IDs changed while Paymob answered; nothing was recorded). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description More than 10 lookups in 10 minutes. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description payments_unavailable (lookups are off) or provider_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     reconcile_stripe_source_agencies__agency_id__clients__client_id__payment_sources__source_id__reconcile_post: {
         parameters: {
             query?: never;
@@ -29488,6 +29831,104 @@ export interface operations {
             };
         };
     };
+    read_manychat_referrals_agencies__agency_id__clients__client_id__manychat_referrals_get: {
+        parameters: {
+            query?: {
+                since?: string | null;
+                until?: string | null;
+            };
+            header?: never;
+            path: {
+                agency_id: string;
+                client_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManychatReferralReport"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     read_bookings_agencies__agency_id__clients__client_id__bookings_get: {
         parameters: {
             query?: never;
@@ -30409,6 +30850,107 @@ export interface operations {
                 "X-Webhook-ClickFunnels-Signature": string;
                 /** @description Unix seconds, within 600 seconds of Connect's clock */
                 "X-Webhook-ClickFunnels-Timestamp": string;
+            };
+            path: {
+                public_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": unknown;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__api__integrations__Received"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid signature or unknown source. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The integration kind is not enabled. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    manychat_callback_integrations_manychat__public_key__post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The source's key (mck_ and 43 characters), shown once */
+                "X-Connect-Key": string;
             };
             path: {
                 public_key: string;

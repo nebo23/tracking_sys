@@ -105,6 +105,15 @@ REVIEW_021A63 = date(2027, 12, 5)
 # 021-B1.2 (D-127 WB-1, WB-2; D-141): WooCommerce, read on 2026-12-06 and again on 2026-12-08.
 VERIFIED_021B12 = date(2026, 12, 8)
 REVIEW_021B12 = date(2027, 6, 6)
+# 021-B2.1 (D-141 (4)): Salla's pages read again on 2026-12-08.
+VERIFIED_021B21 = date(2026, 12, 8)
+REVIEW_021B21 = date(2027, 6, 6)
+# Specification 021-A6.4 Paymob reads (D-143) and the annual review it sets.
+VERIFIED_021A64 = date(2026, 12, 11)
+# 021-A5: the date the ManyChat facts were last sought; the rule stays stale (no review date)
+# because the External Request article could not be read (fact sheet section 2).
+READ_021A5 = date(2026, 12, 11)
+REVIEW_021A64 = date(2027, 12, 11)
 
 RULES: tuple[ProviderRule, ...] = (
     ProviderRule(
@@ -303,14 +312,36 @@ RULES: tuple[ProviderRule, ...] = (
         "Workspace deletion (017); the source is disabled to stop intake",
         "HMAC-SHA512 processed callbacks over HTTPS (020) to a per-source URL; the response "
         "redirect is never evidence; the merchant's HMAC secret is sealed and never returned",
-        "Region egypt; the merchant's own HMAC secret per client; no Paymob API key and no "
-        "outbound call; whether a merchant may direct callbacks carrying the last four digits to "
-        "this platform under Paymob's terms is reviewed before live intake (Q-012)",
+        "Region egypt; the merchant's own HMAC secret per client; a callback makes no outbound "
+        "call (lookups follow paymob.reads, 021-A6.4); whether a merchant may direct callbacks "
+        "carrying the last four digits to this platform under Paymob's terms is reviewed "
+        "before live intake (Q-012)",
         ("V-1", "V-2", "V-3", "V-4", "V-7", "V-8", "V-9", "V-11", "V-12", "V-13"),
         "015",
         REVERIFIED_015,
         RuleStatus.CURRENT,
         REVIEW_015,
+    ),
+    ProviderRule(
+        "paymob",
+        "paymob.reads",
+        "revenue.evidence",
+        "Evidence of the transactions a lookup finds, as for callbacks (D-067 D14); the sealed API "
+        "key while the source exists, retired at once when replaced; the auth token is never "
+        "stored; nothing of billing, card or source data is kept (021-A6.4)",
+        "Workspace deletion (017); the source is disabled to stop lookups; replaced keys retire",
+        "A new token from POST /api/auth/tokens for each lookup, then GET "
+        "/api/acceptance/transactions/{id} or POST /api/ecommerce/orders/transaction_inquiry "
+        "(the order's last transaction) on https://accept.paymob.com, over HTTPS",
+        "The merchant's own API key per source; lookups of one transaction or order on an Owner "
+        "or Admin's request, at most 10 per source every 10 minutes; no list, refund, void or "
+        "capture; a test transaction or an undeclared integration posts nothing (D-070); only "
+        "the owner's test mode is used for live checks",
+        ("fact-sheet-021-a6-4-paymob-reads sections 1 to 3",),
+        "021-A6.4",
+        VERIFIED_021A64,
+        RuleStatus.CURRENT,
+        REVIEW_021A64,
     ),
     ProviderRule(
         "cal_com",
@@ -415,6 +446,27 @@ RULES: tuple[ProviderRule, ...] = (
         VERIFIED_021A33,
         RuleStatus.CURRENT,
         REVIEW_021A33,
+    ),
+    ProviderRule(
+        "manychat",
+        "manychat.external_request",
+        "manychat.referral",
+        "One referral per event_key: a keyed digest of it, the receipt time and only the flow, "
+        "campaign, content and ad ID the flow sends, 395 days (WA-12); delivery rows 30 days "
+        "(D-068 E9); a lead only through a one-time form reference (021-A3.0); no subscriber, "
+        "contact field, message or token",
+        "Workspace deletion (017); the source is disabled to stop intake; subject erasure "
+        "deletes the lead event",
+        "The flow's External Request (POST, JSON) with the source's key in X-Connect-Key, "
+        "compared in constant time, over HTTPS (020); unsigned, so the source is a custom "
+        "sender and never proof that Meta originated the event",
+        "The client's own ManyChat flows; no API token and no outbound call; a referral is "
+        "never revenue and never a person (D-068); External Request needs a paid ManyChat plan "
+        "(spending, asked separately)",
+        ("fact-sheet-021-a5-manychat sections 1 to 3",),
+        "021-A5, 020",
+        READ_021A5,
+        STALE,
     ),
     ProviderRule(
         "calendly",
@@ -702,6 +754,48 @@ RULES: tuple[ProviderRule, ...] = (
         VERIFIED_021B12,
         RuleStatus.CURRENT,
         REVIEW_021B12,
+    ),
+    ProviderRule(
+        "salla",
+        "salla.merchant_api",
+        "commerce.transaction_fact",
+        "Order facts (ID, status slug, payment method, currency, creation and read times) "
+        "while the store is connected, at most 395 days after the last read (WB-10, "
+        "provisional, Q-012); the store's ID, name and type; no amount while posting is "
+        "gated (SA-2), no customer, item, note, transaction reference or owner contact",
+        "Disconnect or agency closure erase the store's facts; a fact a backfill no longer "
+        "lists between two listed orders is marked deleted",
+        "Custom Mode authorization code with Connect's one-time state (SA-1, the owner's "
+        "demo store only); single-use refresh tokens refreshed under the connection's "
+        "claim; access treated as valid for 7 days; no revocation call",
+        "Scopes orders.read and offline_access only; pages of 30 read in sequence within "
+        "15 minutes, at most 50 a run, one second apart, Retry-After and "
+        "X-RateLimit-Remaining honoured, 30-second and 4 MiB bounds, no redirects; every "
+        "order unconfirmed and nothing posts until the owner approves a mapping "
+        "(D-141 (4)); no live call in B2.1",
+        ("fact-sheet-021-b2-1-salla sections 1-2, 4-7",),
+        "021-B2.1, 020",
+        VERIFIED_021B21,
+        RuleStatus.CURRENT,
+        REVIEW_021B21,
+    ),
+    ProviderRule(
+        "salla",
+        "salla.webhooks",
+        "connector.webhook_receipt",
+        "The digest of each delivery's raw body for deduplication, 7 days after receipt "
+        "(D-049); no payload, customer or order detail is kept",
+        "Deleted 7 days after receipt by the connector lifecycle",
+        "Hex HMAC-SHA256 of the raw body under the app's webhook secret "
+        "(X-Salla-Signature, Signature strategy only); a delivery names its store "
+        "(merchant) and only brings that store's next read forward",
+        "One app-level address, reachable only with a public HTTPS address (020); the "
+        "Token strategy and invalid signatures answer 401",
+        ("fact-sheet-021-b2-1-salla sections 3-4, 7",),
+        "021-B2.1, 020",
+        VERIFIED_021B21,
+        RuleStatus.CURRENT,
+        REVIEW_021B21,
     ),
     ProviderRule(
         "google",

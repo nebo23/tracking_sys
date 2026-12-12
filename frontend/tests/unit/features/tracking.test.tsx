@@ -143,7 +143,7 @@ describe('a website source', () => {
     const code = (install.getByRole('textbox', { name: 'Code for the page' }) as HTMLTextAreaElement).value;
     expect(code).toContain('collector: "http://127.0.0.1:8000"');
     expect(code).toContain(`publicKey: "${publicKey}"`);
-    expect(code).toContain('/assets/tracker-0.9.0/tracker.js');
+    expect(code).toContain('/assets/tracker-0.10.0/tracker.js');
   });
 
   it('is turned off only after saying what stops', async () => {

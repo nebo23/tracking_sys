@@ -11,7 +11,7 @@ import { FormDialog } from '@/components/FormDialog';
 import { ErrorNotice } from '@/components/Notice';
 
 import { connectionErrors } from './errors';
-import { isKeyStore, isStore } from './providers';
+import { isAppStore, isKeyStore, isStore } from './providers';
 
 interface DisconnectDialogProps {
   agencyId: string;
@@ -76,6 +76,11 @@ export function DisconnectDialog({ agencyId, clientId, connection, name, onClose
       {isKeyStore(connection.provider) ? (
         <p>
           <FormattedMessage id="connections.disconnect.storeKey" />
+        </p>
+      ) : null}
+      {isAppStore(connection.provider) ? (
+        <p>
+          <FormattedMessage id="connections.disconnect.storeApp" />
         </p>
       ) : null}
       <ErrorNotice message={problem} />

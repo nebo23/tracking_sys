@@ -2,17 +2,21 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { FormattedMessage, useIntl } from 'react-intl';
 
+import { clientKey } from '@/api/clients';
 import { describeError, isApiError, type ErrorMessage } from '@/api/errors';
 import {
   createPaymentSource,
   integrationsKey,
+  lookupPaymob,
   paymentSourcesQuery,
   replacePaymentSecret,
+  replacePaymobReadKey,
   updatePaymentSource,
   type PaymentSource,
+  type PaymobLookupResult,
 } from '@/api/integrations';
 import { useClient } from '@/app/tenant';
-import { Checkbox } from '@/components/Choice';
+import { Checkbox, SelectField, type Option } from '@/components/Choice';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { CopyField } from '@/components/CopyField';
 import { EmptyState } from '@/components/EmptyState';
@@ -26,7 +30,7 @@ import type { MessageId } from '@/i18n';
 import { focusFirstInvalid } from '@/lib/focusFirstInvalid';
 
 import { KashierCard } from './KashierCard';
-import { callbackAddress, DeliveryCounts, IntegrationCard, NAME_MAX, NameDialog, nameError, OnOff, SecretDialog, secretError } from './shared';
+import { callbackAddress, DeliveryCounts, IntegrationCard, NAME_MAX, NameDialog, nameError, OnOff, paymentSentence, SecretDialog, secretError } from './shared';
 import { StripeCard } from './StripeCard';
 import { WhopCard } from './WhopCard';
 
@@ -240,13 +244,190 @@ function IdsDialog({ source, onClose }: { source: PaymentSource; onClose: () => 
   );
 }
 
-/** One Paymob source: where Paymob sends its callbacks, which integrations count as live, and its secret. */
+// 021-A6.4 (D-138 (3), D-143): the merchant's API key as the dashboard shows it, and a Paymob
+// transaction or order ID (backend/app/payments/paymob_reads.py, API_KEY and IDENTIFIER).
+const READ_KEY = /^[!-~]{16,2048}$/;
+const PAYMOB_ID = /^[1-9][0-9]{0,18}$/;
+
+const readKeyError = (value: string): MessageId | null => (value === '' ? 'field.error.required' : READ_KEY.test(value) ? null : 'integrations.paymob.readKey.error');
+const lookupIdError = (value: string): MessageId | null => (value === '' ? 'field.error.required' : PAYMOB_ID.test(value) ? null : 'integrations.paymob.lookup.error.id');
+
+const lookupErrors = {
+  validation_failed: 'integrations.paymob.lookup.error.id',
+  payments_unavailable: 'integrations.paymob.lookup.unavailable',
+  read_key_required: 'integrations.paymob.lookup.error.noKey',
+  read_key_rejected: 'integrations.paymob.lookup.error.key',
+  provider_unavailable: 'integrations.paymob.lookup.error.provider',
+  rate_limited: 'integrations.paymob.lookup.error.often',
+  source_inactive: 'integrations.paymob.lookup.error.inactive',
+  source_changed: 'integrations.paymob.lookup.error.changed',
+} as const;
+
+/** Saves or replaces the read key that lookups use; it is sealed apart from the HMAC secret and never shown again. */
+function ReadKeyDialog({ source, onClose }: { source: PaymentSource; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const { agencyId, clientId } = useClient();
+  const [key, setKey] = useState('');
+  const [error, setError] = useState<MessageId | null>(null);
+  const [problem, setProblem] = useState<ErrorMessage | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const request = useMutation({
+    mutationFn: () => replacePaymobReadKey(agencyId, clientId, source.id, key),
+    gcTime: 0,
+    async onSuccess() {
+      await queryClient.invalidateQueries({ queryKey: integrationsKey(agencyId, clientId, 'payment-sources') });
+      onClose();
+    },
+    onError: (failure) => setProblem(describeError(failure, { validation_failed: 'integrations.paymob.readKey.error' })),
+  });
+  const submit = () => {
+    const found = readKeyError(key);
+    setError(found);
+    setProblem(null);
+    if (!focusFirstInvalid([found, field])) request.mutate();
+  };
+  return (
+    <FormDialog
+      isOpen
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={<FormattedMessage id={source.read_key_saved ? 'integrations.paymob.readKey.replaceTitle' : 'integrations.paymob.readKey.title'} values={{ name: source.name }} />}
+      submitLabel={<FormattedMessage id="integrations.secret.save" />}
+      busy={request.isPending}
+      onSubmit={submit}
+    >
+      <p>
+        <FormattedMessage id="integrations.paymob.readKey.text" />
+      </p>
+      <ErrorNotice message={problem} />
+      <PasswordField
+        id="paymob-read-key"
+        ref={field}
+        size="md"
+        dir="ltr"
+        autoComplete="off"
+        spellCheck={false}
+        maxLength={2048}
+        label={<FormattedMessage id="integrations.paymob.readKey.label" />}
+        hint={<FormattedMessage id="integrations.paymob.readKey.hint" />}
+        // The dialog was opened to enter this key.
+        // eslint-disable-next-line jsx-a11y/no-autofocus
+        autoFocus
+        required
+        value={key}
+        onChange={setKey}
+        error={error}
+      />
+    </FormDialog>
+  );
+}
+
+type LookupBy = 'transaction' | 'order';
+
+/** Looks up one payment or refund by its transaction ID, or an order's last transaction, with the read key. */
+function LookupDialog({ source, onDone, onClose }: { source: PaymentSource; onDone: (result: PaymobLookupResult) => void; onClose: () => void }) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const { agencyId, clientId } = useClient();
+  const [by, setBy] = useState<LookupBy>('transaction');
+  const [value, setValue] = useState('');
+  const [error, setError] = useState<MessageId | null>(null);
+  const [problem, setProblem] = useState<ErrorMessage | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const request = useMutation({
+    mutationFn: () => lookupPaymob(agencyId, clientId, source.id, by === 'transaction' ? { transaction_id: value } : { order_id: value }),
+    async onSuccess(result) {
+      // A recorded payment changes the client's revenue and this source's counts.
+      await queryClient.invalidateQueries({ queryKey: clientKey(agencyId, clientId) });
+      onDone(result);
+      onClose();
+    },
+    onError: (failure) => setProblem(describeError(failure, lookupErrors)),
+  });
+  const options: ReadonlyArray<Option<LookupBy>> = [
+    { value: 'transaction', label: intl.formatMessage({ id: 'integrations.paymob.lookup.byTransaction' }) },
+    { value: 'order', label: intl.formatMessage({ id: 'integrations.paymob.lookup.byOrder' }), hint: intl.formatMessage({ id: 'integrations.paymob.lookup.byOrderHint' }) },
+  ];
+  const submit = () => {
+    const found = lookupIdError(value);
+    setError(found);
+    setProblem(null);
+    if (!focusFirstInvalid([found, field])) request.mutate();
+  };
+  return (
+    <FormDialog
+      isOpen
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={<FormattedMessage id="integrations.paymob.lookup.title" values={{ name: source.name }} />}
+      submitLabel={<FormattedMessage id="integrations.paymob.lookup.submit" />}
+      busy={request.isPending}
+      onSubmit={submit}
+    >
+      <p className="u-secondary">
+        <FormattedMessage id="integrations.paymob.lookup.text" />
+      </p>
+      <ErrorNotice message={problem} />
+      <SelectField label={<FormattedMessage id="integrations.paymob.lookup.by" />} value={by} onChange={setBy} options={options} />
+      <Field
+        id="paymob-lookup-id"
+        ref={field}
+        size="md"
+        dir="ltr"
+        inputMode="numeric"
+        autoComplete="off"
+        maxLength={19}
+        label={<FormattedMessage id={by === 'transaction' ? 'integrations.paymob.lookup.transactionId' : 'integrations.paymob.lookup.orderId'} />}
+        hint={<FormattedMessage id="integrations.paymob.lookup.idHint" />}
+        required
+        value={value}
+        onChange={setValue}
+        error={error}
+      />
+    </FormDialog>
+  );
+}
+
+/** What one lookup found and what became of it, never an ID or an amount. */
+function LookupNotice({ result }: { result: PaymobLookupResult }) {
+  const kind = result.kind ?? 'other';
+  const counted = result.outcome === 'stored' || result.outcome === 'duplicate';
+  // Paymob has no business ID to check: a mismatch means the answer named another transaction or order.
+  const reason: MessageId | null = result.reason === 'account_mismatch' ? 'integrations.paymob.lookup.result.mismatch' : result.reason ? paymentSentence(result.reason) : null;
+  const title: MessageId = !result.found
+    ? 'integrations.paymob.lookup.result.missingTitle'
+    : result.outcome === 'stored'
+      ? 'integrations.paymob.lookup.result.storedTitle'
+      : result.outcome === 'duplicate'
+        ? 'integrations.paymob.lookup.result.duplicateTitle'
+        : 'integrations.paymob.lookup.result.notCountedTitle';
+  return (
+    <Notice tone={counted ? 'success' : 'warning'} quiet title={<FormattedMessage id={title} />}>
+      {!result.found ? <FormattedMessage id="integrations.paymob.lookup.result.missing" /> : null}
+      {result.outcome === 'stored' ? <FormattedMessage id="integrations.paymob.lookup.result.stored" values={{ kind }} /> : null}
+      {result.outcome === 'duplicate' ? <FormattedMessage id="integrations.paymob.lookup.result.duplicate" values={{ kind }} /> : null}
+      {result.outcome === 'test_mode' && result.reason === null ? <FormattedMessage id="integrations.paymob.lookup.result.testMode" /> : null}
+      {result.found && !counted && result.reason !== null ? reason ? <FormattedMessage id={reason} /> : <span className="u-mono">{result.reason}</span> : null}
+      {result.deferred ? (
+        <>
+          {' '}
+          <FormattedMessage id="integrations.paymob.lookup.result.deferred" />
+        </>
+      ) : null}
+    </Notice>
+  );
+}
+
+/** One Paymob source: where Paymob sends its callbacks, which integrations count as live, its secret and its read key. */
 function SourceCard({ source }: { source: PaymentSource }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const { agencyId, clientId } = useClient();
-  const [open, setOpen] = useState<'secret' | 'ids' | 'rename' | 'off' | 'overlap' | null>(null);
+  const [open, setOpen] = useState<'secret' | 'ids' | 'rename' | 'off' | 'overlap' | 'readKey' | 'lookup' | null>(null);
   const [problem, setProblem] = useState<ErrorMessage | null>(null);
+  const [looked, setLooked] = useState<PaymobLookupResult | null>(null);
   const refresh = () => queryClient.invalidateQueries({ queryKey: integrationsKey(agencyId, clientId, 'payment-sources') });
   const turnOn = useMutation({
     mutationFn: () => updatePaymentSource(agencyId, clientId, source.id, { status: 'active' }),
@@ -267,7 +448,21 @@ function SourceCard({ source }: { source: PaymentSource }) {
   const active = source.status === 'active';
   const say = (id: MessageId) => ({ label: <FormattedMessage id={id} />, text: intl.formatMessage({ id }) });
   const actions: RowAction[] = [
+    // 021-A6.4: a lookup needs an active source with a read key.
+    ...(active && source.read_key_saved
+      ? [
+          {
+            id: 'lookup',
+            ...say('integrations.paymob.lookup.action'),
+            onAction: () => {
+              setLooked(null);
+              setOpen('lookup');
+            },
+          },
+        ]
+      : []),
     { id: 'secret', ...say('integrations.action.replaceSecret'), onAction: () => setOpen('secret') },
+    { id: 'readKey', ...say(source.read_key_saved ? 'integrations.paymob.readKey.replaceAction' : 'integrations.paymob.readKey.action'), onAction: () => setOpen('readKey') },
     { id: 'ids', ...say('integrations.paymob.changeIdsAction'), onAction: () => setOpen('ids') },
     { id: 'rename', ...say('links.action.rename'), onAction: () => setOpen('rename') },
     active ? { id: 'off', ...say('links.action.turnOff'), danger: true, onAction: () => setOpen('off') } : { id: 'on', ...say('links.action.turnOn'), onAction: () => turnOn.mutate() },
@@ -296,6 +491,7 @@ function SourceCard({ source }: { source: PaymentSource }) {
       </div>
       <div className="c-card__body l-stack">
         <ErrorNotice message={problem} />
+        {looked ? <LookupNotice result={looked} /> : null}
         <CopyField id={`paymob-callback-${source.id}`} label={<FormattedMessage id="integrations.callback" />} value={callbackAddress(source.callback_path)} hint={<FormattedMessage id="integrations.paymob.callbackHint" />} />
         <dl className="c-dl">
           <dt>
@@ -309,6 +505,12 @@ function SourceCard({ source }: { source: PaymentSource }) {
                 </span>
               ))}
             </span>
+          </dd>
+          <dt>
+            <FormattedMessage id="integrations.paymob.readKey.label" />
+          </dt>
+          <dd>
+            <FormattedMessage id={source.read_key_saved ? 'integrations.paymob.readKey.saved' : 'integrations.paymob.readKey.none'} />
           </dd>
         </dl>
         <DeliveryCounts sourceId={source.id} />
@@ -324,6 +526,8 @@ function SourceCard({ source }: { source: PaymentSource }) {
         />
       ) : null}
       {open === 'ids' ? <IdsDialog source={source} onClose={() => setOpen(null)} /> : null}
+      {open === 'readKey' ? <ReadKeyDialog source={source} onClose={() => setOpen(null)} /> : null}
+      {open === 'lookup' ? <LookupDialog source={source} onDone={setLooked} onClose={() => setOpen(null)} /> : null}
       {open === 'rename' ? (
         <NameDialog
           title={<FormattedMessage id="integrations.rename" values={{ name: source.name }} />}

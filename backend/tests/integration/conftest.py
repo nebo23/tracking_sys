@@ -90,6 +90,8 @@ TABLES = (
     "collected_events",
     "booking_events",
     "bookings",
+    # 021-A5 (0051): ManyChat referrals reference their integration source.
+    "manychat_referrals",
     "integration_deliveries",
     "integration_source_secrets",
     "integration_sources",

@@ -136,6 +136,7 @@ def test_settings_fail_closed(settings, tmp_path):
         "synthetic_calendly",
         "synthetic_gohighlevel",
         "synthetic_woocommerce",
+        "synthetic_salla",
     }
     base = {"database_password": "synthetic", "_env_file": None}
     with pytest.raises(ValidationError):

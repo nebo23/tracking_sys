@@ -29,6 +29,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.advertising.currencies import decimal_text
+from app.commerce.profiles import profile_of
 from app.commerce.shopify_api import LIMITED_DAYS
 from app.connectors.contracts import ConnectorProvider
 from app.models import (
@@ -232,6 +233,8 @@ def store_summary(
     provider = registry.get(connection.provider)
     capability = provider.capability if provider is not None else None
     limited = capability.history_limited(connection.granted_scopes) if capability else False
+    # 021-B2.1: a store bound by its ID (Salla) is named by that ID, never by a domain.
+    bound = profile_of(connection.provider).bound_account
     limit = (
         capability.history_limit("orders", connection.granted_scopes)
         if capability is not None
@@ -292,9 +295,11 @@ def store_summary(
         "connection_id": connection.id,
         "provider": connection.provider,
         "store": {
-            "domain": connection.external_account_id,
+            "domain": None if bound else connection.external_account_id,
+            "store_id": connection.external_account_id if bound else None,
             "name": connection.account_label,
             "development": connection.account_kind == "development",
+            "kind": connection.account_kind,
         },
         "history": {
             "limited": limited,
@@ -314,6 +319,7 @@ def store_summary(
             if connection.provider in KEY_DELIVERY_PROVIDERS
             else None
         ),
+        "gated": profile_of(connection.provider).gated,
     }
 
 

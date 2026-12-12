@@ -28,14 +28,14 @@ test("a reference is requested only with effective attribution, and the token st
   assert.equal(fake.requests("continuity-references").length, 0);
 
   await tracker.grant({ [ATTRIBUTION]: "granted" });
-  for (const destination of ["tally", "typeform", "cal_com", "clickfunnels"]) {
+  for (const destination of ["tally", "typeform", "cal_com", "clickfunnels", "manychat"]) {
     const issued = await tracker.continuityReference(destination);
     assert.equal(issued.status, "issued");
     assert.match(issued.reference, /^tsr_[A-Za-z0-9_-]{43}$/);
     assert.ok(issued.expires_at);
   }
   const requests = fake.requests("continuity-references");
-  assert.equal(requests.length, 4);
+  assert.equal(requests.length, 5);
   for (const request of requests) {
     const body = JSON.parse(request.body);
     assert.deepEqual(Object.keys(body).sort(), ["destination", "subject_token"]);
@@ -50,6 +50,7 @@ test("a reference is requested only with effective attribution, and the token st
   assert.equal(fake.log.location, 0);
   await assert.rejects(tracker.continuityReference("calendly"), TypeError);
   await assert.rejects(tracker.continuityReference("TALLY"), TypeError);
+  await assert.rejects(tracker.continuityReference("MANYCHAT"), TypeError);
 });
 
 test("withdrawal, a restart or destroy during the request returns no reference", async () => {

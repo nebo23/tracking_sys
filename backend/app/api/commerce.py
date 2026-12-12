@@ -26,8 +26,13 @@ Gateway = Annotated[str, Field(min_length=1, max_length=64)]
 
 class StoreReference(Output):
     domain: str | None
+    # 021-B2.1: the store's ID for a store bound by its ID (Salla); null otherwise.
+    store_id: str | None
     name: str | None
     development: bool
+    # 021-B2.1: the store's type as the provider states it (Salla: demo, development or
+    # live; null when not stated).
+    kind: str | None
 
 
 class StoreHistory(Output):
@@ -75,6 +80,8 @@ class StoreSummary(Output):
     deleted_at_source: int
     # 021-B1.2: null for a store without an optional webhook (Shopify).
     webhook: StoreWebhook | None
+    # 021-B2.1 (D-141 (4)): posting is gated: every fact is recorded and nothing posts.
+    gated: bool
 
 
 class GatewayInput(Input):

@@ -9,7 +9,7 @@ from datetime import date
 import pytest
 from pydantic import SecretStr, ValidationError
 
-from app.config import CUSTOMER_ACCESS_PROVIDERS, Settings
+from app.config import CUSTOMER_ACCESS_PROVIDERS, OWNER_ONLY_PROVIDERS, Settings
 from app.connector_purge import PURGEABLE
 from app.connectors.manifest import LIVE_RULES, MANIFESTS
 from app.services import connectors, plans
@@ -80,14 +80,20 @@ def test_the_manifest_states_the_rules_the_purge_and_the_customer_access_names()
         "calendly",
         "gohighlevel",
         "woocommerce",
+        "salla",
     ]
     assert LIVE_RULES["instagram_public"] == ("meta.platform_data", "instagram.business_discovery")
     assert LIVE_RULES["typeform"] == ("typeform.oauth_api", "typeform.webhooks")
     assert LIVE_RULES["calendly"] == ("calendly.oauth_api", "calendly.webhooks")
     assert LIVE_RULES["gohighlevel"] == ("gohighlevel.oauth_api", "gohighlevel.webhooks")
     assert LIVE_RULES["woocommerce"] == ("woocommerce.rest_api", "woocommerce.webhooks")
+    assert LIVE_RULES["salla"] == ("salla.merchant_api", "salla.webhooks")
     assert connectors.LIVE_RULES is LIVE_RULES
-    assert set(CUSTOMER_ACCESS_PROVIDERS) == set(LIVE_RULES)
+    # 021-B2.1 (D-141 (4), SA-1): Salla connects the owner's own demo store only, so no
+    # customer-access setting can name it.
+    assert not set(CUSTOMER_ACCESS_PROVIDERS) & set(OWNER_ONLY_PROVIDERS)
+    assert set(CUSTOMER_ACCESS_PROVIDERS) | set(OWNER_ONLY_PROVIDERS) == set(LIVE_RULES)
+    assert OWNER_ONLY_PROVIDERS == ("salla",)
     assert set(PURGEABLE) == {"youtube", "synthetic_youtube"}
     assert len({entry.provider for entry in MANIFESTS}) == len(MANIFESTS)
 
@@ -100,6 +106,12 @@ def test_customer_access_names_live_providers_only(settings, names) -> None:
     assert _with(settings, connector_customer_access=["instagram"]).connector_customer_access == [
         "instagram"
     ]
+
+
+def test_customer_access_never_names_an_owner_only_provider(settings) -> None:
+    with pytest.raises(ValidationError) as invalid:
+        _with(settings, connector_customer_access=["woocommerce", "salla"])
+    assert "connects the owner's own accounts only" in str(invalid.value)
 
 
 def test_availability_follows_registration_review_and_plan(settings, tmp_path, capacity) -> None:

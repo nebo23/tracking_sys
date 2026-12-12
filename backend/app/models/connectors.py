@@ -49,7 +49,8 @@ PROVIDERS = (
     "'youtube', 'synthetic_meta_ads', 'synthetic_meta_capi', 'meta_ads', 'meta_capi', "
     "'synthetic_shopify', 'shopify', 'synthetic_instagram_public', 'instagram_public', "
     "'synthetic_typeform', 'typeform', 'synthetic_calendly', 'calendly', "
-    "'synthetic_gohighlevel', 'gohighlevel', 'synthetic_woocommerce', 'woocommerce')"
+    "'synthetic_gohighlevel', 'gohighlevel', 'synthetic_woocommerce', 'woocommerce', "
+    "'synthetic_salla', 'salla')"
 )
 # 021-A3.2 (D-122 WA-2): forms connections, on whose forms Connect registers a webhook.
 FORMS_PROVIDERS = ("synthetic_typeform", "typeform")
@@ -60,12 +61,15 @@ BOOKINGS_PROVIDERS = ("synthetic_calendly", "calendly")
 CRM_PROVIDERS = ("synthetic_gohighlevel", "gohighlevel")
 # 021-B1.1 (D-118): a store can be live in only one connection of the whole platform,
 # because a new authorization of a store retires the tokens of the previous one; 021-B1.2
-# adds WooCommerce stores, whose one key per store keeps the same rule.
+# adds WooCommerce stores, whose one key per store keeps the same rule; 021-B2.1 adds Salla
+# stores, bound by their store ID after the exchange.
 COMMERCE_PROVIDERS = (
     "synthetic_shopify",
     "shopify",
     "synthetic_woocommerce",
     "woocommerce",
+    "synthetic_salla",
+    "salla",
 )
 # 021-B1.2 (D-127 WB-1): stores whose key the provider posts to Connect (no code exchange).
 KEY_DELIVERY_PROVIDERS = ("synthetic_woocommerce", "woocommerce")
@@ -158,7 +162,7 @@ class ConnectorConnection(Base):
             unique=True,
             postgresql_where=text(
                 "status <> 'disconnected' AND provider IN ('synthetic_shopify', 'shopify', "
-                "'synthetic_woocommerce', 'woocommerce')"
+                "'synthetic_woocommerce', 'woocommerce', 'synthetic_salla', 'salla')"
             ),
         ),
         Index("ix_connector_connections_agency_client", "agency_id", "client_id"),
