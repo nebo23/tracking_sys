@@ -211,8 +211,8 @@ Section 6 lists what was not rerun after the D-144 correction. The owner asked f
 | `typecheck`, `lint`, `api:check` | Passed; passed; match |
 | `build`, `build:check` | Passed; 164 files checked, no secret found |
 | Tracker package | 79 unit cases and 50 browser cases (Chromium and Firefox) passed |
-| Frontend journeys 01 to 31, Chromium | Running when this section was written. The result had not been recorded when PR 56 merged under D-131 ([merge review](merge-review-021-a6-reconciler-lock.md)); it is recorded with the next change on `main` (D-145 (1)) |
-| Frontend journeys 01 to 31, Firefox | Running when this section was written. The result had not been recorded when PR 56 merged under D-131 ([merge review](merge-review-021-a6-reconciler-lock.md)); it is recorded with the next change on `main` (D-145 (1)) |
+| Frontend journeys 01 to 31, Chromium | The result of the first run was not in PR 56; it is recorded here with the next change (D-145 (1)). 73 of 74 cases passed. Journey 21 failed because its test data had aged: the stand-in ad account's clock stops on 2026-11-10, and the journey read its spend in the last 30 days. The corrected journey passed, and the application was right ([B2.2 evidence](evidence-021-b2-2-zid.md), section 4) |
+| Frontend journeys 01 to 31, Firefox | The same: 73 of 74 passed, with the same failure of journey 21 and the same correction |
 
 **Skipped (10).** Every skipped case records a measurement and runs only when its flag is set; none is a functional check:
 

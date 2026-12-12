@@ -2,7 +2,7 @@
 
 Research date: 2026-12-09, Africa/Cairo. Prepared under D-120, D-136 and D-141 (2) on `codex/spec-021b22-zid`, from `main` at `323a904`, for the unit approved by D-127 (GP-04, WB-4, WB-9 and WB-10; [Wave B preparation](wave-b-preparation.md), sections 3, 11 to 13). This is the eight-point fact sheet that the [provider readiness register](provider-readiness.md#required-provider-fact-sheet-before-coding-a-new-adapter) requires before any code.
 
-**Status (2026-12-12):** implemented for the parts that approved decisions settle (D-145; section 8), with migration `0052_zid_commerce`. The checks are in the [evidence](evidence-021-b2-2-zid.md). One question stays with the owner: the fallback route of ZD-1, which is not built.
+**Status (2026-12-12):** implemented for the parts that approved decisions settle (D-145; section 8), with migration `0052_zid_commerce`. The checks are in the [evidence](evidence-021-b2-2-zid.md). D-146 (3) answers the last question: the connection starts in Connect only, and the fallback route of ZD-1 is not built unless the owner's store check proves it is needed.
 
 **Base.** The branch took `main` at `550ec1d` by a merge, after B2.1 ([PR 54](https://github.com/nebo23/tracking_sys/pull/54), merged at `644d9c3` with the R054-01 correction) and PR 55, whose migration `0051_manychat_referrals` took the number this sheet first planned. Sections 1 to 6 state the facts and the design as read on 2026-12-09; section 9 lists what the implementation changed.
 
